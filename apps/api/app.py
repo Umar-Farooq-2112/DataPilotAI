@@ -11,10 +11,15 @@ from apps.api.errors import (
 )
 from apps.api.middleware import RequestIdMiddleware
 from apps.api.routes import system
+from apps.api.routes.system import APP_VERSION
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Datapilot AI API")
+    app = FastAPI(
+        title="Datapilot AI API",
+        description="Agent infrastructure for SQL databases: connect, build, practice, run.",
+        version=APP_VERSION,
+    )
     app.add_middleware(RequestIdMiddleware)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)

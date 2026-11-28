@@ -71,6 +71,7 @@
     }
   },
   "info": {
+    "description": "Agent infrastructure for SQL databases: connect, build, practice, run.",
     "title": "Datapilot AI API",
     "version": "0.1.0"
   },
