@@ -1,4 +1,4 @@
-"""`make docs-check`: runs every doc checker (1-6, 8) and reports every failure with a clear
+"""`make docs-check`: runs every doc checker (1-6, 8-9) and reports every failure with a clear
 message. Checker 7 (spec-id reference) only applies in CI, where it runs as its own step against
 the pull request body."""
 
@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from core.blocks.registry import REGISTERED_BLOCK_TYPES
+from core.common.registry import Base
 from core.llm_gateway.registry import REGISTERED_PROVIDER_KINDS
 from tools.docs_check import (
     endpoint_coverage,
@@ -15,6 +16,7 @@ from tools.docs_check import (
     migration_heads,
     node_provider_coverage,
     openapi_freshness,
+    table_coverage,
 )
 
 DOCS_DIR = Path("docs")
@@ -23,6 +25,7 @@ OPENAPI_PATH = DOCS_DIR / "api" / "openapi.yaml"
 ENDPOINTS_DIR = DOCS_DIR / "api" / "endpoints"
 NODES_DIR = DOCS_DIR / "workflow" / "nodes"
 PROVIDERS_DIR = DOCS_DIR / "llm" / "providers"
+DATA_MODEL_DOC = DOCS_DIR / "architecture" / "data-model.md"
 
 
 def main() -> int:
@@ -36,6 +39,7 @@ def main() -> int:
         REGISTERED_BLOCK_TYPES, REGISTERED_PROVIDER_KINDS, NODES_DIR, PROVIDERS_DIR
     )
     problems += migration_heads.check()
+    problems += table_coverage.check(set(Base.metadata.tables.keys()), DATA_MODEL_DOC)
 
     if problems:
         print(f"docs-check found {len(problems)} problem(s):\n")
