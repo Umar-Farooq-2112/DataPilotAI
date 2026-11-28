@@ -1,0 +1,67 @@
+---
+status: implemented
+owner: platform
+last_reviewed: 2026-11-28
+purpose: How to run Datapilot AI locally, reset the environment and troubleshoot common problems.
+---
+# Local development
+
+## Prerequisites
+- Docker and Docker Compose v2 (`docker compose version`).
+- [uv](https://docs.astral.sh/uv/) for Python 3.12 (`uv python pin 3.12` is run for you by `uv sync`).
+- Node.js 22+ and [pnpm](https://pnpm.io/) (for `apps/web`, and for `make client`/`make fmt`/`make lint`/`make types` on the web side).
+- GNU Make.
+
+## First run
+```bash
+git clone <repo>
+cd datapilot-ai
+cp .env.example .env            # fill in real values; .env is git-ignored
+uv sync --group dev             # Python deps + dev tools
+cd apps/web && pnpm install && cd ../..   # web deps
+
+make up                         # builds and starts all nine services
+make migrate                    # applies the baseline Alembic migration
+make seed                       # downloads and loads Pagila + Chinook into sample-db
+```
+Open http://localhost:3000 — it shows "API: ready" once `api`, `postgres` and `redis` are healthy.
+
+## Ports
+| Service | Port(s) |
+| --- | --- |
+| web | 3000 |
+| api | 8000 |
+| mcp | 8001 |
+| postgres (platform) | 5432 |
+| redis | 6379 |
+| minio | 9000 (API), 9001 (console) |
+| sample-db | 5433 (maps to container's 5432) |
+| mailpit | 1025 (SMTP), 8025 (web UI) |
+
+`worker` has no exposed port; its health is checked via a heartbeat file inside the container.
+
+## Resetting the environment
+```bash
+make down                       # stop and remove containers
+docker volume rm \
+  deploy_postgres_data deploy_redis_data deploy_minio_data deploy_sample_db_data
+rm -rf .cache                   # drop downloaded sample-database dumps
+make up migrate seed
+```
+
+## Troubleshooting
+- **A service never reports healthy**: `make logs` and check that service's healthcheck
+  command manually with `docker compose -f deploy/docker-compose.yml exec <service> <command>`.
+- **`make seed` fails to download**: Pagila/Chinook are fetched from GitHub at seed time; check
+  network access, then re-run `make seed` (already-downloaded files in `.cache/` are reused).
+  Pagila is pinned to the `pagila-v3.0.0` tag, not `master`: Pagila 4.0+ requires Postgres 18
+  (it uses the built-in `uuidv7()`), but `sample-db` runs Postgres 16.
+- **`minio` image pull fails**: upstream `minio/minio` now requires a registry login; this repo
+  uses `bitnamilegacy/minio` instead (see `deploy/docker-compose.yml`). Re-pin to a maintained
+  image before any production use.
+- **`/readyz` returns 503**: the body names which dependency (`postgres` or `redis`) is
+  unreachable; check that service's logs and healthcheck.
+- **A required environment variable is missing**: every process fails fast at startup naming the
+  missing variable (see `core/common/settings.py`); check `.env` against `.env.example`.
+- **Migrations**: `make migrate` is idempotent (`alembic upgrade head`); `uv run alembic
+  downgrade base` reverses everything.
