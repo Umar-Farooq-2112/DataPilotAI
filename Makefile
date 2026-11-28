@@ -1,0 +1,57 @@
+.PHONY: help up down logs seed seed-large migrate openapi client \
+	fmt lint types test test-unit test-int docs-check check
+
+COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
+
+help: ## list available targets
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+
+up: ## start the full v1 stack
+	$(COMPOSE) up -d --build
+
+down: ## stop the stack and remove containers
+	$(COMPOSE) down
+
+logs: ## tail logs for every service
+	$(COMPOSE) logs -f
+
+seed: ## load Pagila and Chinook into sample-db with dp_reader/dp_writer roles
+	uv run python -m tools.seed.load
+
+seed-large: ## additionally load the 3-month airlines demo
+	uv run python -m tools.seed.load --large
+
+migrate: ## run Alembic migrations against the running platform Postgres
+	$(COMPOSE) exec -T api alembic upgrade head
+
+openapi: ## regenerate docs/api/openapi.yaml from the FastAPI app
+	uv run python -c "from pathlib import Path; from tools.docs_check._openapi import generate_spec, write_spec; write_spec(Path('docs/api/openapi.yaml'), generate_spec())"
+
+client: ## regenerate the typed web API client from docs/api/openapi.yaml
+	cd apps/web && pnpm run generate-client
+
+fmt: ## format Python and web code
+	uv run ruff format .
+	cd apps/web && pnpm run format
+
+lint: ## lint Python and web code, and enforce module boundaries
+	uv run ruff check .
+	uv run lint-imports
+	cd apps/web && pnpm run lint
+
+types: ## type-check Python (mypy --strict) and web (tsc --noEmit)
+	uv run mypy
+	cd apps/web && pnpm run typecheck
+
+test: test-unit test-int ## run the full test suite
+
+test-unit: ## unit tests only
+	uv run pytest tests/unit tools/docs_check/tests -q
+
+test-int: ## integration tests only (spins up Postgres/Redis via testcontainers)
+	uv run pytest tests/integration -q
+
+docs-check: ## verify every doc against the code (R13)
+	uv run python -m tools.docs_check.cli
+
+check: lint types test docs-check ## everything CI runs
