@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
+import core.common.db  # noqa: F401  (import side effect: Windows asyncio event-loop policy fix)
 from core.common.settings import get_settings
 
 DEFAULT_ENV: dict[str, str] = {
