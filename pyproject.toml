@@ -14,6 +14,7 @@ dependencies = [
     "aioboto3>=13.2",
     "uvicorn[standard]>=0.32",
     "opentelemetry-api>=1.27",
+    "cryptography>=50.0.2",
 ]
 
 [dependency-groups]
@@ -68,6 +69,26 @@ forbidden_modules = [
     "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
     "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
     "core.channels",
+]
+# core.common.registry (SPEC-002 R3) is the one deliberate exception: its entire job is to
+# import every module's models.py so Alembic sees one metadata object. It uses nothing from
+# those modules beyond the import side effect of registering tables.
+# core.common.secrets (SPEC-002 R8) registers every value it reads with the redaction filter
+# in core.observability.logging, so a secret can never reach a log line; this is a one-way
+# dependency on a single pure helper function, not a layering violation.
+ignore_imports = [
+    "core.common.registry -> core.analyzer.models",
+    "core.common.registry -> core.builder.models",
+    "core.common.registry -> core.channels.models",
+    "core.common.registry -> core.connectors.models",
+    "core.common.registry -> core.db_gateway.models",
+    "core.common.registry -> core.engine.models",
+    "core.common.registry -> core.llm_gateway.models",
+    "core.common.registry -> core.notifications.models",
+    "core.common.registry -> core.policy.models",
+    "core.common.registry -> core.triggers.models",
+    "core.common.registry -> core.workflows.models",
+    "core.common.secrets -> core.observability.logging",
 ]
 
 [[tool.importlinter.contracts]]
