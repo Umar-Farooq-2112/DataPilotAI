@@ -3,11 +3,33 @@
 import json
 import logging
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
+
+# R8: values read from the secrets store are registered here and redacted from every log line,
+# regardless of which field they show up in.
+_redacted_values: set[str] = set()
+_redacted_lock = threading.Lock()
+
+
+def register_secret_value(value: str) -> None:
+    if not value:
+        return
+    with _redacted_lock:
+        _redacted_values.add(value)
+
+
+def _redact(text: str) -> str:
+    with _redacted_lock:
+        values = list(_redacted_values)
+    for value in values:
+        text = text.replace(value, "***")
+    return text
+
 
 tenant_id_var: ContextVar[str | None] = ContextVar("tenant_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
@@ -36,7 +58,7 @@ class JSONFormatter(logging.Formatter):
                 payload[key] = value
         if record.exc_info:
             payload["exc_info"] = self.formatException(record.exc_info)
-        return json.dumps(payload, default=str)
+        return _redact(json.dumps(payload, default=str))
 
 
 def _iso_timestamp(created: float, msecs: float) -> str:

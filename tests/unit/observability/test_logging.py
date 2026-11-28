@@ -2,7 +2,7 @@ import io
 import json
 import logging
 
-from core.observability.logging import JSONFormatter, log_context
+from core.observability.logging import JSONFormatter, log_context, register_secret_value
 
 
 def _capture(logger_name: str, msg: str) -> dict[str, object]:
@@ -47,3 +47,17 @@ def test_context_resets_after_block() -> None:
         pass
     payload = _capture("datapilot.test.after", "after block")
     assert "request_id" not in payload
+
+
+def test_registered_secret_value_is_redacted_from_log_message() -> None:
+    register_secret_value("super-secret-value-12345")
+    payload = _capture("datapilot.test.secret", "connected with super-secret-value-12345")
+    assert "super-secret-value-12345" not in json.dumps(payload)
+    assert "***" in payload["msg"]  # type: ignore[operator]
+
+
+def test_registered_secret_value_is_redacted_from_context_fields() -> None:
+    register_secret_value("another-secret-99999")
+    with log_context(request_id="req_another-secret-99999"):
+        payload = _capture("datapilot.test.secret2", "no secret in the message itself")
+    assert "another-secret-99999" not in json.dumps(payload)
