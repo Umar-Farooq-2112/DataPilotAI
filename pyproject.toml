@@ -1,0 +1,95 @@
+[project]
+name = "datapilot-ai"
+version = "0.1.0"
+description = "Datapilot AI — agent infrastructure for SQL databases."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary,pool]>=3.2",
+    "redis>=5.1",
+    "aioboto3>=13.2",
+    "uvicorn[standard]>=0.32",
+    "opentelemetry-api>=1.27",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "testcontainers[postgres,redis]>=4.8",
+    "httpx>=0.27",
+    "ruff>=0.7",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+    "pre-commit>=4.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["core", "apps", "tools"]
+exclude = ["migrations"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "tools/docs_check/tests"]
+
+[tool.importlinter]
+root_packages = ["core", "apps", "tools"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core never imports apps"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["apps"]
+
+[[tool.importlinter.contracts]]
+name = "core.common imports no other core module"
+type = "forbidden"
+source_modules = ["core.common"]
+forbidden_modules = [
+    "core.observability", "core.connectors", "core.db_gateway", "core.llm_gateway",
+    "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
+    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.channels",
+]
+
+[[tool.importlinter.contracts]]
+name = "model SDKs only in core.llm_gateway.providers"
+type = "forbidden"
+source_modules = [
+    "core.common", "core.observability", "core.connectors", "core.db_gateway",
+    "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
+    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.channels", "core.llm_gateway",
+    "apps.api", "apps.worker", "apps.mcp",
+]
+forbidden_modules = ["openai", "anthropic", "google"]
+
+[[tool.importlinter.contracts]]
+name = "psycopg only in core.connectors and core.common.db"
+type = "forbidden"
+source_modules = [
+    "core.observability", "core.db_gateway", "core.llm_gateway",
+    "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
+    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.channels",
+    "apps.api", "apps.worker", "apps.mcp",
+]
+forbidden_modules = ["psycopg"]
