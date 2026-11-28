@@ -17,6 +17,7 @@ ones point to their replacement).
 | [003](ADR-003-own-durable-engine.md) | Build our own durable engine on Postgres |
 | [005](ADR-005-async-everywhere.md) | All interfaces are async |
 | [006](ADR-006-llm-gateway-tiers.md) | One LLM gateway; code asks for tiers, never models |
+| [012](ADR-012-text-check-and-updated-at-trigger.md) | `text` + `CHECK` over enum types; a shared `updated_at` trigger |
 
 ## Open (decide in the spec noted)
 | ADR | Question | Decided in |

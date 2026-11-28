@@ -17,11 +17,14 @@ purpose: How to run Datapilot AI locally, reset the environment and troubleshoot
 git clone <repo>
 cd datapilot-ai
 cp .env.example .env            # fill in real values; .env is git-ignored
+# generate SECRETS_MASTER_KEY and put it in .env (see docs/architecture/secrets.md):
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 uv sync --group dev             # Python deps + dev tools
 cd apps/web && pnpm install && cd ../..   # web deps
 
 make up                         # builds and starts all nine services
-make migrate                    # applies the baseline Alembic migration
+make migrate                    # applies the Alembic migrations (platform tables)
+make bootstrap                  # creates the default tenant and project (idempotent)
 make seed                       # downloads and loads Pagila + Chinook into sample-db
 ```
 Open http://localhost:3000 — it shows "API: ready" once `api`, `postgres` and `redis` are healthy.
@@ -46,7 +49,7 @@ make down                       # stop and remove containers
 docker volume rm \
   deploy_postgres_data deploy_redis_data deploy_minio_data deploy_sample_db_data
 rm -rf .cache                   # drop downloaded sample-database dumps
-make up migrate seed
+make up migrate bootstrap seed
 ```
 
 ## Troubleshooting
@@ -65,3 +68,9 @@ make up migrate seed
   missing variable (see `core/common/settings.py`); check `.env` against `.env.example`.
 - **Migrations**: `make migrate` is idempotent (`alembic upgrade head`); `uv run alembic
   downgrade base` reverses everything.
+- **`make bootstrap` seems to do nothing on a second run**: that's correct — it only creates the
+  default tenant/project if none exist yet (R7).
+- **Secrets store errors at startup**: `SECRETS_MASTER_KEY` must be a real Fernet key (see
+  above), not an arbitrary string; a `SecretsDecryptError` when reading a secret usually means
+  the key in `.env` doesn't match the one the value was encrypted with (see
+  [docs/architecture/secrets.md](../architecture/secrets.md)).

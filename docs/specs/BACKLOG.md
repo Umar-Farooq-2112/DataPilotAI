@@ -13,8 +13,8 @@ next two specs while the current one is being built.
 
 | Spec | Name | Depends on | Status |
 | --- | --- | --- | --- |
-| 001 | [Foundation](SPEC-001-foundation.md) | none | approved |
-| 002 | Platform data model | 001 | backlog |
+| 001 | [Foundation](SPEC-001-foundation.md) | none | implemented |
+| 002 | [Platform data model](SPEC-002-platform-data-model.md) | 001 | implemented |
 | 003 | Web app shell | 001 | backlog |
 | 004 | LLM gateway | 001, 002 | backlog |
 | 005 | Connections and DB gateway | 001, 002 | backlog |

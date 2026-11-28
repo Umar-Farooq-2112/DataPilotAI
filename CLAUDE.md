@@ -62,8 +62,8 @@ deploy/      docker-compose.yml  (terraform/ in v2)
 docs/        the specs and docs (source of truth)
 ```
 
-## Commands (defined by SPEC-001; keep this list current)
-`make up | down | logs | seed | seed-large | migrate | openapi | client`
+## Commands (defined by SPEC-001/SPEC-002; keep this list current)
+`make up | down | logs | seed | seed-large | migrate | bootstrap | openapi | client`
 `make fmt | lint | types | test | test-unit | test-int | docs-check | check`
 
 ## Conventions
