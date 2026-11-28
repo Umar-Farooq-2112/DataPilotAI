@@ -1,0 +1,30 @@
+{
+  "paths": {
+    "/v1/widgets": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/WidgetCreate"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Widget"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "WidgetCreate": {"properties": {"name": {"type": "string"}}},
+      "Widget": {"properties": {"id": {"type": "string"}, "name": {"type": "string"}}}
+    }
+  }
+}
