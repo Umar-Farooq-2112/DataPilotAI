@@ -1,0 +1,36 @@
+"""Shared fixtures: a default environment so Settings() succeeds outside settings tests."""
+
+from collections.abc import Iterator
+
+import pytest
+
+from core.common.settings import get_settings
+
+DEFAULT_ENV: dict[str, str] = {
+    "APP_ENV": "test",
+    "LOG_LEVEL": "INFO",
+    "DATABASE_URL": "postgresql+psycopg://datapilot:datapilot@localhost:5432/datapilot_test",
+    "REDIS_URL": "redis://localhost:6379/0",
+    "S3_ENDPOINT_URL": "http://localhost:9000",
+    "S3_ACCESS_KEY": "minioadmin",
+    "S3_SECRET_KEY": "minioadmin",
+    "S3_BUCKET": "datapilot-test",
+    "SECRETS_BACKEND": "local_file",
+    "SECRETS_FILE": "/tmp/datapilot-secrets-test.json",
+    "SECRETS_MASTER_KEY": "test-master-key-0123456789abcdef",
+    "SMTP_HOST": "localhost",
+    "SMTP_PORT": "1025",
+    "SAMPLE_DB_HOST": "localhost",
+    "SAMPLE_DB_PORT": "5433",
+    "DP_READER_PASSWORD": "reader-pw",
+    "DP_WRITER_PASSWORD": "writer-pw",
+}
+
+
+@pytest.fixture
+def base_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    for key, value in DEFAULT_ENV.items():
+        monkeypatch.setenv(key, value)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()

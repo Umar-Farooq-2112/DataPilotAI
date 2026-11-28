@@ -1,0 +1,72 @@
+"""Structured JSON logging with request/run context carried via context variables (R5)."""
+
+import json
+import logging
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
+from typing import Any
+
+tenant_id_var: ContextVar[str | None] = ContextVar("tenant_id", default=None)
+run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
+step_id_var: ContextVar[str | None] = ContextVar("step_id", default=None)
+request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+
+_CONTEXT_VARS: dict[str, ContextVar[str | None]] = {
+    "tenant_id": tenant_id_var,
+    "run_id": run_id_var,
+    "step_id": step_id_var,
+    "request_id": request_id_var,
+}
+
+
+class JSONFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": _iso_timestamp(record.created, record.msecs),
+            "level": record.levelname,
+            "msg": record.getMessage(),
+            "module": record.name,
+        }
+        for key, var in _CONTEXT_VARS.items():
+            value = var.get()
+            if value is not None:
+                payload[key] = value
+        if record.exc_info:
+            payload["exc_info"] = self.formatException(record.exc_info)
+        return json.dumps(payload, default=str)
+
+
+def _iso_timestamp(created: float, msecs: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(created)) + f".{int(msecs):03d}Z"
+
+
+def configure_logging(level: str = "INFO") -> None:
+    root = logging.getLogger()
+    root.setLevel(level)
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JSONFormatter())
+    root.addHandler(handler)
+
+
+def get_logger(name: str) -> logging.Logger:
+    return logging.getLogger(name)
+
+
+@contextmanager
+def log_context(**kwargs: str | None) -> Iterator[None]:
+    tokens: dict[str, Token[str | None]] = {}
+    for key, value in kwargs.items():
+        var = _CONTEXT_VARS.get(key)
+        if var is None:
+            continue
+        tokens[key] = var.set(value)
+    try:
+        yield
+    finally:
+        for key, token in tokens.items():
+            _CONTEXT_VARS[key].reset(token)
