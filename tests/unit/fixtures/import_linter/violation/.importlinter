@@ -1,0 +1,11 @@
+[importlinter]
+root_package = badpkg
+include_external_packages = True
+
+[importlinter:contract:1]
+name = model SDKs forbidden in badpkg.core
+type = forbidden
+source_modules =
+    badpkg.core
+forbidden_modules =
+    openai
