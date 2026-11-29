@@ -4,15 +4,29 @@ its own config schema; registering a duplicate `(type, version)` raises."""
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from core.blocks.base import NodeSpec, NotImplementedYet
+from core.blocks.base import NodeSpec
 from core.blocks.registry import NODE_REGISTRY, DuplicateNodeType, list_nodes, register_node
 
 
 def test_eleven_nodes_registered_two_triggers_nine_blocks() -> None:
-    nodes = list_nodes()
+    nodes = [n for n in list_nodes() if not n.internal]
     assert len(nodes) == 11
     assert sum(1 for n in nodes if n.kind == "trigger") == 2
     assert sum(1 for n in nodes if n.kind == "block") == 9
+
+
+def test_four_internal_test_only_nodes_also_registered() -> None:
+    """SPEC-007 R18 (+1 flagged deviation, `_test_suspend`, needed for AC8): `_test_sleep`/
+    `_test_effect`/`_test_fail`/`_test_suspend` are always registered (see the implementation note
+    in SPEC-007 on why gating this at import time on APP_ENV is fragile under pytest), but
+    `internal=True` keeps them out of the 11 user-visible nodes above."""
+    internal = [n for n in list_nodes() if n.internal]
+    assert {n.type for n in internal} == {
+        "_test_sleep",
+        "_test_effect",
+        "_test_fail",
+        "_test_suspend",
+    }
 
 
 def test_every_node_example_validates_against_its_own_config_model() -> None:
@@ -48,9 +62,15 @@ def test_registering_a_duplicate_type_version_raises() -> None:
         )
 
 
-async def test_every_block_run_raises_not_implemented_yet() -> None:
-    from core.blocks.condition import ConditionBlock
+async def test_still_stub_blocks_raise_node_not_implemented() -> None:
+    """SPEC-007 R14: `db_write`, `approval` and `notify` stay stubs (SPEC-009/SPEC-010 implement
+    them); every other block got a real implementation in SPEC-007 and no longer raises
+    `NotImplementedYet` (see `tests/unit/engine` for their real behavior)."""
+    from core.blocks.approval import ApprovalBlock
+    from core.blocks.db_write import DbWriteBlock
+    from core.blocks.notify import NotifyBlock
+    from core.engine.errors import NodeNotImplemented
 
-    block = ConditionBlock()
-    with pytest.raises(NotImplementedYet):
-        await block.run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]
+    for block in (DbWriteBlock(), ApprovalBlock(), NotifyBlock()):
+        with pytest.raises(NodeNotImplemented):
+            await block.run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]

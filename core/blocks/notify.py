@@ -9,8 +9,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
+from core.engine.errors import NodeNotImplemented
 
 # A light syntax check, not a full RFC 5322 validator: `pydantic[email]` (the `email-validator`
 # package) would do this properly, but adding it as a new dependency was denied by the permission
@@ -87,7 +88,7 @@ class NotifyBlock:
     config_schema: builtins.type[BaseModel] = NotifyConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        raise NodeNotImplemented("notify", "SPEC-010")
 
 
 _: Block = NotifyBlock()

@@ -9,9 +9,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
 from core.blocks.types import PathStr
+from core.engine.errors import PolicyBlocked, ValidationFailed
+from core.workflows import expressions
 
 
 class ForEachConfig(BaseModel):
@@ -51,7 +53,23 @@ class ForEachBlock:
     config_schema: builtins.type[BaseModel] = ForEachConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        assert isinstance(config, ForEachConfig)
+        try:
+            ast = expressions.parse(config.items)
+            value = expressions.evaluate(ast, inputs)
+        except expressions.ExpressionError as exc:
+            raise ValidationFailed(f"'items' did not resolve: {exc}") from exc
+        if not isinstance(value, list):
+            raise ValidationFailed(f"'items' must resolve to a list, got {type(value).__name__}")
+        if len(value) > config.max_items:
+            raise PolicyBlocked(
+                f"{len(value)} items exceeds max_items {config.max_items}",
+                code="max_items_exceeded",
+            )
+        # The actual per-item expansion (R8) is engine-level orchestration done by
+        # `core/engine/materialize.py` after this step completes, not here: a node's `run` only
+        # validates and reports its own output, it has no way to create further steps.
+        return StepResult(output=ForEachOutput(results=[]).model_dump())
 
 
 _: Block = ForEachBlock()

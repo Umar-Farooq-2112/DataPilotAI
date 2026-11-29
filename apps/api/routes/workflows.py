@@ -30,6 +30,7 @@ class NodeCatalogEntry(BaseModel):
 
 @router.get("/v1/nodes", response_model=list[NodeCatalogEntry])
 async def get_nodes() -> list[NodeCatalogEntry]:
+    # SPEC-007 R14: internal nodes (platform-built workflows only) are excluded here.
     return [
         NodeCatalogEntry(
             type=spec.type,
@@ -44,6 +45,7 @@ async def get_nodes() -> list[NodeCatalogEntry]:
             example=spec.example,
         )
         for spec in list_nodes()
+        if not spec.internal
     ]
 
 

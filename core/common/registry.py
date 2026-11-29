@@ -11,6 +11,7 @@ from core.common.models import Base
 from core.connectors import models as _connectors_models
 from core.db_gateway import models as _db_gateway_models
 from core.engine import models as _engine_models
+from core.engine import testing_tables as _engine_testing_tables
 from core.llm_gateway import models as _llm_gateway_models
 from core.notifications import models as _notifications_models
 from core.policy import models as _policy_models
@@ -26,6 +27,7 @@ _ = (
     _connectors_models,
     _db_gateway_models,
     _engine_models,
+    _engine_testing_tables,
     _llm_gateway_models,
     _notifications_models,
     _policy_models,

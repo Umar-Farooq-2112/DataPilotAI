@@ -9,8 +9,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
+from core.blocks.types import is_path_ref
+from core.workflows import expressions
 
 
 class DbReadConfig(BaseModel):
@@ -58,7 +60,32 @@ class DbReadBlock:
     config_schema: builtins.type[BaseModel] = DbReadConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        assert isinstance(config, DbReadConfig)
+        resolved_params = _resolve_params(config.params, inputs)
+        # `ctx.db` (core/engine/dbcontext.py) already translates every gateway/connector
+        # exception into a `core.engine.errors` exception; this module must not import
+        # `core.db_gateway`/`core.connectors` itself (R14, the import-linter contract that keeps
+        # workflow nodes from talking to a database directly).
+        result = await ctx.db.run_select(
+            config.sql, resolved_params, max_rows=config.max_rows, timeout_s=config.timeout_s
+        )
+
+        column_names = [c.name for c in result.columns]
+        rows = [dict(zip(column_names, row, strict=True)) for row in result.rows]
+        output = DbReadOutput(rows=rows, row_count=result.row_count, truncated=result.truncated)
+        return StepResult(output=output.model_dump())
+
+
+def _resolve_params(params: dict[str, Any], inputs: dict[str, Any]) -> dict[str, Any]:
+    resolved: dict[str, Any] = {}
+    for key, value in params.items():
+        path_text = is_path_ref(value)
+        if path_text is None:
+            resolved[key] = value
+            continue
+        ast = expressions.parse(path_text)
+        resolved[key] = expressions.evaluate(ast, inputs)
+    return resolved
 
 
 _: Block = DbReadBlock()

@@ -137,8 +137,14 @@ async def validate(
     node_specs: dict[str, Any] = {}
     for node in id_to_node.values():
         i = id_to_index[node.id]
-        has_any_version = any(t == node.type for (t, _v) in NODE_REGISTRY)
+        has_any_version = any(
+            t == node.type and not s.internal for (t, _v), s in NODE_REGISTRY.items()
+        )
         spec = get_node(node.type, node.version)
+        if spec is not None and spec.internal:
+            # SPEC-007 R14: internal nodes (platform-built workflows only) are rejected the same
+            # way an unregistered type would be, in an ordinary user workflow.
+            spec = None
         if spec is None and not has_any_version:
             errors.append(
                 Issue(f"/nodes/{i}/type", "unknown_node_type", f"unknown node type {node.type!r}")
@@ -364,6 +370,33 @@ async def validate(
                 roots[ancestor_id] = None
             current = ancestor_id
         return Scope(roots=roots)
+
+    # SPEC-007 R4: nested `for_each` is an engine v1 limitation. A `for_each` node is "nested"
+    # when it is itself inside another `for_each`'s "each" body, i.e. some ancestor reached via an
+    # "each" edge is also a `for_each` node.
+    for node in id_to_node.values():
+        if node.type != "for_each":
+            continue
+        current = node.id
+        seen = {node.id}
+        while current in parent_of:
+            ancestor_id, when = parent_of[current]
+            if ancestor_id in seen:
+                break
+            seen.add(ancestor_id)
+            ancestor_entry = id_to_node.get(ancestor_id)
+            if ancestor_entry is not None and ancestor_entry.type == "for_each" and when == "each":
+                i = id_to_index[node.id]
+                errors.append(
+                    Issue(
+                        f"/nodes/{i}",
+                        "nested_for_each",
+                        f"node {node.id!r} is a for_each nested inside for_each {ancestor_id!r}; "
+                        "nested loops are not supported",
+                    )
+                )
+                break
+            current = ancestor_id
 
     for node in id_to_node.values():
         spec = node_specs.get(node.id)

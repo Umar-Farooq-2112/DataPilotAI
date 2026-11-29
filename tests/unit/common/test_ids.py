@@ -66,6 +66,7 @@ def test_every_table_prefix_from_r2_is_valid() -> None:
         "trg",
         "run",
         "stp",
+        "att",
         "q",
         "se",
         "apr",

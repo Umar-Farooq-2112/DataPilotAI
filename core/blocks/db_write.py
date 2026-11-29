@@ -9,8 +9,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
+from core.engine.errors import NodeNotImplemented
 
 APPROVAL_PATTERN = r"^(auto|always|auto_if_rows_under:\d+)$"
 
@@ -68,7 +69,7 @@ class DbWriteBlock:
     config_schema: builtins.type[BaseModel] = DbWriteConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        raise NodeNotImplemented("db_write", "SPEC-009")
 
 
 _: Block = DbWriteBlock()

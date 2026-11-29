@@ -74,6 +74,12 @@ ignore_missing_imports = true
 module = "jsonschema.*"
 ignore_missing_imports = true
 
+# SPEC-007: aioboto3 (already a dependency since SPEC-002, used for object storage) ships no
+# py.typed marker; its usage in core/engine/storage.py is narrow (two functions).
+[[tool.mypy.overrides]]
+module = "aioboto3"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -112,6 +118,7 @@ ignore_imports = [
     "core.common.registry -> core.connectors.models",
     "core.common.registry -> core.db_gateway.models",
     "core.common.registry -> core.engine.models",
+    "core.common.registry -> core.engine.testing_tables",
     "core.common.registry -> core.llm_gateway.models",
     "core.common.registry -> core.notifications.models",
     "core.common.registry -> core.policy.models",

@@ -24,6 +24,7 @@ IdKind = Literal[
     "trg",
     "run",
     "stp",
+    "att",
     "q",
     "se",
     "apr",

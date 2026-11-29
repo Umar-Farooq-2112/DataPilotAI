@@ -1,5 +1,5 @@
 .PHONY: help up down logs seed seed-large migrate bootstrap seed-llm openapi client create-admin \
-	fmt lint types test test-unit test-int docs-check check schemas docs-nodes
+	fmt lint types test test-unit test-int test-chaos test-perf docs-check check schemas docs-nodes
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
@@ -59,6 +59,12 @@ test-unit: ## unit tests only
 
 test-int: ## integration tests only (spins up Postgres/Redis via testcontainers)
 	uv run pytest tests/integration -q
+
+test-chaos: ## SPEC-007 R17/AC17: kill real worker processes at random and assert zero data loss (nightly job)
+	uv run pytest tests/chaos -q -s
+
+test-perf: ## SPEC-007 R17/AC18: engine-overhead-per-step p95 (nightly job; CI asserts a looser bound)
+	uv run pytest tests/perf -q -s
 
 docs-check: ## verify every doc against the code (R13)
 	uv run python -m tools.docs_check.cli

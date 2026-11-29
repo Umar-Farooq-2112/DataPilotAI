@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "nested_for_each",
+      "path": "/nodes/2"
+    }
+  ]
+}
