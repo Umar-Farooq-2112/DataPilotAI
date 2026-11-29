@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fastapi import Request, status
+from fastapi import HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -68,10 +68,32 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
 
 async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
-    code = _STATUS_TO_CODE.get(exc.status_code, "internal_error")
-    message = exc.detail if isinstance(exc.detail, str) else "Request failed."
+    # SPEC-003: a route can carry a specific error code (e.g. "invalid_credentials",
+    # "csrf_failed") that doesn't follow 1:1 from the HTTP status, by raising
+    # HTTPException(status_code=..., detail={"code": ..., "message": ...}); see api_error() below.
+    if isinstance(exc.detail, dict) and "code" in exc.detail:
+        code = str(exc.detail["code"])
+        message = str(exc.detail.get("message", "Request failed."))
+    else:
+        code = _STATUS_TO_CODE.get(exc.status_code, "internal_error")
+        message = exc.detail if isinstance(exc.detail, str) else "Request failed."
     body = build_envelope(code, message)
-    return JSONResponse(status_code=exc.status_code, content=body)
+    headers = exc.headers if isinstance(exc.headers, dict) else None
+    return JSONResponse(status_code=exc.status_code, content=body, headers=headers)
+
+
+def api_error(
+    status_code: int, code: str, message: str, *, headers: dict[str, str] | None = None
+) -> HTTPException:
+    """Builds an HTTPException carrying a specific error `code` distinct from the HTTP status.
+
+    Uses `fastapi.HTTPException` (not Starlette's) because its `detail` is typed `Any`; Starlette's
+    is typed `str | None`, which `mypy --strict` rejects for the `dict` detail used here. Both are
+    caught by the same `http_exception_handler`, registered against Starlette's base class.
+    """
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}, headers=headers
+    )
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
