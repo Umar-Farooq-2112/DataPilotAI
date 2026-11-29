@@ -38,6 +38,7 @@ class EngineLlmContext:
         response_schema: dict[str, Any] | None,
         max_output_tokens: int,
         idempotency_key: str | None = None,
+        purpose: str = "ai_step",
     ) -> dict[str, Any]:
         request = GenerateRequest(
             model="",  # filled in by the router
@@ -48,7 +49,7 @@ class EngineLlmContext:
                 tenant_id=self.tenant_id,
                 run_id=self.run_id,
                 step_id=self.step_id,
-                purpose="ai_step",
+                purpose=purpose,
                 idempotency_key=idempotency_key,
             ),
         )
