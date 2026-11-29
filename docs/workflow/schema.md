@@ -28,7 +28,7 @@ SPEC-006 produces it, plus one doc per node in `docs/workflow/nodes/`.
       "config": { "task": "Write a short, polite follow-up message for this order", "tier": "small",
                   "inputs": { "order": "each.item" }, "output_schema": { "type": "object", "properties": { "message": { "type": "string" } }, "required": ["message"] } } },
     { "id": "mark", "type": "db_write", "version": 1,
-      "config": { "sql": "UPDATE orders SET status = 'followed_up' WHERE order_id = :order_id", "params": { "order_id": "each.item.order_id" }, "approval": "auto_if_rows_under:100" } },
+      "config": { "sql": "UPDATE orders SET status = 'followed_up' WHERE order_id = :order_id", "params": { "order_id": { "path": "each.item.order_id" } }, "approval": "auto_if_rows_under:100" } },
     { "id": "tell", "type": "notify", "version": 1,
       "config": { "channel": "in_app", "title": "Follow-ups sent", "message": "Followed up on {{ find.row_count }} orders" } }
   ],
@@ -44,17 +44,36 @@ SPEC-006 produces it, plus one doc per node in `docs/workflow/nodes/`.
 
 ## Rules
 - Node ids are unique within a workflow. References between nodes use paths: `node_id.field`
-  (and `each.item` / `each.index` inside a `for_each` body). Paths are resolved by the engine.
+  (and `each.item` / `each.index` inside a `for_each` body, only). Paths are resolved by the engine.
+  In a `params` map (`db_read`, `db_write`) a value is either a **literal** (any plain JSON value,
+  including a string) or a **reference**, written as `{"path": "each.item.order_id"}`; this removes
+  any ambiguity between a literal string and a path.
 - SQL uses **bound parameters only** (`:name`); values are never spliced into SQL text.
-- Text templates use `{{ path }}` substitution only (no logic) and are used only in message fields.
-- `condition.expr` uses a tiny safe expression grammar (comparisons, `and`/`or`/`not`, `len()`,
-  `is_null()`); the exact grammar is fixed by [ADR-004](../adr/README.md) in SPEC-006.
-- `for_each`: edges from it have `when: "each"` (the per-item sub-graph runs once per item, up to
-  `max_items`) and `when: "done"` (runs once after all items). Semantics are finalized in SPEC-006.
+- Text templates use `{{ path }}` substitution only (no logic, no expressions) and are used only in
+  message fields (`notify.title`/`.message`, `approval.message`, `ai_step.task`); `\{{` escapes a
+  literal `{{`, and a missing or `null` path renders as an empty string.
+- `condition.expr` uses a tiny safe expression grammar (comparisons, `and`/`or`/`not`, arithmetic,
+  string concatenation, list/`in`, and the closed function set `len`, `is_null`, `contains`,
+  `lower`, `upper`, `coalesce`, `abs`); parsed by a hand-written parser with no `eval` and no
+  third-party evaluator. The exact grammar, limits and the decision to use a custom grammar instead
+  of JSONPath+CEL are fixed by [ADR-004](../adr/ADR-004-expression-language.md).
+- **Tree shape (v1):** a workflow is a tree of chains, not a general graph. Exactly one start node
+  (no incoming edge); every node is reachable from it; no cycles or self-loops; every node has **at
+  most one incoming edge** (no merges or joins — parallel branches arrive in v2). A normal node has
+  at most one outgoing edge with no `when`. `condition` has at most one `when: "true"` edge and one
+  `when: "false"` edge (at least one of the two required). `for_each` has exactly one `when: "each"`
+  edge (the per-item chain, run once per item up to `max_items`) and at most one `when: "done"` edge
+  (run once after all items); the nodes reachable through `each` are the loop body and must not
+  connect back to nodes outside it.
+- A path may only reference `trigger`, an ancestor node in the tree, or (inside a loop body only)
+  that loop's `item`/`index`; only the first field after the node id is checked against the node's
+  declared outputs, deeper segments (`rows[0].anything`) are not.
 - Every node has `type` + `version`; a workflow has `schema_version`. Old versions are migrated by
   code in `core/workflows/migrations/`, never by hand.
 - Published workflow versions are immutable; editing creates a new draft version.
 - `budget.max_usd_per_run` is logged and shown in v1; enforced as a hard stop in v2.
+- Limits: at most 50 nodes, 60 edges, 256 KB of JSON; node ids match `^[a-z][a-z0-9_]{0,39}$`;
+  expressions are at most 500 characters. Unknown fields are rejected everywhere.
 
 ## Node catalog (v1)
 | Node | Category | Side effects | Key config | Outputs |
