@@ -27,6 +27,15 @@ class QueryTimeout(RuntimeError):
     code = "query_timeout"
 
 
+class PoolTimeout(RuntimeError):
+    """Raised when no pooled connection becomes available within 10s (R5); maps to
+    `503 upstream_unavailable`. Defined here (not in `core/connectors/postgres/pool.py`, which
+    imports `psycopg`) so callers outside `core/connectors` can catch it without importing
+    anything that transitively pulls in `psycopg` (`.importlinter`)."""
+
+    code = "upstream_unavailable"
+
+
 class NotImplementedYet(RuntimeError):
     """Raised by a connector method whose behavior a later spec fills in (R1).
 

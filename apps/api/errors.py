@@ -77,3 +77,28 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     body = build_envelope("internal_error", "An unexpected error occurred.")
     return JSONResponse(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content=body)
+
+
+class ApiError(Exception):
+    """A typed API error carrying its own `code` (SPEC-005: several endpoints need a code more
+    specific than the generic per-status one in `_STATUS_TO_CODE`, e.g. `host_not_allowed` or
+    `query_too_expensive`, both under `422`)."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        details: list[ErrorDetail] | None = None,
+    ) -> None:
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.details = details or []
+        super().__init__(message)
+
+
+async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, ApiError)
+    body = build_envelope(exc.code, exc.message, exc.details)
+    return JSONResponse(status_code=exc.status_code, content=body)

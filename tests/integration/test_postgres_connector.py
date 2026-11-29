@@ -317,7 +317,7 @@ async def test_read_login_checks_pass_for_dp_reader(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:
     connector = PostgresConnector(_config(db_env), registry=registry)
-    async with connector._connection("read") as conn:  # noqa: SLF001 (test-only access)
+    async with connector.connect("read") as conn:
         results = await checks_mod.run_read_login_checks(
             conn, role="dp_reader", dbname=DB_NAME, ssl_mode="disable"
         )
@@ -335,7 +335,7 @@ async def test_read_login_checks_detect_insert_privilege(
     await admin.close()
     try:
         connector = PostgresConnector(_config(db_env), registry=registry)
-        async with connector._connection("read") as conn:  # noqa: SLF001
+        async with connector.connect("read") as conn:
             results = await checks_mod.run_read_login_checks(
                 conn, role="dp_reader", dbname=DB_NAME, ssl_mode="disable"
             )
@@ -354,7 +354,7 @@ async def test_write_login_checks_report_writable_tables_and_no_warnings(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:
     connector = PostgresConnector(_config(db_env), registry=registry)
-    async with connector._connection("write") as conn:  # noqa: SLF001
+    async with connector.connect("write") as conn:
         results = await checks_mod.run_write_login_checks(conn, role="dp_writer")
     writable = next(r for r in results if r.name == "has_writable_tables")
     assert writable.ok is True
@@ -375,7 +375,7 @@ async def test_write_login_checks_warn_on_delete(
     await admin.close()
     try:
         connector = PostgresConnector(_config(db_env), registry=registry)
-        async with connector._connection("write") as conn:  # noqa: SLF001
+        async with connector.connect("write") as conn:
             results = await checks_mod.run_write_login_checks(conn, role="dp_writer")
         no_delete = next(r for r in results if r.name == "no_delete_truncate_create")
         assert no_delete.ok is True

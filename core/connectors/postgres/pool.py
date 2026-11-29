@@ -14,16 +14,12 @@ from psycopg_pool import AsyncConnectionPool
 from psycopg_pool import PoolTimeout as _LibPoolTimeout
 
 from core.common.settings import get_settings
+from core.connectors.base import PoolTimeout
 
 APPLICATION_NAME = "datapilot"
 IDLE_CLOSE_SECONDS = 300.0
 POOL_WAIT_TIMEOUT_SECONDS = 10.0
 IDLE_IN_TRANSACTION_TIMEOUT_MS = 30_000
-
-
-class PoolTimeout(RuntimeError):
-    """Raised when no pooled connection becomes available within 10s (R5); the API maps this
-    to `503 upstream_unavailable`."""
 
 
 @dataclass(frozen=True)

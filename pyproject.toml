@@ -117,3 +117,16 @@ source_modules = [
     "apps.api", "apps.worker", "apps.mcp",
 ]
 forbidden_modules = ["psycopg"]
+# core.db_gateway.gateway (SPEC-005 R2/R4/R8/R9) is the one deliberate exception: the hard rule
+# in CLAUDE.md names both core/db_gateway and core/connectors as allowed to talk to customer
+# databases, and SPEC-005 specifies /v1/connections/{id}/test, .../schema-snapshots and .../query
+# as synchronous, time-bounded HTTP operations (10s/30s/statement-timeout caps) rather than
+# enqueued durable runs — so apps/api's connections routes call core.db_gateway.gateway directly,
+# which in turn calls core.connectors.postgres (the only place that imports psycopg itself).
+# core.db_gateway.gateway never imports psycopg directly; it only composes connections-table rows,
+# the secrets store and a Connector.
+ignore_imports = [
+    "core.db_gateway.gateway -> core.connectors.postgres.connector",
+    "core.db_gateway.gateway -> core.connectors.postgres.checks",
+    "apps.api.routes.connections -> core.db_gateway.gateway",
+]

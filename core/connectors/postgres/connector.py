@@ -84,10 +84,14 @@ class PostgresConnector:
             read_only=(login == "read"),
         )
 
-    def _connection(self, login: Login) -> "_LazyConnection":
-        """Returns the pool's async context manager for a connection; resolves params lazily
-        inside `PoolRegistry.connection` via a small wrapper so each call re-validates the host
-        (defense against a connection's host changing between calls)."""
+    @property
+    def config(self) -> PostgresConnectionConfig:
+        return self._config
+
+    def connect(self, login: Login) -> "_LazyConnection":
+        """A raw pooled connection for `login` ("read" or "write"), e.g. for the connection test
+        checks in `core/connectors/postgres/checks.py`. Resolves params (and re-validates the
+        host, R3) lazily, at the moment of use."""
 
         async def _factory() -> ConnectParams:
             return await self._connect_params(login)
@@ -95,11 +99,11 @@ class PostgresConnector:
         return _LazyConnection(self._registry, self._config.connection_id, login, _factory)
 
     async def introspect(self) -> SchemaSnapshot:
-        async with self._connection("read") as conn:
+        async with self.connect("read") as conn:
             return await pg_introspect(conn)
 
     async def run_read(self, sql: ValidatedSQL, limits: Limits) -> ResultSet:
-        async with self._connection("read") as conn:
+        async with self.connect("read") as conn:
             plan_cost, plan_rows = await self._check_plan(conn, sql)
             if plan_cost > limits.max_plan_cost or plan_rows > limits.max_plan_rows:
                 raise QueryTooExpensive(
