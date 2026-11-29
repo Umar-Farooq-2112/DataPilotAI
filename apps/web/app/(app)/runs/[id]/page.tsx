@@ -10,6 +10,8 @@ import {
   getRun,
   getStepPayload,
 } from "@/lib/api-client/runs";
+import { UndoResultOut, undoStep } from "@/lib/api-client/undo";
+import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
 
 const ACTIVE_STATUSES = new Set(["queued", "running", "waiting_approval"]);
 const REFRESH_INTERVAL_MS = 2000;
@@ -30,10 +32,29 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function StepRow({ step }: { step: StepOut }) {
+function StepRow({ step, onUndone }: { step: StepOut; onUndone: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState<PayloadOut | null>(null);
   const [output, setOutput] = useState<PayloadOut | null>(null);
+  const [confirmingUndo, setConfirmingUndo] = useState(false);
+  const [undoResult, setUndoResult] = useState<UndoResultOut | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  const canUndo = step.node_type === "db_write" && (step.undo?.none ?? 0) > 0;
+
+  async function handleUndo() {
+    setConfirmingUndo(false);
+    setUndoError(null);
+    try {
+      const result = await undoStep(step.id);
+      setUndoResult(result);
+      onUndone();
+    } catch (err) {
+      setUndoError(
+        err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
+      );
+    }
+  }
 
   async function toggle() {
     const next = !expanded;
@@ -66,9 +87,40 @@ function StepRow({ step }: { step: StepOut }) {
           <span className="text-xs text-zinc-500">
             ${step.cost_usd.toFixed(4)}
           </span>
+          {step.node_type === "db_write" && (
+            <button
+              className="rounded border border-zinc-400 px-2 py-0.5 text-xs disabled:opacity-40 dark:border-zinc-600"
+              disabled={!canUndo}
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmingUndo(true);
+              }}
+            >
+              Undo
+            </button>
+          )}
         </span>
       </button>
       {step.error && <p className="mt-1 text-xs text-red-600">{step.error}</p>}
+      {undoError && <p className="mt-1 text-xs text-red-600">{undoError}</p>}
+      {undoResult && (
+        <p className="mt-1 text-xs text-zinc-500">
+          Undo: {undoResult.undone} undone
+          {undoResult.conflicts.length > 0 &&
+            `, ${undoResult.conflicts.length} conflict(s): ${undoResult.conflicts
+              .map((c) => JSON.stringify(c.primary_key))
+              .join(", ")}`}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirmingUndo}
+        title="Undo this write?"
+        description={`This will revert ${step.undo?.none ?? 0} row(s) back to their values before this step, unless they have changed since.`}
+        confirmLabel="Undo"
+        destructive
+        onConfirm={handleUndo}
+        onCancel={() => setConfirmingUndo(false)}
+      />
       {expanded && (
         <div className="mt-2 space-y-2 text-xs">
           {input && (
@@ -185,7 +237,7 @@ export default function RunDetailPage({
       <h2 className="mt-6 text-sm font-medium">Timeline</h2>
       <ul className="mt-2 text-sm">
         {steps.map((step) => (
-          <StepRow key={step.id} step={step} />
+          <StepRow key={step.id} step={step} onUndone={refresh} />
         ))}
       </ul>
       {steps.length === 0 && (

@@ -223,6 +223,7 @@ class EngineDbContext:
             "pk_columns": list(proposal.validated.pk_columns),
             "params": proposal.validated.params,
             "select_before_sql": proposal.validated.select_before_sql,
+            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
         }
         return await _create_approval_row(
             self.session,

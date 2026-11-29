@@ -29,7 +29,7 @@ other endpoint's; it is not repeated per route below.
 | id | string | yes | The approval's id (`apr_...`). |
 | run_id | string | yes | — |
 | step_id | string | yes | The suspended step's id; also the `undo_ref` for a `db_write` step once applied. |
-| action | object | yes | For `db_write`: `{kind, sql, statement_kind, table, pk_columns, params, select_before_sql}`. For the `approval` node: `{kind: "manual_approval", message}`. |
+| action | object | yes | For `db_write`: `{kind, sql, statement_kind, table, pk_columns, params, select_before_sql, policy_reasons}` — `policy_reasons` is the policy engine's `Reason[]` (`rule`, `code`, `message`, `details`) explaining why approval was needed. For the `approval` node: `{kind: "manual_approval", message}`. |
 | preview | object | yes | The `WritePreview` (statement_kind, table, affected_count, rows, truncated, key_set_hash, rule_results) for `db_write`; `{}` for a manual approval. |
 | status | string | yes | `pending` \| `approved` \| `rejected` \| `expired`. |
 | decided_by | string (nullable) | yes | — |
