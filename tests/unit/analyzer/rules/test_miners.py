@@ -1,0 +1,332 @@
+"""Unit tests for `core/analyzer/rules/miners.py` (SPEC-008 R7): candidate generation and
+threshold evaluation against fabricated `ResultSet`s, no database needed. Also the Datapilot
+Store's own decoys/constants (R7 AC7) and declared-constraint exclusion (R7 AC8)."""
+
+from __future__ import annotations
+
+from core.analyzer.profiling import ColumnProfile, TableProfile, TopValue
+from core.analyzer.queries import plan_table_sampling
+from core.analyzer.rules import miners
+from core.connectors.base import (
+    ColumnMeta,
+    ColumnSnapshot,
+    PrimaryKeySnapshot,
+    ResultSet,
+    TableSnapshot,
+)
+from tests.unit.analyzer.conftest import make_settings
+
+
+def _result(columns: list[str], rows: list[list[object]]) -> ResultSet:
+    return ResultSet(
+        columns=tuple(ColumnMeta(name=c, type="text") for c in columns),
+        rows=rows,
+        row_count=len(rows),
+        truncated=False,
+        duration_ms=1.0,
+    )
+
+
+def _column_profile(name: str, **kwargs: object) -> ColumnProfile:
+    defaults = dict(
+        kind="string", null_rate=0.0, distinct_count=1, distinct_count_approximate=False
+    )
+    defaults.update(kwargs)
+    return ColumnProfile(name=name, **defaults)  # type: ignore[arg-type]
+
+
+def _table_profile(table: str, columns: list[ColumnProfile]) -> TableProfile:
+    return TableProfile(
+        table=table,
+        estimated_rows=1000,
+        approximate=False,
+        columns=columns,
+        candidate_timestamp_column=None,
+        candidate_status_columns=[],
+        candidate_money_columns=[],
+    )
+
+
+# ---- allowed_values -----------------------------------------------------------------------
+
+
+def test_candidates_allowed_values_skips_constant_and_free_text() -> None:
+    columns = [
+        _column_profile(
+            "currency", distinct_count=1, top_values=[TopValue(value="USD", frequency=1000)]
+        ),
+        _column_profile("notes", distinct_count=5, top_values=[TopValue(value="x", frequency=200)]),
+        _column_profile(
+            "status",
+            distinct_count=3,
+            top_values=[
+                TopValue(value="pending", frequency=500),
+                TopValue(value="paid", frequency=400),
+                TopValue(value="cancelled", frequency=100),
+            ],
+        ),
+    ]
+    profile = _table_profile("public.orders", columns)
+    candidates = miners.candidates_allowed_values(_table("public.orders"), profile)
+    names = {c.column for c in candidates}
+    assert "currency" not in names  # constant column: never suggested
+    assert "notes" not in names  # free-text name hint excluded
+    assert "status" in names
+
+
+def test_evaluate_allowed_values_requires_split_half_stability() -> None:
+    candidate = miners.AllowedValuesCandidate(
+        table="public.orders", column="status", values=["pending", "paid"], support=1000
+    )
+    half_a = _result(["value", "frequency"], [["pending", 300], ["paid", 200]])
+    half_b_missing = _result(["value", "frequency"], [["pending", 500]])  # "paid" vanished
+    assert miners.evaluate_allowed_values(candidate, half_a=half_a, half_b=half_b_missing) is None
+
+    half_b_present = _result(["value", "frequency"], [["pending", 300], ["paid", 200]])
+    rule = miners.evaluate_allowed_values(candidate, half_a=half_a, half_b=half_b_present)
+    assert rule is not None
+    assert rule.type == "allowed_values"
+    assert rule.soft is False
+
+
+def test_evaluate_allowed_values_requires_min_support() -> None:
+    candidate = miners.AllowedValuesCandidate(
+        table="public.orders", column="status", values=["a"], support=10
+    )
+    empty = _result(["value", "frequency"], [])
+    assert miners.evaluate_allowed_values(candidate, half_a=empty, half_b=empty) is None
+
+
+# ---- range ---------------------------------------------------------------------------------
+
+
+def test_candidates_range_only_money_quantity_percentage() -> None:
+    columns = [
+        _column_profile("quantity", kind="numeric", min_value=1, distinct_count=5),
+        _column_profile("description", kind="string", distinct_count=5),
+    ]
+    profile = _table_profile("public.order_items", columns)
+    candidates = miners.candidates_range(profile, {"quantity": "quantity"})
+    assert [c.column for c in candidates] == ["quantity"]
+    assert candidates[0].min_exclusive is True  # min_value=1 > 0
+
+
+def test_evaluate_range_passes_with_zero_violations() -> None:
+    candidate = miners.RangeCandidate(
+        table="public.order_items",
+        column="quantity",
+        bound=0,
+        min_exclusive=True,
+        also_cap_100=False,
+    )
+    result = _result(["violations", "support"], [[0, 500]])
+    rule = miners.evaluate_range(candidate, result)
+    assert rule is not None
+    assert rule.soft is False
+    assert rule.params == {"min": 0, "min_exclusive": True}
+
+
+def test_evaluate_range_rejects_over_threshold_violations() -> None:
+    candidate = miners.RangeCandidate(
+        table="public.order_items",
+        column="quantity",
+        bound=0,
+        min_exclusive=True,
+        also_cap_100=False,
+    )
+    result = _result(["violations", "support"], [[50, 500]])  # 10% violations
+    assert miners.evaluate_range(candidate, result) is None
+
+
+# ---- unique --------------------------------------------------------------------------------
+
+
+def test_candidates_unique_skips_declared_primary_key() -> None:
+    table = TableSnapshot(
+        schema_name="public",
+        name="customers",
+        kind="table",
+        columns=(
+            ColumnSnapshot(
+                name="id",
+                data_type="integer",
+                nullable=False,
+                has_default=True,
+                is_identity=True,
+                is_generated=False,
+            ),
+            ColumnSnapshot(
+                name="email",
+                data_type="text",
+                nullable=False,
+                has_default=False,
+                is_identity=False,
+                is_generated=False,
+            ),
+        ),
+        primary_key=PrimaryKeySnapshot(name="customers_pkey", columns=("id",)),
+    )
+    profile = _table_profile(
+        "public.customers",
+        [_column_profile("id", kind="numeric"), _column_profile("email", kind="string")],
+    )
+    candidates = miners.candidates_unique(table, profile)
+    assert [c.columns for c in candidates] == [["email"]]
+
+
+def test_evaluate_unique_passes_when_distinct_equals_total() -> None:
+    candidate = miners.UniqueCandidate(table="public.customers", columns=["email"])
+    result = _result(["total", "distinct_count"], [[500, 500]])
+    rule = miners.evaluate_unique(candidate, result)
+    assert rule is not None
+    assert rule.params == {"columns": ["email"]}
+
+
+def test_evaluate_unique_fails_when_duplicates_exist() -> None:
+    candidate = miners.UniqueCandidate(table="public.customers", columns=["email"])
+    result = _result(["total", "distinct_count"], [[500, 498]])
+    assert miners.evaluate_unique(candidate, result) is None
+
+
+# ---- not_null ------------------------------------------------------------------------------
+
+
+def test_evaluate_not_null_passes_with_zero_nulls() -> None:
+    candidate = miners.NotNullCandidate(table="public.customers", column="email")
+    result = _result(["violations", "support"], [[0, 500]])
+    rule = miners.evaluate_not_null(candidate, result)
+    assert rule is not None
+    assert rule.params == {}
+
+
+def test_evaluate_not_null_conditional_form() -> None:
+    candidate = miners.NotNullCandidate(
+        table="public.shipments",
+        column="shipped_at",
+        when_column="status",
+        when_value="shipped",
+    )
+    result = _result(["violations", "support"], [[0, 300]])
+    rule = miners.evaluate_not_null(candidate, result)
+    assert rule is not None
+    assert rule.params == {"when": {"column": "status", "in": ["shipped"]}}
+
+
+def test_evaluate_not_null_fails_on_any_null() -> None:
+    candidate = miners.NotNullCandidate(table="public.customers", column="phone")
+    result = _result(["violations", "support"], [[1, 500]])
+    assert miners.evaluate_not_null(candidate, result) is None
+
+
+# ---- status_transition -----------------------------------------------------------------------
+
+
+def test_evaluate_status_transition_builds_allowed_set() -> None:
+    candidate = miners.StatusTransitionCandidate(
+        history_table="order_status_history",
+        entity_column="order_id",
+        time_column="changed_at",
+        from_column="from_status",
+        to_column="to_status",
+        target_table="orders",
+        target_column="status",
+    )
+    result = _result(
+        ["from_status", "to_status", "transition_count"],
+        [
+            ["pending", "paid", 4000],
+            ["paid", "shipped", 3000],
+            ["pending", "weird_status", 1],  # below threshold: a violation, not an allowed edge
+        ],
+    )
+    rule = miners.evaluate_status_transition(candidate, result)
+    assert rule is not None
+    assert ["pending", "paid"] in rule.params["allowed"]
+    assert rule.evidence.violations == 1
+    assert rule.soft is True
+
+
+def test_evaluate_status_transition_clean_is_not_soft() -> None:
+    candidate = miners.StatusTransitionCandidate(
+        history_table="order_status_history",
+        entity_column="order_id",
+        time_column="changed_at",
+        from_column="from_status",
+        to_column="to_status",
+        target_table="orders",
+        target_column="status",
+    )
+    result = _result(
+        ["from_status", "to_status", "transition_count"],
+        [["pending", "paid", 4000], ["paid", "shipped", 3000]],
+    )
+    rule = miners.evaluate_status_transition(candidate, result)
+    assert rule is not None
+    assert rule.soft is False
+    assert rule.evidence.violations == 0
+
+
+# ---- column_comparison -----------------------------------------------------------------------
+
+
+def test_evaluate_column_comparison_zero_violations_is_hard() -> None:
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.shipments",
+        left_column="shipped_at",
+        op=">=",
+        right_table="public.payments",
+        right_column="paid_at",
+    )
+    result = _result(["violations", "support"], [[0, 1000]])
+    rule = miners.evaluate_column_comparison(candidate, result)
+    assert rule is not None
+    assert rule.soft is False
+
+
+def test_evaluate_column_comparison_with_violations_is_soft() -> None:
+    """The Datapilot Store's rule 5: payments.amount vs order total, 12 known mismatches, must be
+    soft with its violation evidence, never a hard rule (ground truth, R13 gate)."""
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.payments",
+        left_column="amount",
+        op="==",
+        right_table="public.orders",
+        right_column="order_total",
+    )
+    result = _result(["violations", "support"], [[12, 5000]])
+    rule = miners.evaluate_column_comparison(candidate, result)
+    assert rule is not None
+    assert rule.soft is True
+    assert rule.evidence.violations == 12
+
+
+def test_evaluate_column_comparison_too_many_violations_not_suggested() -> None:
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.payments",
+        left_column="amount",
+        op="==",
+        right_table="public.orders",
+        right_column="order_total",
+    )
+    result = _result(["violations", "support"], [[100, 1000]])  # 10% violations
+    assert miners.evaluate_column_comparison(candidate, result) is None
+
+
+def test_build_column_comparison_query_same_table_no_join() -> None:
+    settings = make_settings()
+    plan = plan_table_sampling("public.shipments", estimated_rows=100, settings=settings)
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.shipments",
+        left_column="shipped_at",
+        op=">=",
+        right_table="public.shipments",
+        right_column="created_at",
+    )
+    built = miners.build_column_comparison_query(plan, candidate)
+    assert "JOIN" not in built.sql
+    assert "shipped_at" in built.sql and "created_at" in built.sql
+
+
+def _table(qualified_name: str) -> TableSnapshot:
+    schema, _, name = qualified_name.partition(".")
+    return TableSnapshot(schema_name=schema, name=name, kind="table", columns=())

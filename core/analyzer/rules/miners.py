@@ -1,0 +1,505 @@
+"""The six rule miners (SPEC-008 R7). Each miner splits into a pure `candidates_*` function (reads
+only the table's profile/schema, no I/O), a pure `build_*_query` function (R2's
+`BoundedQueryBuilder`), and a pure `evaluate_*` function that turns a check's `ResultSet` into a
+`MinedRule` or `None` when it fails its thresholds. `mine_*` ties these together against a live
+`BoundedQueryBuilder`. Keeping the decision logic pure means every threshold can be unit-tested
+against a fabricated `ResultSet`, without a database.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from core.analyzer.profiling import TableProfile
+from core.analyzer.queries import TableSamplingPlan, raw_query, select_from
+from core.analyzer.rules.models import MinedRule, RuleEvidence, confidence_from_evidence
+from core.connectors.base import ResultSet, TableSnapshot
+
+MIN_SUPPORT = 100
+MAX_VIOLATION_RATE = 0.005  # 0.5%
+
+_MONEY_SEMANTIC_HINTS = ("money", "quantity", "percentage")
+_FREE_TEXT_HINTS = ("notes", "description", "comment", "bio", "address")
+
+# shortcut: evaluate_* functions report violation counts/rates but not the up-to-5 masked sample
+# violating values R7 asks for in evidence.sample_violations; that needs each check query to also
+# fetch a few offending rows, not just aggregate counts. Upgrade when R10's rule-detail UI needs
+# to show sample violations (currently only the count is surfaced).
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _row_dicts(result: ResultSet) -> list[dict[str, Any]]:
+    names = [c.name for c in result.columns]
+    return [dict(zip(names, row, strict=True)) for row in result.rows]
+
+
+def _looks_like_id_or_free_text(column_name: str) -> bool:
+    lowered = column_name.lower()
+    if lowered in ("id",) or lowered.endswith("_id"):
+        return True
+    return any(hint in lowered for hint in _FREE_TEXT_HINTS)
+
+
+# ---- allowed_values ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AllowedValuesCandidate:
+    table: str
+    column: str
+    values: list[Any]
+    support: int
+
+
+def candidates_allowed_values(
+    table: TableSnapshot, profile: TableProfile
+) -> list[AllowedValuesCandidate]:
+    candidates = []
+    for column in profile.columns:
+        if column.kind not in ("string", "numeric", "boolean"):
+            continue
+        if _looks_like_id_or_free_text(column.name):
+            continue
+        if column.distinct_count <= 1 or column.distinct_count > 20:
+            continue
+        total = sum(v.frequency for v in column.top_values)
+        if total == 0:
+            continue
+        distinct_share = column.distinct_count / total if total else 1.0
+        if distinct_share > 0.02:
+            continue
+        candidates.append(
+            AllowedValuesCandidate(
+                table=profile.table,
+                column=column.name,
+                values=[v.value for v in column.top_values],
+                support=total,
+            )
+        )
+    return candidates
+
+
+def build_allowed_values_split_query(plan: TableSamplingPlan, column: str, half: int) -> Any:
+    quoted = f'"{column}"'
+    # A deterministic split: even/odd row hash, not random per-call (so the two halves are stable
+    # across a retry of the same step).
+    where = f"mod(abs(hashtext({quoted}::text)), 2) = {half}"
+    return select_from(
+        plan,
+        f"{quoted} AS value, count(*) AS frequency",
+        where=f"{quoted} IS NOT NULL AND {where}",
+        group_by=quoted,
+        order_by="frequency DESC",
+        limit=20,
+    )
+
+
+def evaluate_allowed_values(
+    candidate: AllowedValuesCandidate,
+    *,
+    half_a: ResultSet,
+    half_b: ResultSet,
+) -> MinedRule | None:
+    if candidate.support < MIN_SUPPORT:
+        return None
+    values_a = {row["value"] for row in _row_dicts(half_a)}
+    values_b = {row["value"] for row in _row_dicts(half_b)}
+    total_a = sum(row["frequency"] for row in _row_dicts(half_a)) or 1
+    total_b = sum(row["frequency"] for row in _row_dicts(half_b)) or 1
+    major_a = {row["value"] for row in _row_dicts(half_a) if row["frequency"] / total_a >= 0.01}
+    major_b = {row["value"] for row in _row_dicts(half_b) if row["frequency"] / total_b >= 0.01}
+    if not major_a.issubset(values_b) or not major_b.issubset(values_a):
+        return None  # fails split-half stability (R7)
+
+    evidence = RuleEvidence(
+        support=candidate.support,
+        violations=0,
+        violation_rate=0.0,
+        checked_at=_now(),
+    )
+    return MinedRule(
+        type="allowed_values",
+        table=candidate.table,
+        columns=[candidate.column],
+        params={"values": candidate.values},
+        soft=False,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+# ---- range ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RangeCandidate:
+    table: str
+    column: str
+    bound: float
+    min_exclusive: bool
+    also_cap_100: bool
+
+
+def candidates_range(profile: TableProfile, semantic_types: dict[str, str]) -> list[RangeCandidate]:
+    candidates = []
+    for column in profile.columns:
+        if column.kind != "numeric":
+            continue
+        semantic = semantic_types.get(column.name)
+        if semantic not in _MONEY_SEMANTIC_HINTS:
+            continue
+        if column.min_value is None:
+            continue
+        min_value = float(column.min_value)
+        if min_value >= 0:
+            candidates.append(
+                RangeCandidate(
+                    table=profile.table,
+                    column=column.name,
+                    bound=0,
+                    min_exclusive=min_value > 0,
+                    also_cap_100=semantic == "percentage",
+                )
+            )
+    return candidates
+
+
+def build_range_check_query(plan: TableSamplingPlan, candidate: RangeCandidate) -> Any:
+    quoted = f'"{candidate.column}"'
+    op = "<=" if not candidate.min_exclusive else "<"
+    where = f"{quoted} {op} {candidate.bound}"
+    if candidate.also_cap_100:
+        where = f"({where}) OR {quoted} > 100"
+    return select_from(
+        plan,
+        f"count(*) FILTER (WHERE {where}) AS violations, count(*) AS support",
+        where=f"{quoted} IS NOT NULL",
+    )
+
+
+def evaluate_range(candidate: RangeCandidate, result: ResultSet) -> MinedRule | None:
+    row = _row_dicts(result)[0] if result.rows else {"violations": 0, "support": 0}
+    support = int(row.get("support") or 0)
+    violations = int(row.get("violations") or 0)
+    if support < MIN_SUPPORT:
+        return None
+    violation_rate = violations / support
+    if violation_rate > MAX_VIOLATION_RATE:
+        return None
+    params: dict[str, Any] = {"min": candidate.bound, "min_exclusive": candidate.min_exclusive}
+    if candidate.also_cap_100:
+        params["max"] = 100
+    evidence = RuleEvidence(
+        support=support, violations=violations, violation_rate=violation_rate, checked_at=_now()
+    )
+    return MinedRule(
+        type="range",
+        table=candidate.table,
+        columns=[candidate.column],
+        params=params,
+        soft=violations > 0,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+# ---- unique ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class UniqueCandidate:
+    table: str
+    columns: list[str]
+
+
+def candidates_unique(table: TableSnapshot, profile: TableProfile) -> list[UniqueCandidate]:
+    declared: set[frozenset[str]] = set()
+    if table.primary_key is not None:
+        declared.add(frozenset(table.primary_key.columns))
+    for uc in table.unique_constraints:
+        declared.add(frozenset(uc.columns))
+    profiles_by_name = {c.name: c for c in profile.columns}
+    candidates = []
+    for column in table.columns:
+        key = frozenset({column.name})
+        if key in declared:
+            continue
+        col_profile = profiles_by_name.get(column.name)
+        if col_profile is None or col_profile.kind == "boolean":
+            continue
+        candidates.append(UniqueCandidate(table=profile.table, columns=[column.name]))
+    return candidates
+
+
+def build_unique_check_query(plan: TableSamplingPlan, candidate: UniqueCandidate) -> Any:
+    quoted_cols = ", ".join(f'"{c}"' for c in candidate.columns)
+    not_null = " AND ".join(f'"{c}" IS NOT NULL' for c in candidate.columns)
+    return select_from(
+        plan,
+        f"count(*) AS total, count(DISTINCT ({quoted_cols})) AS distinct_count",
+        where=not_null,
+    )
+
+
+def evaluate_unique(candidate: UniqueCandidate, result: ResultSet) -> MinedRule | None:
+    row = _row_dicts(result)[0] if result.rows else {"total": 0, "distinct_count": 0}
+    total = int(row.get("total") or 0)
+    distinct = int(row.get("distinct_count") or 0)
+    if total < MIN_SUPPORT:
+        return None
+    violations = max(0, total - distinct)
+    if violations > 0:
+        return None  # not unique on this sample: not suggested
+    evidence = RuleEvidence(support=total, violations=0, violation_rate=0.0, checked_at=_now())
+    return MinedRule(
+        type="unique",
+        table=candidate.table,
+        columns=candidate.columns,
+        params={"columns": candidate.columns},
+        soft=False,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+# ---- not_null ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NotNullCandidate:
+    table: str
+    column: str
+    when_column: str | None = None
+    when_value: Any = None
+
+
+def candidates_not_null(profile: TableProfile) -> list[NotNullCandidate]:
+    candidates: list[NotNullCandidate] = []
+    categorical = [c for c in profile.columns if c.kind == "string" and 1 < c.distinct_count <= 20]
+    for column in profile.columns:
+        if column.null_rate == 0.0 and column.distinct_count > 0:
+            candidates.append(NotNullCandidate(table=profile.table, column=column.name))
+    for target in profile.columns:
+        if target.null_rate == 0.0:
+            continue
+        for category in categorical:
+            if category.name == target.name:
+                continue
+            for value in category.top_values:
+                candidates.append(
+                    NotNullCandidate(
+                        table=profile.table,
+                        column=target.name,
+                        when_column=category.name,
+                        when_value=value.value,
+                    )
+                )
+    return candidates
+
+
+def build_not_null_check_query(plan: TableSamplingPlan, candidate: NotNullCandidate) -> Any:
+    quoted = f'"{candidate.column}"'
+    if candidate.when_column is None:
+        return select_from(
+            plan, f"count(*) FILTER (WHERE {quoted} IS NULL) AS violations, count(*) AS support"
+        )
+    when_quoted = f'"{candidate.when_column}"'
+    return select_from(
+        plan,
+        f"count(*) FILTER (WHERE {quoted} IS NULL) AS violations, count(*) AS support",
+        where=f"{when_quoted} = :when_value",
+        params={"when_value": candidate.when_value},
+    )
+
+
+def evaluate_not_null(candidate: NotNullCandidate, result: ResultSet) -> MinedRule | None:
+    row = _row_dicts(result)[0] if result.rows else {"violations": 0, "support": 0}
+    support = int(row.get("support") or 0)
+    violations = int(row.get("violations") or 0)
+    if support < MIN_SUPPORT or violations > 0:
+        return None
+    evidence = RuleEvidence(support=support, violations=0, violation_rate=0.0, checked_at=_now())
+    params: dict[str, Any] = {}
+    if candidate.when_column is not None:
+        params = {"when": {"column": candidate.when_column, "in": [candidate.when_value]}}
+    return MinedRule(
+        type="not_null",
+        table=candidate.table,
+        columns=[candidate.column],
+        params=params,
+        soft=False,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+# ---- status_transition -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StatusTransitionCandidate:
+    history_table: str
+    entity_column: str
+    time_column: str
+    from_column: str
+    to_column: str
+    target_table: str
+    target_column: str
+
+
+def build_status_transition_query(
+    plan: TableSamplingPlan, candidate: StatusTransitionCandidate
+) -> Any:
+    return select_from(
+        plan,
+        f'"{candidate.from_column}" AS from_status, "{candidate.to_column}" AS to_status, '
+        "count(*) AS transition_count",
+        group_by=f'"{candidate.from_column}", "{candidate.to_column}"',
+        order_by="transition_count DESC",
+        limit=200,
+    )
+
+
+def evaluate_status_transition(
+    candidate: StatusTransitionCandidate, result: ResultSet
+) -> MinedRule | None:
+    rows = _row_dicts(result)
+    total = sum(int(r["transition_count"]) for r in rows)
+    if total < MIN_SUPPORT:
+        return None
+    threshold = max(5, total * 0.001)
+    allowed = [
+        (r["from_status"], r["to_status"]) for r in rows if int(r["transition_count"]) >= threshold
+    ]
+    if not allowed:
+        return None
+    violations = sum(
+        int(r["transition_count"])
+        for r in rows
+        if (r["from_status"], r["to_status"]) not in allowed
+    )
+    violation_rate = violations / total if total else 0.0
+    evidence = RuleEvidence(
+        support=total, violations=violations, violation_rate=violation_rate, checked_at=_now()
+    )
+    params = {
+        "history": {
+            "table": candidate.history_table,
+            "entity_column": candidate.entity_column,
+            "time_column": candidate.time_column,
+            "from_column": candidate.from_column,
+            "to_column": candidate.to_column,
+        },
+        "target": {"table": candidate.target_table, "column": candidate.target_column},
+        "allowed": [list(t) for t in allowed],
+    }
+    return MinedRule(
+        type="status_transition",
+        table=candidate.target_table,
+        columns=[candidate.target_column],
+        params=params,
+        soft=violations > 0,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+# ---- column_comparison -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ColumnComparisonCandidate:
+    left_table: str
+    left_column: str
+    op: str
+    right_table: str
+    right_column: str
+    join_sql: str | None = None  # None for a same-table comparison
+
+
+def build_column_comparison_query(
+    plan: TableSamplingPlan, candidate: ColumnComparisonCandidate
+) -> Any:
+    if candidate.join_sql is None:
+        # Same-table, same-row comparison: no join needed, both columns come from one row.
+        left = f'"{candidate.left_column}"'
+        right = f'"{candidate.right_column}"'
+        return select_from(
+            plan,
+            f"count(*) FILTER (WHERE NOT ({left} {candidate.op} {right})) AS violations, "
+            "count(*) AS support",
+            where=f"{left} IS NOT NULL AND {right} IS NOT NULL",
+        )
+    # One-hop across a relationship (R6): `join_sql` is a trusted, analyzer-built FROM/JOIN
+    # fragment aliasing the left table `l` and the right table `r`.
+    left = f'l."{candidate.left_column}"'
+    right = f'r."{candidate.right_column}"'
+    sql = (
+        f"SELECT count(*) FILTER (WHERE NOT ({left} {candidate.op} {right})) AS violations, "
+        f"count(*) AS support FROM {candidate.join_sql} "
+        f"WHERE {left} IS NOT NULL AND {right} IS NOT NULL"
+    )
+    return raw_query(sql, approximate=plan.approximate)
+
+
+def evaluate_column_comparison(
+    candidate: ColumnComparisonCandidate, result: ResultSet
+) -> MinedRule | None:
+    row = _row_dicts(result)[0] if result.rows else {"violations": 0, "support": 0}
+    support = int(row.get("support") or 0)
+    violations = int(row.get("violations") or 0)
+    if support < MIN_SUPPORT:
+        return None
+    violation_rate = violations / support
+    if violation_rate > (1 - 0.995):
+        return None
+    evidence = RuleEvidence(
+        support=support, violations=violations, violation_rate=violation_rate, checked_at=_now()
+    )
+    params = {
+        "left": {"table": candidate.left_table, "column": candidate.left_column},
+        "op": candidate.op,
+        "right": {"table": candidate.right_table, "column": candidate.right_column},
+    }
+    return MinedRule(
+        type="column_comparison",
+        table=candidate.left_table,
+        columns=[candidate.left_column],
+        params=params,
+        soft=violations > 0,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
+
+
+__all__ = [
+    "MIN_SUPPORT",
+    "MAX_VIOLATION_RATE",
+    "AllowedValuesCandidate",
+    "candidates_allowed_values",
+    "build_allowed_values_split_query",
+    "evaluate_allowed_values",
+    "RangeCandidate",
+    "candidates_range",
+    "build_range_check_query",
+    "evaluate_range",
+    "UniqueCandidate",
+    "candidates_unique",
+    "build_unique_check_query",
+    "evaluate_unique",
+    "NotNullCandidate",
+    "candidates_not_null",
+    "build_not_null_check_query",
+    "evaluate_not_null",
+    "StatusTransitionCandidate",
+    "build_status_transition_query",
+    "evaluate_status_transition",
+    "ColumnComparisonCandidate",
+    "build_column_comparison_query",
+    "evaluate_column_comparison",
+]
