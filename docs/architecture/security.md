@@ -14,14 +14,17 @@ code-enforced checks, and every check **fails closed**.
   `SecretsStore` interface; AWS Secrets Manager in v2). Tables hold references only.
 - Each connection has a **read login** (used for analysis, reads, MCP reads) and an optional
   **write login** (used only by the DB gateway's write path). On connect the gateway verifies the
-  read login cannot write.
+  read login cannot write (SPEC-005 R4; see `docs/runbooks/connect-a-database.md` for the exact
+  checks and how to create safe roles). Before connecting, the gateway also validates the host
+  against blocked network ranges (link-local, cloud metadata, and private ranges in `prod`) and
+  connects to the pre-validated address so DNS cannot change it afterward (R3).
 - Secrets never appear in prompts, logs, error messages or test fixtures.
 
 ## Guardrail layers (v1)
 | # | Layer | Enforced by |
 | --- | --- | --- |
 | 1 | Identity and rate limits (single admin in v1; MCP access tokens) | api, mcp |
-| 2 | **Query safety:** every SQL statement is parsed (sqlglot) and checked against an allow-list: a single statement, expected type only, known tables, no dangerous functions (file access, sleep, advisory locks), bound parameters only, `LIMIT` enforced, statement timeout, `EXPLAIN` cost cap | db_gateway |
+| 2 | **Query safety:** every SQL statement is parsed (sqlglot) and checked against an allow-list: a single statement, expected type only, known tables, no dangerous functions (file access, sleep, advisory locks), bound parameters only, `LIMIT` enforced, statement timeout, `EXPLAIN` cost cap. Implemented by `core/db_gateway/validator.py` (SPEC-005); rules, rejection codes and the execution limits are documented in `docs/architecture/db-gateway.md`. | db_gateway |
 | 3 | **Write safety:** `UPDATE` and `INSERT` only (`DELETE` and DDL blocked in v1); preview in an uncommitted transaction; affected-row limits; confirmed rules checked against the after-state; approval policy; undo log written in the same transaction | db_gateway, policy, undo |
 | 4 | **Action safety:** only allow-listed nodes and tools per agent; idempotency keys; approval above thresholds | engine, policy |
 | 5 | **Output safety:** secrets and masked columns never returned; MCP tools scoped to chosen tables | channels, db_gateway |

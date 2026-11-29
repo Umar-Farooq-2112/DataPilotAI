@@ -9,11 +9,13 @@ import json
 import os
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from core.common.settings import get_settings
 from core.observability.logging import register_secret_value
 
 _REF_RE = re.compile(r"^secret://[a-z0-9_-]+/[a-z0-9_/-]+$")
@@ -131,3 +133,15 @@ class LocalFileSecretsStore:
             raise
         if os.name == "posix":
             os.chmod(self._path, 0o600)
+
+
+@lru_cache
+def get_secrets_store() -> SecretsStore:
+    """The process-wide `SecretsStore` (SPEC-005): built from settings, same pattern as
+    `core.common.db.get_engine`. `SECRETS_BACKEND=local_file` is the only backend in v1."""
+    settings = get_settings()
+    if settings.secrets_backend == "local_file":
+        return LocalFileSecretsStore(
+            settings.secrets_file, settings.secrets_master_key.get_secret_value()
+        )
+    raise ValueError(f"unknown secrets backend: {settings.secrets_backend!r}")

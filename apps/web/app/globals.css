@@ -77,3 +77,10 @@ body {
 * {
   border-color: var(--border);
 }
+
+/* SPEC-005: a minimal shared form-field style, used until SPEC-003's shared components land. */
+@layer components {
+  .input {
+    @apply rounded border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50;
+  }
+}

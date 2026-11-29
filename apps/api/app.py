@@ -5,12 +5,14 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from apps.api.errors import (
+    ApiError,
+    api_error_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
 from apps.api.middleware import RequestIdMiddleware, SessionMiddleware
-from apps.api.routes import auth, system, workflows
+from apps.api.routes import auth, connections, system, workflows
 from apps.api.routes.system import APP_VERSION
 
 
@@ -25,10 +27,12 @@ def create_app() -> FastAPI:
     # line SessionMiddleware (or anything it wraps) emits.
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SessionMiddleware)
+    app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.include_router(system.router)
     app.include_router(auth.router)
+    app.include_router(connections.router)
     app.include_router(workflows.router)
     return app

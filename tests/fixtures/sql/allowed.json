@@ -1,0 +1,182 @@
+[
+  {
+    "name": "select_star_customer",
+    "sql": "SELECT * FROM customer"
+  },
+  {
+    "name": "select_columns",
+    "sql": "SELECT customer_id, first_name, last_name FROM customer"
+  },
+  {
+    "name": "select_with_where_param",
+    "sql": "SELECT * FROM customer WHERE customer_id = :id",
+    "params": {
+      "id": 1
+    }
+  },
+  {
+    "name": "select_two_params",
+    "sql": "SELECT * FROM invoice WHERE customer_id = :cust AND total > :min_total",
+    "params": {
+      "cust": 1,
+      "min_total": 5
+    }
+  },
+  {
+    "name": "select_join",
+    "sql": "SELECT i.invoice_id, c.first_name FROM invoice i JOIN customer c ON c.customer_id = i.customer_id"
+  },
+  {
+    "name": "select_schema_qualified_table",
+    "sql": "SELECT * FROM public.customer"
+  },
+  {
+    "name": "select_multi_join",
+    "sql": "SELECT t.name, a.title, ar.name FROM track t JOIN album a ON a.album_id = t.album_id JOIN artist ar ON ar.artist_id = a.artist_id"
+  },
+  {
+    "name": "select_subquery_in_where",
+    "sql": "SELECT * FROM customer WHERE customer_id IN (SELECT customer_id FROM invoice WHERE total > :min_total)",
+    "params": {
+      "min_total": 10
+    }
+  },
+  {
+    "name": "select_subquery_from",
+    "sql": "SELECT sub.customer_id, sub.cnt FROM (SELECT customer_id, count(*) AS cnt FROM invoice GROUP BY customer_id) sub"
+  },
+  {
+    "name": "select_lateral_join",
+    "sql": "SELECT c.customer_id, recent.invoice_id FROM customer c, LATERAL (SELECT invoice_id FROM invoice i WHERE i.customer_id = c.customer_id ORDER BY invoice_date DESC LIMIT 1) recent"
+  },
+  {
+    "name": "select_with_cte",
+    "sql": "WITH recent AS (SELECT * FROM invoice WHERE total > :min_total) SELECT * FROM recent",
+    "params": {
+      "min_total": 10
+    }
+  },
+  {
+    "name": "select_with_multiple_ctes",
+    "sql": "WITH big AS (SELECT * FROM invoice WHERE total > 100), small AS (SELECT * FROM invoice WHERE total <= 100) SELECT * FROM big UNION ALL SELECT * FROM small"
+  },
+  {
+    "name": "select_union",
+    "sql": "SELECT first_name AS name FROM customer UNION SELECT last_name FROM customer"
+  },
+  {
+    "name": "select_union_all_parens",
+    "sql": "(SELECT invoice_id FROM invoice) UNION ALL (SELECT invoice_line_id FROM invoice_line) ORDER BY 1 LIMIT 10"
+  },
+  {
+    "name": "select_intersect",
+    "sql": "SELECT customer_id FROM customer INTERSECT SELECT customer_id FROM invoice"
+  },
+  {
+    "name": "select_except",
+    "sql": "SELECT customer_id FROM customer EXCEPT SELECT customer_id FROM invoice"
+  },
+  {
+    "name": "select_group_by_having",
+    "sql": "SELECT customer_id, count(*) FROM invoice GROUP BY customer_id HAVING count(*) > 1"
+  },
+  {
+    "name": "select_order_limit",
+    "sql": "SELECT * FROM track ORDER BY name LIMIT 50"
+  },
+  {
+    "name": "select_distinct",
+    "sql": "SELECT DISTINCT genre_id FROM track"
+  },
+  {
+    "name": "select_window_function",
+    "sql": "SELECT invoice_id, total, row_number() OVER (PARTITION BY customer_id ORDER BY invoice_date) AS rn FROM invoice"
+  },
+  {
+    "name": "select_aggregate_functions",
+    "sql": "SELECT sum(total), avg(total), min(total), max(total), count(*) FROM invoice"
+  },
+  {
+    "name": "select_string_functions",
+    "sql": "SELECT lower(first_name), upper(last_name), trim(email), length(email) FROM customer"
+  },
+  {
+    "name": "select_date_functions",
+    "sql": "SELECT date_trunc('month', invoice_date), extract(year FROM invoice_date) FROM invoice"
+  },
+  {
+    "name": "select_coalesce_nullif",
+    "sql": "SELECT coalesce(fax, phone, 'unknown'), nullif(city, '') FROM customer"
+  },
+  {
+    "name": "select_greatest_least",
+    "sql": "SELECT greatest(unit_price, 1.0), least(unit_price, 5.0) FROM track"
+  },
+  {
+    "name": "select_generate_series",
+    "sql": "SELECT * FROM generate_series(1, 10) AS n"
+  },
+  {
+    "name": "select_cast_double_colon",
+    "sql": "SELECT unit_price::numeric FROM track"
+  },
+  {
+    "name": "select_cast_function",
+    "sql": "SELECT CAST(unit_price AS numeric) FROM track"
+  },
+  {
+    "name": "select_case_expression",
+    "sql": "SELECT CASE WHEN total > 10 THEN 'big' ELSE 'small' END FROM invoice"
+  },
+  {
+    "name": "select_dollar_quoted_literal",
+    "sql": "SELECT $$some; text with semicolons and -- comment markers$$ AS note"
+  },
+  {
+    "name": "select_comment_before",
+    "sql": "-- a leading comment\nSELECT * FROM customer"
+  },
+  {
+    "name": "select_comment_inline",
+    "sql": "SELECT * FROM customer -- trailing comment, not a second statement"
+  },
+  {
+    "name": "select_block_comment",
+    "sql": "SELECT /* inline block comment */ * FROM customer"
+  },
+  {
+    "name": "select_harmless_trailing_semicolon",
+    "sql": "SELECT * FROM customer;"
+  },
+  {
+    "name": "select_leading_empty_statement",
+    "sql": "; SELECT * FROM customer"
+  },
+  {
+    "name": "select_quoted_identifier_table",
+    "sql": "SELECT * FROM \"customer\""
+  },
+  {
+    "name": "select_pg_catalog_allowed_function",
+    "sql": "SELECT pg_catalog.lower(email) FROM customer"
+  },
+  {
+    "name": "select_jsonb_function",
+    "sql": "SELECT jsonb_build_object('id', customer_id) FROM customer"
+  },
+  {
+    "name": "select_array_function",
+    "sql": "SELECT array_agg(track_id) FROM invoice_line GROUP BY invoice_id"
+  },
+  {
+    "name": "select_mixed_case_keywords",
+    "sql": "SeLeCt * FrOm customer WhErE customer_id = :id",
+    "params": {
+      "id": 2
+    }
+  },
+  {
+    "name": "select_unnest",
+    "sql": "SELECT * FROM unnest(ARRAY[1,2,3]) AS n"
+  }
+]

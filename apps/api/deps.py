@@ -1,22 +1,35 @@
-"""The `require_admin` dependency (SPEC-003 R4): authentication + CSRF for protected `/v1` routes.
+"""Shared FastAPI dependencies.
 
-Reused by every later spec's routers. It reads the session the `SessionMiddleware` (see
-`apps/api/middleware.py`) already loaded onto `request.state.session`, so it never talks to Redis
-itself; the middleware is what actually makes requests tenant-scoped (`current_tenant_id`) and
-attaches `user_id` to log lines, for *every* request, not just ones that reach this dependency.
+`require_admin` (SPEC-003 R4): authentication + CSRF for protected `/v1` routes. Reused by every
+later spec's routers. It reads the session the `SessionMiddleware` (see `apps/api/middleware.py`)
+already loaded onto `request.state.session`, so it never talks to Redis itself; the middleware is
+what actually makes requests tenant-scoped (`current_tenant_id`) and attaches `user_id` to log
+lines, for *every* request, not just ones that reach this dependency.
+
+`get_db_session`/`tenant_db_session` (SPEC-005): a tenant-scoped platform DB session. v1 has
+exactly one tenant and one admin user (`docs/product/scope-v1.md`); `tenant_db_session` resolves
+the (only) tenant and sets the tenancy context (`core.common.tenancy`) for the duration of the
+request, for routes that need a session alongside `require_admin`.
 """
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
-from fastapi import Request
+from fastapi import HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.errors import api_error
+from core.common.db import get_session_factory
+from core.common.models import Tenant
 from core.common.sessions import SessionData
+from core.common.tenancy import tenant_context
 
 SESSION_COOKIE_NAME = "dp_session"
 CSRF_HEADER_NAME = "X-CSRF-Token"
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+DEFAULT_ACTOR = "system:api"
 
 
 @dataclass(frozen=True)
@@ -49,3 +62,24 @@ async def require_admin(request: Request) -> AsyncIterator[AuthenticatedUser]:
         tenant_id=session.tenant_id,
         csrf=session.csrf,
     )
+
+
+async def get_db_session() -> AsyncIterator[AsyncSession]:
+    factory = get_session_factory()
+    async with factory() as session:
+        yield session
+
+
+async def tenant_db_session() -> AsyncIterator[AsyncSession]:
+    factory = get_session_factory()
+    async with factory() as session:
+        result = await session.execute(select(Tenant.id).limit(1))
+        tenant_id = result.scalar_one_or_none()
+        if tenant_id is None:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "no tenant configured; run `make bootstrap`",
+            )
+        with tenant_context(tenant_id):
+            yield session
+            await session.commit()
