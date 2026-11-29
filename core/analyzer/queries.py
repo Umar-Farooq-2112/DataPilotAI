@@ -1,36 +1,38 @@
-"""`BoundedQueryBuilder` (SPEC-008 R2): the only place analyzer SQL is composed, and the only path
-by which it reaches a customer database (through `core/db_gateway`'s validator and
-`core/connectors`, exactly like `core/engine/dbcontext.py`'s `db_read` path).
+"""`BoundedQueryBuilder` (SPEC-008 R2): the only place analyzer SQL is composed. Building is pure
+(no I/O); `run()` executes a built query through an injected `QueryExecutor` - in production this
+is always `ctx.db` (`core/engine/dbcontext.py`'s `EngineDbContext`), so analyzer code itself never
+imports `core.db_gateway`/`core.connectors` and never bypasses the validator, the `EXPLAIN` cost
+cap or the statement timeout `ctx.db` already enforces (the hard rule in `CLAUDE.md`: nodes use
+`ctx.db`, they never call a database directly - and `core/analyzer` is code a node calls, not a
+node itself, so the same rule applies one layer down).
 
 A table whose estimated row count exceeds `ANALYZER_FULL_SCAN_MAX_ROWS` is never scanned in full:
 every query against it is built over `TABLESAMPLE BERNOULLI(p)` with
 `p = min(100, 100 * sample_size / estimated_rows)`, and the result is marked `approximate`. Tables
 at or under the cap may be scanned in full (needed for exact `count(*)` style checks), but every
-row-returning query still carries a defensive `LIMIT`. All building here is pure (no I/O); `run()`
-is the one place this module talks to a connection, and it does so only via
-`core/db_gateway.gateway` + `core/connectors`, under a per-connection concurrency semaphore.
+row-returning query still carries a defensive `LIMIT`.
 """
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
-from core.common.secrets import SecretsStore
 from core.common.settings import Settings
-from core.connectors.base import (
-    Connector,
-    Limits,
-    PoolTimeout,
-    QueryTimeout,
-    QueryTooExpensive,
-    ResultSet,
-)
-from core.connectors.models import Connection
-from core.db_gateway import gateway as db_gateway
-from core.db_gateway.validator import SqlRejected, validate_sql
-from core.engine.errors import PolicyBlocked, RetryableError
+from core.connectors.base import ResultSet
+
+
+@runtime_checkable
+class QueryExecutor(Protocol):
+    """Exactly `ctx.db`'s shape (`core/blocks/base.py`'s `StepContext.db`, concretely
+    `EngineDbContext.run_select`): validates, runs through the gateway and connector, and
+    translates gateway/connector errors into engine errors, all before this protocol is ever
+    reached."""
+
+    async def run_select(
+        self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
+    ) -> ResultSet: ...
 
 
 @dataclass(frozen=True)
@@ -123,62 +125,33 @@ def select_from(
 def raw_query(
     sql: str, *, params: dict[str, Any] | None = None, approximate: bool = False
 ) -> BuiltQuery:
-    """Escape hatch for a hand-composed query (e.g. a `LAG`/window query over a sampled subquery)
+    """Escape hatch for a hand-composed query (e.g. a relationship overlap check with a subquery)
     that doesn't fit the generic `select_from` shape; still goes through the same `run()` path."""
     return BuiltQuery(sql=sql, params=dict(params or {}), approximate=approximate)
 
 
 class BoundedQueryBuilder:
-    """Executes `BuiltQuery`s against one connection, through the DB gateway's validator and
-    connector (R2), under a per-connection concurrency cap and the analyzer's own timeout."""
+    """Executes `BuiltQuery`s through an injected `QueryExecutor` (always `ctx.db` in production),
+    under a per-connection concurrency cap and the analyzer's own timeout (R2)."""
 
-    def __init__(
-        self,
-        *,
-        secrets: SecretsStore,
-        settings: Settings,
-        connection: Connection,
-        allowed_tables: frozenset[str],
-    ) -> None:
-        self._secrets = secrets
+    def __init__(self, *, executor: QueryExecutor, settings: Settings) -> None:
+        self._executor = executor
         self._settings = settings
-        self._connection = connection
-        self._allowed_tables = allowed_tables
         self._semaphore = asyncio.Semaphore(settings.analyzer_max_concurrency)
-        self._connector: Connector | None = None
 
     def plan(self, table: str, *, estimated_rows: int) -> TableSamplingPlan:
         return plan_table_sampling(table, estimated_rows=estimated_rows, settings=self._settings)
 
     async def run(self, built: BuiltQuery, *, max_rows: int = 10_000) -> ResultSet:
         async with self._semaphore:
-            try:
-                validated = validate_sql(
-                    built.sql, allowed_tables=self._allowed_tables, params=built.params
-                )
-            except SqlRejected as exc:
-                raise PolicyBlocked(exc.message, code=exc.code) from exc
-
-            if self._connector is None:
-                self._connector = await db_gateway.build_connector(self._secrets, self._connection)
-
-            limits = Limits(
-                max_rows=max_rows,
-                max_plan_cost=self._settings.db_max_plan_cost,
-                max_plan_rows=self._settings.db_max_plan_rows,
-                statement_timeout_ms=self._settings.analyzer_query_timeout_ms,
+            timeout_s = max(1, self._settings.analyzer_query_timeout_ms // 1000)
+            return await self._executor.run_select(
+                built.sql, built.params, max_rows=max_rows, timeout_s=timeout_s
             )
-            try:
-                return await self._connector.run_read(validated, limits)
-            except QueryTooExpensive as exc:
-                raise PolicyBlocked(str(exc), code="query_too_expensive") from exc
-            except QueryTimeout as exc:
-                raise PolicyBlocked(str(exc), code="query_timeout") from exc
-            except PoolTimeout as exc:
-                raise RetryableError(str(exc), code="upstream_unavailable") from exc
 
 
 __all__ = [
+    "QueryExecutor",
     "TableSamplingPlan",
     "plan_table_sampling",
     "BuiltQuery",
