@@ -300,7 +300,8 @@ class WriteConflict(RuntimeError):
 # `core/connectors` must not import `core/policy` (layering: policy depends on connectors, never
 # the other way), so the confirmed-rule checker is injected as a plain callable. The connection
 # object is typed `Any` here (it is a live `psycopg.AsyncConnection`, opaque to this module);
-# `core/policy/rule_checks.py` is the one real implementation, wired in by `core/engine/dbcontext.py`.
+# `core/policy/rule_checks.py` is the one real implementation, wired in by
+# `core/engine/dbcontext.py`.
 RuleChecker = Callable[[Any, "WritePreview"], Awaitable[tuple[RuleCheckResult, ...]]]
 
 

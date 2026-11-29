@@ -14,6 +14,7 @@ from collections.abc import Sequence
 
 from core.policy.models import (
     Decision,
+    DecisionResult,
     PolicyContext,
     PolicyRule,
     ProposedAction,
@@ -151,7 +152,7 @@ class ConfirmedRules:
             return _allow()
         results: Sequence[dict[str, object]] = action.details.get("rule_results", [])
         reasons: list[Reason] = []
-        result = "allow"
+        result: DecisionResult = "allow"
         for check in results:
             if check.get("ok", True):
                 continue
@@ -171,7 +172,7 @@ class ConfirmedRules:
                     },
                 )
             )
-        return Decision(result=result, reasons=tuple(reasons))  # type: ignore[arg-type]
+        return Decision(result=result, reasons=tuple(reasons))
 
 
 class NodeApprovalPolicy:
@@ -232,7 +233,7 @@ async def evaluate_all(
 ) -> Decision:
     """Runs every rule, strictest result wins (R2). A rule that raises or times out contributes
     `block`/`rule_error` instead of being skipped (fail closed)."""
-    result = "allow"
+    result: DecisionResult = "allow"
     reasons: list[Reason] = []
     for rule in rules:
         try:
@@ -261,9 +262,9 @@ async def evaluate_all(
                     ),
                 ),
             )
-        result = stricter(result, decision.result)  # type: ignore[arg-type]
+        result = stricter(result, decision.result)
         reasons.extend(decision.reasons)
-    return Decision(result=result, reasons=tuple(reasons))  # type: ignore[arg-type]
+    return Decision(result=result, reasons=tuple(reasons))
 
 
 __all__ = [

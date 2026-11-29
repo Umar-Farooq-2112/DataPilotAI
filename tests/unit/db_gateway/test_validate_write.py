@@ -23,7 +23,9 @@ WRITABLE = {
     "public.order_items": ("order_id", "line_no"),
     "public.no_pk_table": (),
 }
-READABLE = frozenset({"public.orders", "public.order_items", "public.customers", "public.no_pk_table"})
+READABLE = frozenset(
+    {"public.orders", "public.order_items", "public.customers", "public.no_pk_table"}
+)
 
 
 def _ok(sql: str, params: dict[str, object] | None = None) -> ValidatedWriteSQL:
@@ -114,7 +116,8 @@ def test_two_column_primary_key_table_is_accepted() -> None:
         "GRANT SELECT ON orders TO someone",
         "CREATE TABLE evil (id int)",
         "SELECT * FROM orders",
-        "WITH deleted AS (DELETE FROM orders WHERE order_id = :id RETURNING *) SELECT * FROM deleted",
+        "WITH deleted AS (DELETE FROM orders WHERE order_id = :id RETURNING *) "
+        "SELECT * FROM deleted",
     ],
 )
 def test_forbidden_statements_are_rejected(sql: str) -> None:
@@ -185,7 +188,8 @@ def test_missing_parameter_is_rejected() -> None:
 
 def test_extra_parameter_is_rejected() -> None:
     exc = _rejected(
-        "UPDATE orders SET status = :status WHERE order_id = :id", {"status": "x", "id": 1, "extra": 1}
+        "UPDATE orders SET status = :status WHERE order_id = :id",
+        {"status": "x", "id": 1, "extra": 1},
     )
     assert exc.code == PARAMETER_MISMATCH
 
@@ -210,9 +214,7 @@ def test_update_where_shapes_are_accepted(where_clause: str, column: str) -> Non
 
 @pytest.mark.parametrize("n", range(10))
 def test_insert_values_variants_are_accepted(n: int) -> None:
-    result = _ok(
-        f"INSERT INTO orders (order_id, status) VALUES ({n}, 'batch-{n}')"
-    )
+    result = _ok(f"INSERT INTO orders (order_id, status) VALUES ({n}, 'batch-{n}')")
     assert result.statement_kind == "insert"
 
 

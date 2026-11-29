@@ -14,7 +14,7 @@ runs, not a byte-identical copy of untrusted input).
 """
 
 import re
-from typing import cast
+from typing import Literal, cast
 
 import sqlglot
 from sqlglot import exp
@@ -320,7 +320,7 @@ def _function_schema_and_name(func: exp.Func) -> tuple[str | None, str]:
     return None, name
 
 
-def _reject_disallowed_functions(tree: exp.Expression) -> None:
+def _reject_disallowed_functions(tree: exp.Expr) -> None:
     for func in tree.find_all(exp.Func):
         schema, name = _function_schema_and_name(func)
 
@@ -461,7 +461,9 @@ def _parse_single_write_statement(sql_text: str) -> exp.Expression:
     try:
         statements = sqlglot.parse(sql_text, dialect="postgres")
     except ParseError as exc:
-        raise SqlRejected(FORBIDDEN_STATEMENT, f"the statement does not parse as SQL: {exc}") from None
+        raise SqlRejected(
+            FORBIDDEN_STATEMENT, f"the statement does not parse as SQL: {exc}"
+        ) from None
     except RecursionError:
         raise SqlRejected(
             TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
@@ -493,7 +495,7 @@ def _reject_write_cte(tree: exp.Expression) -> None:
             )
 
 
-def _write_shape(tree: exp.Expression) -> tuple[str, exp.Table, bool]:
+def _write_shape(tree: exp.Expression) -> tuple[Literal["update", "insert"], exp.Table, bool]:
     if isinstance(tree, exp.Update):
         target = tree.this
         table = target.this if isinstance(target, exp.Alias) else target

@@ -64,7 +64,9 @@ def maybe_trigger(point: FaultPoint) -> None:
         return
     disarm(point)
     if action == "kill":
-        os.kill(os.getpid(), signal.SIGKILL)
+        # `signal.SIGKILL` only exists on POSIX; this path is only ever armed by the (POSIX-only)
+        # chaos harness, never on Windows, so the attribute is looked up dynamically.
+        os.kill(os.getpid(), getattr(signal, "SIGKILL"))  # noqa: B009
     raise FaultInjected(f"fault injected at {point!r}")
 
 
