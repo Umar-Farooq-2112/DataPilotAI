@@ -15,17 +15,25 @@ def test_eleven_nodes_registered_two_triggers_nine_blocks() -> None:
     assert sum(1 for n in nodes if n.kind == "block") == 9
 
 
-def test_four_internal_test_only_nodes_also_registered() -> None:
+def test_internal_test_only_and_analyzer_nodes_also_registered() -> None:
     """SPEC-007 R18 (+1 flagged deviation, `_test_suspend`, needed for AC8): `_test_sleep`/
     `_test_effect`/`_test_fail`/`_test_suspend` are always registered (see the implementation note
-    in SPEC-007 on why gating this at import time on APP_ENV is fragile under pytest), but
-    `internal=True` keeps them out of the 11 user-visible nodes above."""
+    in SPEC-007 on why gating this at import time on APP_ENV is fragile under pytest). SPEC-008 R1
+    adds the seven `kb_*` analysis nodes the same way. `internal=True` keeps all of these out of
+    the 11 user-visible nodes above."""
     internal = [n for n in list_nodes() if n.internal]
     assert {n.type for n in internal} == {
         "_test_sleep",
         "_test_effect",
         "_test_fail",
         "_test_suspend",
+        "kb_snapshot",
+        "kb_profile_table",
+        "kb_meanings",
+        "kb_relationships",
+        "kb_rules",
+        "kb_trends",
+        "kb_persist",
     }
 
 

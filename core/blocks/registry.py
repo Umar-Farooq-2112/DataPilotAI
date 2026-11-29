@@ -45,6 +45,7 @@ def list_nodes() -> list[NodeSpec]:
 # own line with its own `noqa`: a multi-name `from X import (a, b, c)` with one `noqa` on the
 # opening line is not reliably recognized by `ruff --fix` as covering every name, which has
 # silently deleted "unused" imports here before — keep these one per line.
+import core.analyzer.nodes as _analyzer_nodes  # noqa: E402,F401
 import core.blocks.ai_step as _ai_step  # noqa: E402,F401
 import core.blocks.approval as _approval  # noqa: E402,F401
 import core.blocks.condition as _condition  # noqa: E402,F401
