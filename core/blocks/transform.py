@@ -142,7 +142,9 @@ def _apply_operation(op: Operation, result: Any) -> Any:
         ]
     if isinstance(op, RenameOp):
         return [
-            {op.map.get(key, key): value for key, value in row.items()} if isinstance(row, dict) else row
+            {op.map.get(key, key): value for key, value in row.items()}
+            if isinstance(row, dict)
+            else row
             for row in result
         ]
     if isinstance(op, FilterOp):
@@ -195,22 +197,25 @@ def _apply_operation(op: Operation, result: Any) -> Any:
             rows = groups[key]
             entry: dict[str, Any] = dict(zip(op.keys, key, strict=True))
             for agg_name, agg_field in op.aggregates.items():
-                values = [
-                    row.get(agg_field)
+                numeric_values: list[float] = [
+                    row[agg_field]
                     for row in rows
-                    if isinstance(row, dict) and isinstance(row.get(agg_field), (int, float))
+                    if isinstance(row, dict)
+                    and isinstance(row.get(agg_field), (int, float))
                     and not isinstance(row.get(agg_field), bool)
                 ]
                 if agg_name == "count":
                     entry[agg_name] = len(rows)
                 elif agg_name == "sum":
-                    entry[agg_name] = sum(values)
+                    entry[agg_name] = sum(numeric_values)
                 elif agg_name == "min":
-                    entry[agg_name] = min(values) if values else None
+                    entry[agg_name] = min(numeric_values) if numeric_values else None
                 elif agg_name == "max":
-                    entry[agg_name] = max(values) if values else None
+                    entry[agg_name] = max(numeric_values) if numeric_values else None
                 elif agg_name == "avg":
-                    entry[agg_name] = (sum(values) / len(values)) if values else None
+                    entry[agg_name] = (
+                        (sum(numeric_values) / len(numeric_values)) if numeric_values else None
+                    )
             grouped_output.append(entry)
         return grouped_output
     raise AssertionError(f"unhandled operation {op!r}")  # pragma: no cover

@@ -10,8 +10,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.blocks.base import Block, NodeSpec, StepContext, StepResult
-from core.engine.errors import NodeNotImplemented
 from core.blocks.registry import register_node
+from core.engine.errors import NodeNotImplemented
 
 APPROVAL_PATTERN = r"^(auto|always|auto_if_rows_under:\d+)$"
 

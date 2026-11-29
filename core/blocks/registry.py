@@ -53,8 +53,14 @@ import core.blocks.db_write as _db_write  # noqa: E402,F401
 import core.blocks.decide as _decide  # noqa: E402,F401
 import core.blocks.for_each as _for_each  # noqa: E402,F401
 import core.blocks.notify as _notify  # noqa: E402,F401
+
+# SPEC-007 R18: registers `_test_sleep`/`_test_effect`/`_test_fail` only when `APP_ENV=test` (the
+# guard lives inside the module itself, not here, so this import is always safe to make).
+import core.blocks.testing as _testing  # noqa: E402,F401
 import core.blocks.transform as _transform  # noqa: E402,F401
 import core.triggers.manual as _manual  # noqa: E402,F401
 import core.triggers.schedule as _schedule  # noqa: E402,F401
 
-REGISTERED_BLOCK_TYPES: list[str] = sorted({spec.type for spec in NODE_REGISTRY.values()})
+REGISTERED_BLOCK_TYPES: list[str] = sorted(
+    {spec.type for spec in NODE_REGISTRY.values() if not spec.internal}
+)

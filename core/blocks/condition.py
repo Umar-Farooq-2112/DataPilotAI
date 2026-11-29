@@ -54,7 +54,9 @@ class ConditionBlock:
             ast = expressions.parse(config.expr)
             value = expressions.evaluate(ast, inputs)
         except expressions.ExpressionError as exc:
-            raise NonRetryableError(f"condition expression failed: {exc}", code="bad_expression") from exc
+            raise NonRetryableError(
+                f"condition expression failed: {exc}", code="bad_expression"
+            ) from exc
         branch: Literal["true", "false"] = "true" if bool(value) else "false"
         return StepResult(output=ConditionOutput(branch=branch).model_dump(), branch=branch)
 

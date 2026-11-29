@@ -137,8 +137,14 @@ async def validate(
     node_specs: dict[str, Any] = {}
     for node in id_to_node.values():
         i = id_to_index[node.id]
-        has_any_version = any(t == node.type for (t, _v) in NODE_REGISTRY)
+        has_any_version = any(
+            t == node.type and not s.internal for (t, _v), s in NODE_REGISTRY.items()
+        )
         spec = get_node(node.type, node.version)
+        if spec is not None and spec.internal:
+            # SPEC-007 R14: internal nodes (platform-built workflows only) are rejected the same
+            # way an unregistered type would be, in an ordinary user workflow.
+            spec = None
         if spec is None and not has_any_version:
             errors.append(
                 Issue(f"/nodes/{i}/type", "unknown_node_type", f"unknown node type {node.type!r}")

@@ -10,8 +10,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.blocks.base import Block, NodeSpec, StepContext, StepResult
-from core.engine.errors import NodeNotImplemented
 from core.blocks.registry import register_node
+from core.engine.errors import NodeNotImplemented
 
 TIMEOUT_PATTERN = r"^\d+[smhd]$"
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3_600, "d": 86_400}

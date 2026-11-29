@@ -81,7 +81,7 @@ class EngineLlmContext:
             ),
         )
         try:
-            response = await self.gateway.decide(request)  # type: ignore[arg-type]
+            response = await self.gateway.decide(request)
         except LLMError as exc:
             raise self._translate(exc) from exc
         decisions = {

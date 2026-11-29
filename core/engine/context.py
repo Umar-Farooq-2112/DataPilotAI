@@ -20,7 +20,9 @@ from core.engine.storage import get_payload
 _MAX_WALK = 10_000  # defensive bound; workflows have at most MAX_NODES steps in any one chain
 
 
-async def _load_payload(session: AsyncSession, inline: dict[str, Any] | None, ref: str | None) -> dict[str, Any]:
+async def _load_payload(
+    session: AsyncSession, inline: dict[str, Any] | None, ref: str | None
+) -> dict[str, Any]:
     if inline is not None:
         return inline
     if ref is not None:
@@ -65,7 +67,7 @@ class RunInfo:
 
     run_id: str
     agent_id: str | None
-    workflow_id: str
+    workflow_id: str | None
     mode: str
     kind: str
     trigger_type: str
@@ -114,13 +116,17 @@ class EngineStepContext:
     ) -> Any:
         return await self._side_effect_runner(kind, fingerprint, fn, reconcile=reconcile)
 
-    async def suspend(self, kind: str, ref: str, *, timeout: int = 7 * 86_400) -> None:
+    async def suspend(self, kind: str, ref: str, *, timeout: int = 7 * 86_400) -> None:  # noqa: ASYNC109
         from core.engine.errors import StepSuspended
 
         raise StepSuspended(kind, ref, timeout_seconds=timeout)
 
     async def log(self, message: str, **fields: Any) -> None:
-        self._logger.info(message, **fields)
+        # `core/observability/logging.py`'s formatter only carries the fixed context vars
+        # (tenant_id/run_id/step_id/request_id/user_id, already set by the runner via
+        # `log_context`); any node-supplied fields are appended to the message itself since the
+        # stdlib `Logger` this wraps has no generic "extra structured fields" sink.
+        self._logger.info(f"{message} {fields}" if fields else message)
 
 
 def build_side_effect_runner(

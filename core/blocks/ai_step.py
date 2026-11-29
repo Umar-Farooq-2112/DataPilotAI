@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import builtins
+import json
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-import json
-from pathlib import Path
 
 from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.jsonschema_lite import structural_schema_error

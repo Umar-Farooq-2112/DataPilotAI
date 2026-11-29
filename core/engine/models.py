@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     ForeignKey,
     Index,
@@ -11,7 +12,6 @@ from sqlalchemy import (
     Numeric,
     Text,
     UniqueConstraint,
-    Boolean,
     desc,
     text,
 )
@@ -43,8 +43,10 @@ class Run(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     agent_id: Mapped[str | None] = mapped_column(
         Text, ForeignKey("agents.id", ondelete="RESTRICT"), nullable=True
     )
-    workflow_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("workflows.id", ondelete="RESTRICT"), nullable=False
+    # Nullable (deviation from the literal R1 wording; see migration 0004's comment and this
+    # spec's "Implemented" section): an internal run (kind != 'agent') has no `workflows` row.
+    workflow_id: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("workflows.id", ondelete="RESTRICT"), nullable=True
     )
     mode: Mapped[str] = mapped_column(Text, nullable=False)
     trigger_type: Mapped[str] = mapped_column(Text, nullable=False)
@@ -116,6 +118,10 @@ class Step(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     output: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     branch: Mapped[str | None] = mapped_column(Text, nullable=True)
     max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("3"))
+    suspend_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suspend_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suspend_expires_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    signal_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
 
 class StepQueueEntry(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
