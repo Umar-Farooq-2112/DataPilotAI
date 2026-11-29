@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.deps import DEFAULT_ACTOR, tenant_db_session
+from apps.api.deps import DEFAULT_ACTOR, require_admin, tenant_db_session
 from apps.api.errors import ApiError
 from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
 from core.common.secrets import get_secrets_store
@@ -25,7 +25,9 @@ from core.db_gateway.gateway import (
 )
 from core.db_gateway.validator import SqlRejected
 
-router = APIRouter(prefix="/v1/connections", tags=["connections"])
+router = APIRouter(
+    prefix="/v1/connections", tags=["connections"], dependencies=[Depends(require_admin)]
+)
 
 SslMode = Literal["disable", "require", "verify-full"]
 

@@ -1,6 +1,46 @@
 {
   "components": {
     "schemas": {
+      "AttemptOut": {
+        "properties": {
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "status",
+          "error_class",
+          "usd"
+        ],
+        "title": "AttemptOut",
+        "type": "object"
+      },
       "CheckResultOut": {
         "properties": {
           "detail": {
@@ -257,6 +297,36 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HealthOut": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "checked_at"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -443,6 +513,163 @@
         "title": "NodeCatalogEntry",
         "type": "object"
       },
+      "PriceIn": {
+        "properties": {
+          "cached_input_per_mtok": {
+            "title": "Cached Input Per Mtok",
+            "type": "number"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "input_per_mtok": {
+            "title": "Input Per Mtok",
+            "type": "number"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "title": "Output Per Mtok",
+            "type": "number"
+          },
+          "provider_kind": {
+            "title": "Provider Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_kind",
+          "model",
+          "input_per_mtok",
+          "output_per_mtok",
+          "cached_input_per_mtok",
+          "effective_from"
+        ],
+        "title": "PriceIn",
+        "type": "object"
+      },
+      "PriceOut": {
+        "properties": {
+          "cached_input_per_mtok": {
+            "title": "Cached Input Per Mtok",
+            "type": "number"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "input_per_mtok": {
+            "title": "Input Per Mtok",
+            "type": "number"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "title": "Output Per Mtok",
+            "type": "number"
+          },
+          "provider_kind": {
+            "title": "Provider Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_kind",
+          "model",
+          "input_per_mtok",
+          "output_per_mtok",
+          "cached_input_per_mtok",
+          "effective_from"
+        ],
+        "title": "PriceOut",
+        "type": "object"
+      },
+      "ProviderIn": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "config": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Config",
+            "type": "object"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ProviderIn",
+        "type": "object"
+      },
+      "ProviderOut": {
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HealthOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "config",
+          "has_key",
+          "enabled"
+        ],
+        "title": "ProviderOut",
+        "type": "object"
+      },
       "QueryRequestBody": {
         "properties": {
           "max_rows": {
@@ -544,6 +771,46 @@
         "title": "ReadyResponse",
         "type": "object"
       },
+      "RouteEntry": {
+        "properties": {
+          "capabilities_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities Override"
+          },
+          "mode": {
+            "default": "generate",
+            "enum": [
+              "generate",
+              "structured_generate",
+              "decide"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "RouteEntry",
+        "type": "object"
+      },
       "SchemaSnapshotOut": {
         "properties": {
           "connection_id": {
@@ -605,6 +872,87 @@
           "env"
         ],
         "title": "SystemInfo",
+        "type": "object"
+      },
+      "TestRequest": {
+        "properties": {
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "small",
+              "mid",
+              "top"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "prompt"
+        ],
+        "title": "TestRequest",
+        "type": "object"
+      },
+      "TestResponse": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptOut"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "usage_input_tokens": {
+            "title": "Usage Input Tokens",
+            "type": "integer"
+          },
+          "usage_output_tokens": {
+            "title": "Usage Output Tokens",
+            "type": "integer"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "text",
+          "usage_input_tokens",
+          "usage_output_tokens",
+          "usd",
+          "provider",
+          "model",
+          "latency_ms",
+          "attempts"
+        ],
+        "title": "TestResponse",
         "type": "object"
       },
       "UserOut": {
@@ -1153,6 +1501,319 @@
         "summary": "Test Connection Route",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/v1/llm/prices": {
+      "get": {
+        "operationId": "list_prices_v1_llm_prices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PriceOut"
+                  },
+                  "title": "Response List Prices V1 Llm Prices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Prices",
+        "tags": [
+          "llm"
+        ]
+      },
+      "put": {
+        "operationId": "put_prices_v1_llm_prices_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/PriceIn"
+                },
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PriceOut"
+                  },
+                  "title": "Response Put Prices V1 Llm Prices Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Prices",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers": {
+      "get": {
+        "operationId": "list_providers_v1_llm_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderOut"
+                  },
+                  "title": "Response List Providers V1 Llm Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Providers",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{name}": {
+      "put": {
+        "operationId": "put_provider_v1_llm_providers__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Provider",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/providers/{name}/health": {
+      "post": {
+        "operationId": "check_provider_health_v1_llm_providers__name__health_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Provider Health",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/routes": {
+      "get": {
+        "operationId": "get_routes_v1_llm_routes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "$ref": "#/components/schemas/RouteEntry"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Get Routes V1 Llm Routes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Routes",
+        "tags": [
+          "llm"
+        ]
+      },
+      "put": {
+        "operationId": "put_routes_v1_llm_routes_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/RouteEntry"
+                  },
+                  "type": "array"
+                },
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "$ref": "#/components/schemas/RouteEntry"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Put Routes V1 Llm Routes Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Routes",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
+    "/v1/llm/test": {
+      "post": {
+        "operationId": "test_tier_v1_llm_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Tier",
+        "tags": [
+          "llm"
         ]
       }
     },

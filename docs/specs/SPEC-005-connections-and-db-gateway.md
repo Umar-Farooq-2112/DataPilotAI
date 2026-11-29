@@ -245,15 +245,15 @@ None at spec-approval time. Two decisions made during implementation, recorded b
 - **R10 Logging and audit:** every `core/db_gateway/gateway.py` mutation calls
   `core.common.audit.record_audit`; the query path logs `sql_hash`/length/tables/duration/rows/
   truncated/outcome, never parameter values or raw SQL text.
-- **R11 UI:** `apps/web/app/connections/page.tsx` (list, add/edit form, delete with confirm),
-  `apps/web/app/connections/[id]/page.tsx` (Test results with fix hints and a copy-ready safe-role
-  snippet, Schema with search, Query console with rejection codes);
-  `apps/web/lib/api-client/connections.ts`. **Decision/gap:** SPEC-003 (web app shell: layout,
-  nav, auth guard, shared components, `require_admin`) is being built in parallel and is not
-  merged into this wave, so these are plain standalone pages with no shared chrome and no session
-  auth; `apps/api/deps.py`'s `tenant_db_session` is a temporary stand-in that resolves v1's single
-  tenant directly. Follow-up once SPEC-003 merges: wire these pages into its layout/nav and gate
-  the API routes with `require_admin`. No Playwright coverage yet for the same reason.
+- **R11 UI:** `apps/web/app/(app)/connections/page.tsx` (list, add/edit form, delete with
+  confirm), `apps/web/app/(app)/connections/[id]/page.tsx` (Test results with fix hints and a
+  copy-ready safe-role snippet, Schema with search, Query console with rejection codes);
+  `apps/web/lib/api-client/connections.ts`, built on SPEC-003's shared generated client. These
+  were originally built as standalone pages (SPEC-003's shell was being built in parallel and had
+  not merged yet); folded into SPEC-003's `(app)` layout/nav during the wave-1 merge.
+  `apps/api/deps.py`'s `tenant_db_session` still resolves v1's single tenant directly, alongside
+  (not instead of) `require_admin`, which the connections routes have not yet been gated with — a
+  remaining follow-up. No Playwright coverage yet.
 - **R12 Settings:** `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS`, `DB_MAX_PLAN_COST`,
   `DB_MAX_PLAN_ROWS`, `ALLOW_PRIVATE_HOSTS` in `core/common/settings.py` and `.env.example`.
 - **API routes:** `apps/api/routes/connections.py`, `apps/api/deps.py`; typed error codes via

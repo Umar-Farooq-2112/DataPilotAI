@@ -1,22 +1,18 @@
-"""Workflow catalog and validation routes (R10): `GET /v1/nodes`, `POST /v1/workflows/validate`.
-
-R10 says these are `require_admin` routes; that dependency belongs to SPEC-003 (web app shell /
-auth), which is being built in parallel and has not merged yet. These routes are left open for now
-so SPEC-006 can ship its contract; wiring `require_admin` in is a one-line addition once SPEC-003
-lands (tracked, not silently dropped — see the SPEC-006 implementation note)."""
+"""Workflow catalog and validation routes (R10): `GET /v1/nodes`, `POST /v1/workflows/validate`."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from apps.api.deps import require_admin
 from core.blocks.base import NodeCategory, NodeKind, SideEffect
 from core.blocks.registry import list_nodes
 from core.workflows.validate import validate
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_admin)])
 
 
 class NodeCatalogEntry(BaseModel):

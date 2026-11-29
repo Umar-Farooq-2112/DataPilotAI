@@ -10,7 +10,7 @@ import {
   type RouteEntry,
   type RoutesBody,
   type TestResponse,
-} from "@/lib/api-client/client";
+} from "@/lib/api-client/llm";
 
 const KINDS = [
   "openai",
@@ -24,7 +24,7 @@ const KINDS = [
 const TIERS = ["small", "mid", "top", "decide"] as const;
 
 function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return JSON.stringify(err.body);
+  if (err instanceof ApiError) return `${err.code}: ${err.message}`;
   return err instanceof Error ? err.message : "unknown error";
 }
 

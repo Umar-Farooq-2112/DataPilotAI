@@ -6,12 +6,21 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from apps.api.app import create_app
+from apps.api.deps import AuthenticatedUser, require_admin
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "workflows"
 
 
+def _authenticated_client() -> TestClient:
+    app = create_app()
+    app.dependency_overrides[require_admin] = lambda: AuthenticatedUser(
+        id="usr_1", email="a@example.com", role="admin", tenant_id="ten_1", csrf="x"
+    )
+    return TestClient(app)
+
+
 def test_get_nodes_returns_eleven_entries_with_valid_schemas(base_env: None) -> None:
-    client = TestClient(create_app())
+    client = _authenticated_client()
     resp = client.get("/v1/nodes")
     assert resp.status_code == 200
     body = resp.json()
@@ -36,7 +45,7 @@ def test_get_nodes_returns_eleven_entries_with_valid_schemas(base_env: None) -> 
 
 
 def test_validate_valid_workflow_returns_valid_true(base_env: None) -> None:
-    client = TestClient(create_app())
+    client = _authenticated_client()
     definition = json.loads((FIXTURES / "valid" / "minimal.json").read_text(encoding="utf-8"))
     resp = client.post("/v1/workflows/validate", json={"definition": definition})
     assert resp.status_code == 200
@@ -46,7 +55,7 @@ def test_validate_valid_workflow_returns_valid_true(base_env: None) -> None:
 
 
 def test_validate_invalid_workflow_returns_valid_false_with_200(base_env: None) -> None:
-    client = TestClient(create_app())
+    client = _authenticated_client()
     definition = json.loads(
         (FIXTURES / "invalid" / "unknown_node_type.json").read_text(encoding="utf-8")
     )
@@ -58,7 +67,7 @@ def test_validate_invalid_workflow_returns_valid_false_with_200(base_env: None) 
 
 
 def test_validate_malformed_request_body_is_400(base_env: None) -> None:
-    client = TestClient(create_app())
+    client = _authenticated_client()
     resp = client.post("/v1/workflows/validate", json={"not_definition": {}})
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "validation_failed"

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app import create_app
+from apps.api.deps import AuthenticatedUser, require_admin
 from core.common.bootstrap import ensure_defaults
 from core.common.db import get_session_factory
 from core.common.tenancy import tenant_context
@@ -20,7 +21,11 @@ pytestmark = pytest.mark.usefixtures("llm_gateway_app")
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(create_app())
+    app = create_app()
+    app.dependency_overrides[require_admin] = lambda: AuthenticatedUser(
+        id="usr_1", email="a@example.com", role="admin", tenant_id="ten_1", csrf="x"
+    )
+    return TestClient(app)
 
 
 @pytest.fixture

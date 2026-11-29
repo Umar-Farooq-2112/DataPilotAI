@@ -212,10 +212,11 @@ decided.
   `current_tenant_id`, wired in `apps/api/app.py`); doc: `docs/api/endpoints/llm.md`; migration
   `migrations/versions/0003_llm_provider_health.py` adds the three columns `POST .../health`
   needs (tests: `tests/integration/llm_gateway/test_api_llm.py`).
-- **R8 UI:** `apps/web/app/settings/models/page.tsx` (+ `apps/web/lib/api-client/client.ts`'s
-  `llm` object). Built as a standalone route with no shared nav/layout/auth guard, since SPEC-003
-  (building those in parallel) had not landed in this worktree's history; a follow-up pass should
-  fold it into SPEC-003's shell. `next build`/`tsc --noEmit`/`eslint` pass; no Playwright test
+- **R8 UI:** `apps/web/app/(app)/settings/models/page.tsx` (+ `apps/web/lib/api-client/llm.ts`'s
+  `llm` object, built on SPEC-003's shared generated client). Originally built as a standalone
+  route with no shared nav/layout/auth guard since SPEC-003 (building those in parallel) had not
+  landed in this worktree's history; folded into SPEC-003's `(app)` shell and the shared client
+  convention during the wave-1 merge. `next build`/`tsc --noEmit`/`eslint` pass; no Playwright test
   (would need a live API + Postgres, unavailable in this sandbox - see Known limitations).
 - **R9 Wiring:** `core/llm_gateway/__init__.py`'s `get_gateway()`,
   `core/llm_gateway/testing.py`'s `use_fake_gateway()` (tests: used throughout
