@@ -124,6 +124,14 @@ async def decide(
     return DecideResult(approval=approval, already_decided=False)
 
 
+async def mark_superseded(session: AsyncSession, approval_id: str) -> None:
+    """R6.2: when the affected rows changed between preview and apply and a **new** approval is
+    created, the old one (already `approved`) is marked `superseded` in its `reason`, not its
+    `status` (the `approvals.status` check constraint has no `superseded` value)."""
+    approval = await get_approval(session, approval_id)
+    approval.reason = "superseded"
+
+
 async def expire_overdue(session: AsyncSession) -> list[Approval]:
     """Scheduler job (R5): marks every overdue `pending` approval `expired`. The matching step's
     own timeout is signalled independently by `core.engine.service.check_suspension_timeouts`
@@ -172,6 +180,7 @@ __all__ = [
     "get_approval",
     "list_approvals",
     "decide",
+    "mark_superseded",
     "expire_overdue",
     "reject_for_run_cancel",
 ]

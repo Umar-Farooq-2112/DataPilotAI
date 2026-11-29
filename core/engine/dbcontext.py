@@ -45,6 +45,7 @@ from core.engine.models import SideEffect
 from core.engine.sideeffects import Done, NotDone, ReconcileResult, Unknown
 from core.policy.approvals import create_approval as _create_approval_row
 from core.policy.approvals import get_approval as _get_approval_row
+from core.policy.approvals import mark_superseded as _mark_superseded
 from core.policy.faults import maybe_trigger
 from core.policy.models import Approval, Decision, PolicyContext, ProposedAction
 from core.policy.rule_checks import ConfirmedRule, preview_rule_checker
@@ -234,6 +235,46 @@ class EngineDbContext:
 
     async def get_approval(self, approval_id: str) -> Approval:
         return await _get_approval_row(self.session, approval_id)
+
+    async def mark_approval_superseded(self, approval_id: str) -> None:
+        await _mark_superseded(self.session, approval_id)
+
+    async def reevaluate_write(
+        self, validated: ValidatedWriteSQL, preview: WritePreview, *, node_approval_mode: str
+    ) -> Decision:
+        """R6.2: re-runs the policy decision against a fresh preview (the affected rows changed
+        between the original preview and apply)."""
+        assert self.connection is not None
+        action = ProposedAction(
+            kind="db_write",
+            details={
+                "statement_kind": validated.statement_kind,
+                "affected_count": preview.affected_count,
+                "rule_results": [r.model_dump() for r in preview.rule_results],
+            },
+        )
+        policy_ctx = PolicyContext(
+            connection_id=self.connection.id,
+            has_write_login=self.connection.write_secret_ref is not None,
+            workflow_has_db_write=True,
+            node_approval_mode=node_approval_mode,
+            settings={
+                "write_row_limit_approve": self.settings.write_row_limit_approve,
+                "write_row_limit_block": self.settings.write_row_limit_block,
+            },
+        )
+        return await evaluate_all(action, policy_ctx)
+
+    async def create_manual_approval(self, *, message: str, timeout_seconds: int) -> Approval:
+        """The `approval` node (R5/R9): no SQL, no preview, just a yes/no for a person."""
+        return await _create_approval_row(
+            self.session,
+            run_id=self.run_id,
+            step_id=self.step_id,
+            action={"kind": "manual_approval", "message": message},
+            preview={},
+            timeout_seconds=timeout_seconds,
+        )
 
     @staticmethod
     def validated_from_approval(approval: Approval) -> tuple[ValidatedWriteSQL, WritePreview]:
