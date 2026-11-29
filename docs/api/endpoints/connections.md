@@ -1,7 +1,7 @@
 ---
 status: implemented
 owner: core/db_gateway
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: The connections API (SPEC-005) - create/list/get/delete, the connection test, schema snapshots and the read-only query console.
 ---
 # Connections API
@@ -181,7 +181,7 @@ updates `status`, `last_tested_at`, `last_error`.
 Each `checks` entry (`CheckResultOut`):
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
-| name | string | yes | A stable check id, e.g. `no_table_write_privilege`. |
+| name | string | yes | A stable check id, e.g. `no_table_write_privilege`, `write_support_version`, `pg_xact_status_callable` (SPEC-009 R3). |
 | ok | boolean | yes | `false` fails the whole test (unless `is_warning`). |
 | detail | string | yes | Human-readable detail, naming offending objects (up to 10). |
 | is_warning | boolean | yes | `true` for checks that never fail the test (e.g. `BYPASSRLS`, write login has `DELETE`). |
@@ -203,6 +203,12 @@ Example response:
 ### Notes
 The UI's test-results panel maps common failing `name`s to plain-language fix hints, including a
 copy-to-clipboard SQL snippet for creating a safe read-only role (R11).
+
+When a write login is configured, SPEC-009 R3 adds two write-login checks: `write_support_version`
+(the server must be PostgreSQL 13+, needed for `pg_xact_status`-based crash reconciliation,
+ADR-011 — fails the test on an older server) and `pg_xact_status_callable` (the write login can
+call `pg_xact_status`). Both run alongside the existing write-login checks
+(`has_writable_tables`, `no_delete_truncate_create`).
 
 ## POST /v1/connections/{connection_id}/schema-snapshots
 
