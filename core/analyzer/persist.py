@@ -1,0 +1,185 @@
+"""`kb_persist` (SPEC-008 R9): matches this analysis's candidate items against the previous
+analysis's `knowledge_items` (by `(kind, subject)`), applies carry-over, and writes the new
+snapshot's items. This module talks to the **platform** database (SQLAlchemy ORM against
+`schema_snapshots`/`knowledge_items`), never a customer connection - exactly like
+`core/db_gateway/gateway.py` already does for `connections`/`schema_snapshots`; the "only
+db_gateway/connectors talk to customer databases" rule is about the connected customer database,
+not Datapilot AI's own platform Postgres.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.analyzer.carryover import (
+    PreviousItem,
+    carry_over_default,
+    carry_over_rule_decision,
+    match_previous,
+)
+from core.analyzer.models import KnowledgeItem
+from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
+from core.common.ids import new_id
+from core.common.tenancy import get_tenant_id, tenant_select
+
+Kind = Literal["table_meaning", "column_meaning", "relationship", "rule", "trend"]
+
+
+def normalize_rule_params(params: dict[str, Any]) -> str:
+    canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def rule_subject(table: str, rule_type: str, columns: list[str], params: dict[str, Any]) -> str:
+    return f"{table}:{rule_type}:{','.join(columns)}:{normalize_rule_params(params)}"
+
+
+def table_meaning_subject(table: str) -> str:
+    return table
+
+
+def column_meaning_subject(table: str, column: str) -> str:
+    return f"{table}.{column}"
+
+
+def relationship_subject(
+    child_table: str, child_columns: list[str], parent_table: str, parent_columns: list[str]
+) -> str:
+    return f"{child_table}({','.join(child_columns)})->{parent_table}({','.join(parent_columns)})"
+
+
+def trend_subject(table: str) -> str:
+    return table
+
+
+@dataclass(frozen=True)
+class CandidateItem:
+    kind: Kind
+    subject: str
+    title: str
+    body: dict[str, Any]
+    evidence: dict[str, Any]
+    confidence: float
+    violation_rate: float | None = None  # rules only; used by carry-over
+    support: int | None = None  # rules only
+    sample_values_scrubbed: bool = field(default=True, compare=False)
+
+
+async def _load_previous_items(
+    session: AsyncSession, connection_id: str, exclude_snapshot_id: str
+) -> list[PreviousItem]:
+    previous_snapshot = (
+        (
+            await session.execute(
+                tenant_select(SchemaSnapshotRow)
+                .where(
+                    SchemaSnapshotRow.connection_id == connection_id,
+                    SchemaSnapshotRow.id != exclude_snapshot_id,
+                )
+                .order_by(SchemaSnapshotRow.taken_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if previous_snapshot is None:
+        return []
+    rows = (
+        (
+            await session.execute(
+                tenant_select(KnowledgeItem).where(
+                    KnowledgeItem.connection_id == connection_id,
+                    KnowledgeItem.snapshot_id == previous_snapshot.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        PreviousItem(
+            kind=row.kind,
+            subject=row.subject,
+            status=row.status,  # type: ignore[arg-type]
+            decided_by=row.decided_by,
+            decided_at=row.decided_at,
+            violation_rate=(row.evidence or {}).get("violation_rate"),
+            support=(row.evidence or {}).get("support"),
+        )
+        for row in rows
+    ]
+
+
+async def persist_knowledge_map(
+    session: AsyncSession,
+    *,
+    connection_id: str,
+    snapshot_id: str,
+    candidates: list[CandidateItem],
+) -> dict[str, int]:
+    """Writes one `knowledge_items` row per candidate for `snapshot_id`, applying carry-over
+    against the connection's previous snapshot. Returns counts by final status."""
+    previous_items = await _load_previous_items(session, connection_id, snapshot_id)
+    counts = {"suggested": 0, "confirmed": 0, "rejected": 0}
+
+    for candidate in candidates:
+        previous = match_previous(previous_items, candidate.kind, candidate.subject)
+        body = dict(candidate.body)
+        decided_by: str | None = None
+        decided_at = None
+        if previous is None:
+            status = "suggested"
+        elif candidate.kind == "rule":
+            status, previous_decision = carry_over_rule_decision(
+                previous,
+                new_violation_rate=candidate.violation_rate or 0.0,
+                new_support=candidate.support or 0,
+            )
+            if previous_decision is not None:
+                body["previous_decision"] = previous_decision
+            else:
+                decided_by, decided_at = previous.decided_by, previous.decided_at
+        else:
+            status, _ = carry_over_default(previous)
+            decided_by, decided_at = previous.decided_by, previous.decided_at
+
+        session.add(
+            KnowledgeItem(
+                id=new_id("ki"),
+                tenant_id=get_tenant_id(),
+                connection_id=connection_id,
+                snapshot_id=snapshot_id,
+                kind=candidate.kind,
+                subject=candidate.subject,
+                title=candidate.title,
+                body=body,
+                evidence=candidate.evidence,
+                confidence=candidate.confidence,
+                status=status,
+                decided_by=decided_by,
+                decided_at=decided_at,
+            )
+        )
+        counts[status] = counts.get(status, 0) + 1
+
+    await session.flush()
+    return counts
+
+
+__all__ = [
+    "Kind",
+    "CandidateItem",
+    "normalize_rule_params",
+    "rule_subject",
+    "table_meaning_subject",
+    "column_meaning_subject",
+    "relationship_subject",
+    "trend_subject",
+    "persist_knowledge_map",
+]
