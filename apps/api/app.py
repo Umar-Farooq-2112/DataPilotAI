@@ -10,7 +10,7 @@ from apps.api.errors import (
     validation_exception_handler,
 )
 from apps.api.middleware import RequestIdMiddleware
-from apps.api.routes import system
+from apps.api.routes import llm, system
 from apps.api.routes.system import APP_VERSION
 
 
@@ -25,4 +25,5 @@ def create_app() -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.include_router(system.router)
+    app.include_router(llm.router)
     return app
