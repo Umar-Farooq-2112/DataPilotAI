@@ -278,13 +278,16 @@ None. If the engine takes more than two weeks longer than planned, apply the rev
   `tests/integration/test_engine_runtime.py::test_for_each_runs_items_in_order_and_a_failing_item_fails_the_run`,
   `::test_for_each_rejects_items_over_max_and_non_list`).
 - **R9 Suspension primitive:** `core/engine/errors.py` (`StepSuspended`), `core/engine/context.py`
-  (`EngineStepContext.suspend`), `core/engine/service.py` (`signal`). Suspension state
-  (`suspend_kind`/`suspend_ref`/`suspend_expires_at`/`signal_payload`) lives directly on `steps`,
-  not a separate table (a deviation from no explicit requirement either way; documented in
-  `docs/engine/execution.md`). The timeout-at-`expires_at` check (R9's "checked by the scheduler
-  leader every 30s") is **not implemented**: `core/engine/scheduler.py`'s `tick` only fires due
-  triggers; a follow-up would add a step-expiry sweep there. Tests (everything but the timeout
-  path): `tests/integration/test_engine_runtime.py::test_suspend_releases_the_lease_and_signal_resumes_it`.
+  (`EngineStepContext.suspend`), `core/engine/service.py` (`signal`, `check_suspension_timeouts`).
+  Suspension state (`suspend_kind`/`suspend_ref`/`suspend_expires_at`/`signal_payload`) lives
+  directly on `steps`, not a separate table (a deviation from no explicit requirement either way;
+  documented in `docs/engine/execution.md`). The timeout-at-`expires_at` check (R9's "checked by
+  the scheduler leader every 30s") is wired into `core/engine/scheduler.py`'s `tick` (called every
+  5s, a strictly more frequent superset of the required cadence): after firing due triggers it
+  calls `check_suspension_timeouts`, which signals `{"timeout": true}` to every `waiting_approval`
+  step whose `suspend_expires_at` has passed. Tests:
+  `tests/integration/test_engine_runtime.py::test_suspend_releases_the_lease_and_signal_resumes_it`,
+  `::test_suspension_timeout_is_signalled_by_check_suspension_timeouts`.
 - **R10 Cancellation:** `core/engine/service.py` (`cancel_run`); `core/engine/materialize.py`
   (`_maybe_finish_cancelled_run`, checked from both `materialize_success`/`materialize_failure`)
   (tests: `tests/integration/test_engine_runtime.py::test_cancel_drops_pending_steps_and_discards_the_running_steps_output`).

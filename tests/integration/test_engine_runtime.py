@@ -27,7 +27,7 @@ from core.common.settings import get_settings
 from core.common.tenancy import tenant_context
 from core.engine.models import Run, SideEffect, Step, StepAttempt, StepQueueEntry
 from core.engine.runner import claim_step, execute_claimed_step, reap_expired_leases
-from core.engine.service import cancel_run, signal, start_run
+from core.engine.service import cancel_run, check_suspension_timeouts, signal, start_run
 from core.engine.sideeffects import Done, SideEffectRunner, Unknown
 from core.engine.testing_tables import TestEffectRow
 from core.llm_gateway.testing import use_fake_gateway
@@ -679,6 +679,62 @@ async def test_suspend_releases_the_lease_and_signal_resumes_it(
             step = await session.get(Step, step_id)
             assert step is not None
             assert step.output == {"signal": {"approved": True}}
+
+
+async def test_suspension_timeout_is_signalled_by_check_suspension_timeouts(
+    session_factory: async_sessionmaker[AsyncSession], tenant_id: str
+) -> None:
+    """R9/AC8: "a timeout makes the engine signal `{timeout: true}` at `expires_at`", checked by
+    `core.engine.service.check_suspension_timeouts` (wired into the scheduler's `tick()`)."""
+    settings = get_settings()
+    fake = use_fake_gateway()
+    secrets_store = get_secrets_store()
+
+    with tenant_context(tenant_id):
+        async with session_factory() as session:
+            run = await start_run(
+                session,
+                kind="tool",
+                definition=SUSPEND_DEFINITION,
+                mode="live",
+                trigger="manual",
+                input={},
+            )
+        async with session_factory() as session:
+            step_id = await claim_step(session, worker_id=WORKER_ID, lease_seconds=30)
+        assert step_id is not None
+        await execute_claimed_step(
+            session_factory,
+            step_id=step_id,
+            worker_id=WORKER_ID,
+            settings=settings,
+            llm_gateway=fake.gateway,
+            secrets_store=secrets_store,
+        )
+
+        # Force the suspension to already be overdue, as if `timeout` had elapsed.
+        async with session_factory() as session:
+            step = await session.get(Step, step_id)
+            assert step is not None and step.status == "waiting_approval"
+            step.suspend_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await session.commit()
+
+        async with session_factory() as session:
+            signalled = await check_suspension_timeouts(session)
+        assert signalled == 1
+
+        run = await _drive_to_terminal(
+            session_factory,
+            run_id=run.id,
+            settings=settings,
+            llm_gateway=fake.gateway,
+            secrets_store=secrets_store,
+        )
+        assert run.status == "succeeded"
+        async with session_factory() as session:
+            step = await session.get(Step, step_id)
+            assert step is not None
+            assert step.output == {"signal": {"timeout": True}}
 
 
 async def test_cancel_drops_pending_steps_and_discards_the_running_steps_output(

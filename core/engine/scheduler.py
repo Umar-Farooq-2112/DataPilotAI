@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.common.settings import Settings
 from core.common.tenancy import tenant_context
-from core.engine.service import start_run
+from core.engine.service import check_suspension_timeouts, start_run
 from core.observability.logging import get_logger
 from core.triggers.models import Trigger
 from core.triggers.service import compute_next_fire_at
@@ -64,6 +64,11 @@ async def tick(session_factory: async_sessionmaker[AsyncSession], *, settings: S
             with tenant_context(trigger.tenant_id):
                 fired += await _fire_if_within_grace(session, trigger, settings=settings)
         await session.commit()
+
+        timed_out = await check_suspension_timeouts(session)
+        if timed_out:
+            logger.info(f"suspension_timeouts_signalled count={timed_out}")
+
         return fired
 
 

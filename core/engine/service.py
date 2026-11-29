@@ -134,6 +134,28 @@ async def signal(session: AsyncSession, step_id: str, payload: dict[str, Any]) -
     await session.commit()
 
 
+async def check_suspension_timeouts(session: AsyncSession) -> int:
+    """R9: "a timeout makes the engine signal `{timeout: true}` at `expires_at` (checked by the
+    scheduler leader every 30 seconds)". Called from the scheduler's `tick()` (every 5s, a
+    strictly more frequent superset of the required 30s cadence). Returns the number signalled."""
+    expired = (
+        (
+            await session.execute(
+                select(Step).where(
+                    Step.status == "waiting_approval",
+                    Step.suspend_expires_at.is_not(None),
+                    Step.suspend_expires_at <= datetime.now(UTC),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for step in expired:
+        await signal(session, step.id, {"timeout": True})
+    return len(expired)
+
+
 async def cancel_run(session: AsyncSession, run_id: str, reason: str) -> Run:
     """R10: marks `cancel_requested`, drops pending queue rows, skips waiting steps; the run
     becomes `cancelled` once no step is still running (checked here and by the step that
