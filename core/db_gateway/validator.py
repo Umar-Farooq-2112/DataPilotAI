@@ -14,6 +14,7 @@ runs, not a byte-identical copy of untrusted input).
 """
 
 import re
+from typing import cast
 
 import sqlglot
 from sqlglot import exp
@@ -185,18 +186,20 @@ def validate_sql(
     _reject_forbidden_shapes(tree)
     _reject_disallowed_tables(tree, allowed_tables)
     _reject_disallowed_functions(tree)
-    param_names = _reject_bad_parameters(tree, params)
+    bound_params = _reject_bad_parameters(tree, params)
     _reject_too_complex(tree)
 
     try:
         normalized_sql = tree.sql(dialect="postgres")
     except RecursionError:
-        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
     referenced_tables = _referenced_tables(tree)
     return ValidatedSQL(
         normalized_sql=normalized_sql,
         statement_type="select",
-        param_names=param_names,
+        params=bound_params,
         referenced_tables=referenced_tables,
     )
 
@@ -209,33 +212,33 @@ def _reject_deep_raw_nesting(sql_text: str) -> None:
         if char == "(":
             depth += 1
             if depth > MAX_RAW_PAREN_DEPTH:
-                raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels")
+                raise SqlRejected(
+                    TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+                )
         elif char == ")":
             depth = max(0, depth - 1)
 
 
-def _parse_single_statement(sql_text: str) -> exp.Expression:
+def _parse_single_statement(sql_text: str) -> exp.Query:
     try:
         statements = sqlglot.parse(sql_text, dialect="postgres")
     except ParseError as exc:
         raise SqlRejected(NOT_SELECT, f"the statement does not parse as SQL: {exc}") from None
     except RecursionError:
-        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
 
     # R6.1: a bare `;` (leading/trailing/duplicated) produces an empty placeholder entry
     # (`None` or a content-free `Semicolon` node); comments attached to it don't count as a
     # second statement either. Only statements with real content are counted.
     real_statements = [
-        stmt
-        for stmt in statements
-        if stmt is not None and not isinstance(stmt, exp.Semicolon)
+        stmt for stmt in statements if stmt is not None and not isinstance(stmt, exp.Semicolon)
     ]
     if len(real_statements) == 0:
         raise SqlRejected(NOT_SELECT, "no SQL statement found")
     if len(real_statements) > 1:
-        raise SqlRejected(
-            MULTIPLE_STATEMENTS, "only one SQL statement is allowed per request"
-        )
+        raise SqlRejected(MULTIPLE_STATEMENTS, "only one SQL statement is allowed per request")
 
     tree = real_statements[0]
     if not isinstance(tree, exp.Query):
@@ -243,24 +246,27 @@ def _parse_single_statement(sql_text: str) -> exp.Expression:
     return tree
 
 
-def _reject_forbidden_shapes(tree: exp.Expression) -> None:
+def _reject_forbidden_shapes(tree: exp.Query) -> None:
     for select in tree.find_all(exp.Select):
         if select.args.get("into") is not None:
             raise SqlRejected(NOT_SELECT, "SELECT INTO is not allowed")
         if select.args.get("locks"):
-            raise SqlRejected(FORBIDDEN_STATEMENT, "locking clauses (FOR UPDATE/SHARE) are not allowed")
+            raise SqlRejected(
+                FORBIDDEN_STATEMENT, "locking clauses (FOR UPDATE/SHARE) are not allowed"
+            )
 
     for cte in tree.find_all(exp.CTE):
         if not isinstance(cte.this, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
             raise SqlRejected(
-                FORBIDDEN_STATEMENT, f"data-modifying CTE ({type(cte.this).__name__}) is not allowed"
+                FORBIDDEN_STATEMENT,
+                f"data-modifying CTE ({type(cte.this).__name__}) is not allowed",
             )
 
 
 def _fold_identifier(identifier: exp.Identifier | None, default: str = "") -> str:
     if identifier is None:
         return default
-    value = identifier.this
+    value = str(identifier.this)
     return value if identifier.quoted else value.lower()
 
 
@@ -278,11 +284,13 @@ def _table_key(table: exp.Table) -> str:
     return f"{schema}.{name}"
 
 
-def _referenced_tables(tree: exp.Expression) -> frozenset[str]:
-    return frozenset(_table_key(table) for table in tree.find_all(exp.Table) if _is_real_table(table))
+def _referenced_tables(tree: exp.Query) -> frozenset[str]:
+    return frozenset(
+        _table_key(table) for table in tree.find_all(exp.Table) if _is_real_table(table)
+    )
 
 
-def _reject_disallowed_tables(tree: exp.Expression, allowed_tables: frozenset[str]) -> None:
+def _reject_disallowed_tables(tree: exp.Query, allowed_tables: frozenset[str]) -> None:
     cte_names = {cte.alias.lower() for cte in tree.find_all(exp.CTE) if cte.alias}
     for table in tree.find_all(exp.Table):
         if not _is_real_table(table):
@@ -300,7 +308,7 @@ def _reject_disallowed_tables(tree: exp.Expression, allowed_tables: frozenset[st
             raise SqlRejected(TABLE_NOT_ALLOWED, f"table {key} is not allowed for this connection")
 
 
-def _function_schema_and_name(func: exp.Expression) -> tuple[str | None, str]:
+def _function_schema_and_name(func: exp.Func) -> tuple[str | None, str]:
     name = func.name.lower() if isinstance(func.name, str) else str(func.this).lower()
     parent = func.parent
     if isinstance(parent, exp.Dot) and parent.expression is func:
@@ -310,7 +318,7 @@ def _function_schema_and_name(func: exp.Expression) -> tuple[str | None, str]:
     return None, name
 
 
-def _reject_disallowed_functions(tree: exp.Expression) -> None:
+def _reject_disallowed_functions(tree: exp.Query) -> None:
     for func in tree.find_all(exp.Func):
         schema, name = _function_schema_and_name(func)
 
@@ -322,7 +330,8 @@ def _reject_disallowed_functions(tree: exp.Expression) -> None:
                 and first_arg.this.lower().startswith("datapilot")
             ):
                 raise SqlRejected(
-                    FUNCTION_NOT_ALLOWED, "current_setting of a datapilot-internal key is not allowed"
+                    FUNCTION_NOT_ALLOWED,
+                    "current_setting of a datapilot-internal key is not allowed",
                 )
             continue
 
@@ -340,15 +349,14 @@ def _reject_disallowed_functions(tree: exp.Expression) -> None:
                 )
 
 
-def _reject_bad_parameters(
-    tree: exp.Expression, params: dict[str, object] | None
-) -> frozenset[str]:
+def _reject_bad_parameters(tree: exp.Query, params: dict[str, object] | None) -> dict[str, object]:
     declared = {
         placeholder.this
         for placeholder in tree.find_all(exp.Placeholder)
         if isinstance(placeholder.this, str)
     }
-    supplied = frozenset((params or {}).keys())
+    supplied_params = params or {}
+    supplied = frozenset(supplied_params.keys())
     if declared != supplied:
         missing = declared - supplied
         extra = supplied - declared
@@ -358,7 +366,7 @@ def _reject_bad_parameters(
         if extra:
             detail.append(f"unexpected: {sorted(extra)}")
         raise SqlRejected(PARAMETER_MISMATCH, "parameters do not match: " + "; ".join(detail))
-    return frozenset(declared)
+    return dict(supplied_params)
 
 
 def _tree_depth(node: exp.Expression) -> int:
@@ -373,10 +381,12 @@ def _tree_depth(node: exp.Expression) -> int:
     return 1 + max(_tree_depth(child) for child in children)
 
 
-def _reject_too_complex(tree: exp.Expression) -> None:
+def _reject_too_complex(tree: exp.Query) -> None:
     try:
-        depth = _tree_depth(tree)
+        depth = _tree_depth(cast(exp.Expression, tree))
     except RecursionError:
-        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
     if depth > MAX_NESTING_DEPTH:
         raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels")

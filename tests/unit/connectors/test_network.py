@@ -55,7 +55,9 @@ async def test_private_addresses_allowed_in_local_and_test(test_env: None, ip: s
     assert resolved == ip
 
 
-@pytest.mark.parametrize("ip", ["10.0.0.5", "172.16.0.5", "192.168.1.5", "127.0.0.1", "::1", "100.64.0.1"])
+@pytest.mark.parametrize(
+    "ip", ["10.0.0.5", "172.16.0.5", "192.168.1.5", "127.0.0.1", "::1", "100.64.0.1"]
+)
 async def test_private_addresses_blocked_in_prod_by_default(prod_env: None, ip: str) -> None:
     with pytest.raises(HostNotAllowed):
         await resolve_and_validate_host("db.internal", 5432, resolver=lambda h, p: [ip])
@@ -70,7 +72,9 @@ async def test_private_addresses_allowed_in_prod_when_opted_in(
     monkeypatch.setenv("ALLOW_PRIVATE_HOSTS", "true")
     get_settings.cache_clear()
 
-    resolved = await resolve_and_validate_host("db.internal", 5432, resolver=lambda h, p: ["10.0.0.5"])
+    resolved = await resolve_and_validate_host(
+        "db.internal", 5432, resolver=lambda h, p: ["10.0.0.5"]
+    )
     assert resolved == "10.0.0.5"
 
 
@@ -98,7 +102,9 @@ async def test_no_resolved_addresses_is_rejected(test_env: None) -> None:
 
 
 async def test_a_normal_public_address_is_allowed(test_env: None) -> None:
-    resolved = await resolve_and_validate_host("db.example.com", 5432, resolver=lambda h, p: ["8.8.8.8"])
+    resolved = await resolve_and_validate_host(
+        "db.example.com", 5432, resolver=lambda h, p: ["8.8.8.8"]
+    )
     assert resolved == "8.8.8.8"
 
 
@@ -127,7 +133,9 @@ async def test_dns_rebinding_cannot_change_the_address_used_to_connect(test_env:
             return ["8.8.8.8"]  # what the attacker wants the SAFETY CHECK to see
         return ["169.254.169.254"]  # what the attacker wants the CONNECT to see
 
-    hostaddr = await resolve_and_validate_host("rebinding.example", 5432, resolver=rebinding_resolver)
+    hostaddr = await resolve_and_validate_host(
+        "rebinding.example", 5432, resolver=rebinding_resolver
+    )
 
     assert hostaddr == "8.8.8.8"
     assert len(calls) == 1, "the connector must connect using the already-validated hostaddr"

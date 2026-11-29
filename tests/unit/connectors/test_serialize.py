@@ -1,7 +1,7 @@
 """JSON-safe value conversion (SPEC-005 R7, acceptance #11)."""
 
 import json
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from uuid import UUID
 
@@ -13,7 +13,7 @@ from core.connectors.postgres.serialize import (
 
 
 def test_timestamp_becomes_iso_string() -> None:
-    value = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    value = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     safe, truncated = make_value_json_safe(value)
     assert safe == value.isoformat()
     assert truncated is False

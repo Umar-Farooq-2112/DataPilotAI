@@ -66,7 +66,9 @@ def test_allowed_corpus_statement_is_accepted(case: dict[str, object]) -> None:
     # Defense in depth: whatever the original text looked like (a semicolon may legitimately
     # appear inside a string literal, as in the dollar-quoting case), the *normalized* SQL must
     # still parse back to exactly one statement, never a stacked query.
-    reparsed = [s for s in sqlglot.parse(result.normalized_sql, dialect="postgres") if s is not None]
+    reparsed = [
+        s for s in sqlglot.parse(result.normalized_sql, dialect="postgres") if s is not None
+    ]
     assert len(reparsed) == 1
 
 

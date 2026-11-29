@@ -1,0 +1,316 @@
+"""Connection test checks (SPEC-005 R4): read-login and write-login safety checks, run with
+plain `SELECT`s against `pg_catalog` (never by attempting a write).
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+from psycopg import AsyncConnection
+from psycopg.rows import dict_row
+
+CHECK_STATEMENT_TIMEOUT_MS = 5_000
+MAX_OFFENDING_OBJECTS = 10
+
+_DANGEROUS_ROLE_MEMBERSHIPS = (
+    "pg_write_all_data",
+    "pg_execute_server_program",
+    "pg_read_server_files",
+    "pg_write_server_files",
+    "pg_signal_backend",
+)
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    ok: bool
+    detail: str
+    is_warning: bool = False
+
+
+async def _set_check_timeout(conn: AsyncConnection) -> None:
+    async with conn.cursor() as cur:
+        await cur.execute("SET statement_timeout = %s", (CHECK_STATEMENT_TIMEOUT_MS,))
+
+
+async def _role_flags(conn: AsyncConnection, role: str) -> dict[str, Any]:
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            """
+            SELECT rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication
+            FROM pg_roles WHERE rolname = %s
+            """,
+            (role,),
+        )
+        row = await cur.fetchone()
+        return row or {}
+
+
+async def _current_user(conn: AsyncConnection) -> str:
+    async with conn.cursor() as cur:
+        await cur.execute("SELECT current_user")
+        row = await cur.fetchone()
+        return str(row[0]) if row else ""
+
+
+async def _server_version(conn: AsyncConnection) -> str:
+    async with conn.cursor() as cur:
+        await cur.execute("SHOW server_version")
+        row = await cur.fetchone()
+        return str(row[0]) if row else "unknown"
+
+
+async def _is_ssl_in_use(conn: AsyncConnection) -> bool:
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+        row = await cur.fetchone()
+        return bool(row and row.get("ssl"))
+
+
+async def _role_memberships(
+    conn: AsyncConnection, role: str, candidates: tuple[str, ...]
+) -> list[str]:
+    async with conn.cursor() as cur:
+        memberships = []
+        for candidate in candidates:
+            await cur.execute("SELECT pg_has_role(%s, %s, 'member')", (role, candidate))
+            row = await cur.fetchone()
+            if row and row[0]:
+                memberships.append(candidate)
+        return memberships
+
+
+async def _tables_with_privilege(
+    conn: AsyncConnection, role: str, privileges: tuple[str, ...], limit: int
+) -> list[str]:
+    """Tables in non-system schemas where `role` has ANY of `privileges` (OR across the list)."""
+    async with conn.cursor() as cur:
+        offenders: list[str] = []
+        await cur.execute(
+            """
+            SELECT n.nspname, c.relname
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p')
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+            ORDER BY n.nspname, c.relname
+            """
+        )
+        rows = await cur.fetchall()
+        for nspname, relname in rows:
+            qualified = f"{nspname}.{relname}"
+            for priv in privileges:
+                await cur.execute("SELECT has_table_privilege(%s, %s, %s)", (role, qualified, priv))
+                row = await cur.fetchone()
+                if row and row[0]:
+                    offenders.append(f"{qualified} ({priv})")
+                    break
+            if len(offenders) >= limit:
+                break
+        return offenders
+
+
+async def _sequences_with_update(conn: AsyncConnection, role: str, limit: int) -> list[str]:
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT n.nspname, c.relname
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'S'
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+            ORDER BY n.nspname, c.relname
+            """
+        )
+        rows = await cur.fetchall()
+        offenders: list[str] = []
+        for nspname, relname in rows:
+            qualified = f"{nspname}.{relname}"
+            await cur.execute("SELECT has_sequence_privilege(%s, %s, 'UPDATE')", (role, qualified))
+            row = await cur.fetchone()
+            if row and row[0]:
+                offenders.append(qualified)
+            if len(offenders) >= limit:
+                break
+        return offenders
+
+
+async def _schemas_with_create(conn: AsyncConnection, role: str, limit: int) -> list[str]:
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT nspname FROM pg_namespace
+            WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+            ORDER BY nspname
+            """
+        )
+        rows = await cur.fetchall()
+        offenders: list[str] = []
+        for (nspname,) in rows:
+            await cur.execute("SELECT has_schema_privilege(%s, %s, 'CREATE')", (role, nspname))
+            row = await cur.fetchone()
+            if row and row[0]:
+                offenders.append(nspname)
+            if len(offenders) >= limit:
+                break
+        return offenders
+
+
+async def _has_database_create(conn: AsyncConnection, role: str, dbname: str) -> bool:
+    async with conn.cursor() as cur:
+        await cur.execute("SELECT has_database_privilege(%s, %s, 'CREATE')", (role, dbname))
+        row = await cur.fetchone()
+        return bool(row and row[0])
+
+
+async def run_read_login_checks(
+    conn: AsyncConnection, *, role: str, dbname: str, ssl_mode: str
+) -> list[CheckResult]:
+    """R4's read-login checks. `conn` must already be connected as the read login."""
+    results: list[CheckResult] = []
+    await _set_check_timeout(conn)
+
+    version = await _server_version(conn)
+    results.append(CheckResult("server_version", True, version))
+
+    ssl_in_use = await _is_ssl_in_use(conn) if ssl_mode != "disable" else False
+    results.append(
+        CheckResult(
+            "tls", True, f"TLS {'in use' if ssl_in_use else 'not in use'} (sslmode={ssl_mode})"
+        )
+    )
+
+    flags = await _role_flags(conn, role)
+    if flags.get("rolsuper"):
+        results.append(CheckResult("not_superuser", False, f"{role} is a superuser"))
+    else:
+        results.append(CheckResult("not_superuser", True, f"{role} is not a superuser"))
+
+    for flag_key, check_name, label in (
+        ("rolcreaterole", "no_createrole", "CREATEROLE"),
+        ("rolcreatedb", "no_createdb", "CREATEDB"),
+    ):
+        if flags.get(flag_key):
+            results.append(CheckResult(check_name, False, f"{role} has {label}"))
+        else:
+            results.append(CheckResult(check_name, True, f"{role} does not have {label}"))
+
+    if flags.get("rolreplication"):
+        results.append(CheckResult("no_replication", False, f"{role} has REPLICATION"))
+    else:
+        results.append(CheckResult("no_replication", True, f"{role} does not have REPLICATION"))
+
+    dangerous_members = await _role_memberships(conn, role, _DANGEROUS_ROLE_MEMBERSHIPS)
+    if dangerous_members:
+        results.append(
+            CheckResult(
+                "no_dangerous_role_membership",
+                False,
+                f"{role} is a member of: {', '.join(dangerous_members)}",
+            )
+        )
+    else:
+        results.append(
+            CheckResult("no_dangerous_role_membership", True, "no dangerous role memberships")
+        )
+
+    if flags.get("rolbypassrls"):
+        results.append(CheckResult("bypassrls", True, f"{role} has BYPASSRLS", is_warning=True))
+
+    write_tables = await _tables_with_privilege(
+        conn, role, ("INSERT", "UPDATE", "DELETE", "TRUNCATE"), MAX_OFFENDING_OBJECTS
+    )
+    if write_tables:
+        results.append(
+            CheckResult(
+                "no_table_write_privilege",
+                False,
+                f"{role} can write to: {', '.join(write_tables)}",
+            )
+        )
+    else:
+        results.append(
+            CheckResult("no_table_write_privilege", True, "no write privilege on any table")
+        )
+
+    sequence_offenders = await _sequences_with_update(conn, role, MAX_OFFENDING_OBJECTS)
+    if sequence_offenders:
+        results.append(
+            CheckResult(
+                "no_sequence_update_privilege",
+                False,
+                f"{role} can UPDATE sequences: {', '.join(sequence_offenders)}",
+            )
+        )
+    else:
+        results.append(
+            CheckResult("no_sequence_update_privilege", True, "no UPDATE privilege on any sequence")
+        )
+
+    schema_offenders = await _schemas_with_create(conn, role, MAX_OFFENDING_OBJECTS)
+    if schema_offenders:
+        results.append(
+            CheckResult(
+                "no_schema_create_privilege",
+                False,
+                f"{role} can CREATE in schemas: {', '.join(schema_offenders)}",
+            )
+        )
+    else:
+        results.append(
+            CheckResult("no_schema_create_privilege", True, "no CREATE privilege on any schema")
+        )
+
+    if await _has_database_create(conn, role, dbname):
+        results.append(
+            CheckResult("no_database_create_privilege", False, f"{role} can CREATE on {dbname}")
+        )
+    else:
+        results.append(
+            CheckResult("no_database_create_privilege", True, f"{role} cannot CREATE on {dbname}")
+        )
+
+    return results
+
+
+async def run_write_login_checks(conn: AsyncConnection, *, role: str) -> list[CheckResult]:
+    """R4's write-login checks. `conn` must already be connected as the write login."""
+    results: list[CheckResult] = []
+    await _set_check_timeout(conn)
+
+    results.append(CheckResult("connects", True, f"{role} connects"))
+
+    flags = await _role_flags(conn, role)
+    if flags.get("rolsuper"):
+        results.append(CheckResult("not_superuser", False, f"{role} is a superuser"))
+    else:
+        results.append(CheckResult("not_superuser", True, f"{role} is not a superuser"))
+
+    writable = await _tables_with_privilege(conn, role, ("INSERT", "UPDATE"), 1)
+    if writable:
+        results.append(CheckResult("has_writable_tables", True, f"can write to {writable[0]}"))
+    else:
+        results.append(
+            CheckResult("has_writable_tables", True, "no writable tables", is_warning=True)
+        )
+
+    risky = await _tables_with_privilege(conn, role, ("DELETE", "TRUNCATE"), MAX_OFFENDING_OBJECTS)
+    schema_offenders = await _schemas_with_create(conn, role, MAX_OFFENDING_OBJECTS)
+    if risky or schema_offenders:
+        detail_parts = []
+        if risky:
+            detail_parts.append(f"DELETE/TRUNCATE on: {', '.join(risky)}")
+        if schema_offenders:
+            detail_parts.append(f"CREATE on schemas: {', '.join(schema_offenders)}")
+        results.append(
+            CheckResult(
+                "no_delete_truncate_create",
+                True,
+                "; ".join(detail_parts) + " (allowed; the platform blocks these statements anyway)",
+                is_warning=True,
+            )
+        )
+    else:
+        results.append(CheckResult("no_delete_truncate_create", True, "no DELETE/TRUNCATE/CREATE"))
+
+    return results

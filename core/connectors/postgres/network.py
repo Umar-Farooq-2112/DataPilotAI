@@ -72,7 +72,7 @@ def default_resolve(host: str, port: int) -> list[str]:
     seen: set[str] = set()
     ordered: list[str] = []
     for _family, _type, _proto, _canonname, sockaddr in infos:
-        ip = sockaddr[0]
+        ip = str(sockaddr[0])
         if ip not in seen:
             seen.add(ip)
             ordered.append(ip)

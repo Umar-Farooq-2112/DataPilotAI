@@ -13,6 +13,20 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict
 
 
+class QueryTooExpensive(RuntimeError):
+    """Raised by `run_read` when the `EXPLAIN` plan exceeds the configured cost/row limits (R7);
+    maps to `422 policy_blocked` / `query_too_expensive`."""
+
+    code = "query_too_expensive"
+
+
+class QueryTimeout(RuntimeError):
+    """Raised by `run_read` when the statement does not finish within the timeout (R7); maps to
+    `422 policy_blocked` / `query_timeout`."""
+
+    code = "query_timeout"
+
+
 class NotImplementedYet(RuntimeError):
     """Raised by a connector method whose behavior a later spec fills in (R1).
 
@@ -133,14 +147,19 @@ class SchemaSnapshot(BaseModel):
 
 class ValidatedSQL(BaseModel):
     """The validator's accepted output: normalized SQL text (named parameters already in the
-    driver's `%(name)s` form), the declared parameter names, and the tables it references."""
+    driver's `%(name)s` form), the actual parameter values to bind (never spliced into the
+    text), and the tables it references."""
 
     model_config = ConfigDict(frozen=True)
 
     normalized_sql: str
     statement_type: Literal["select"]
-    param_names: frozenset[str]
+    params: dict[str, Any]
     referenced_tables: frozenset[str]
+
+    @property
+    def param_names(self) -> frozenset[str]:
+        return frozenset(self.params.keys())
 
 
 # ---- Execution limits and results (R7) -----------------------------------------------------
