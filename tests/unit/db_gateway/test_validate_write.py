@@ -101,6 +101,23 @@ def test_two_column_primary_key_table_is_accepted() -> None:
         {"qty": 2, "oid": 1, "line": 1},
     )
     assert result.table == "public.order_items"
+    assert result.pk_columns == ("order_id", "line_no")
+
+
+def test_update_carries_a_before_select_with_the_same_where() -> None:
+    result = _ok(
+        "UPDATE orders SET status = :status WHERE order_id = :id", {"status": "x", "id": 1}
+    )
+    assert result.select_before_sql is not None
+    assert "WHERE" in result.select_before_sql
+    assert "order_id" in result.select_before_sql
+
+
+def test_insert_has_no_before_select() -> None:
+    result = _ok(
+        "INSERT INTO orders (order_id, status) VALUES (:id, :status)", {"id": 1, "status": "x"}
+    )
+    assert result.select_before_sql is None
 
 
 # ---- rejected: forbidden statements (AC1) --------------------------------------------------

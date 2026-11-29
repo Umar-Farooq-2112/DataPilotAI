@@ -219,7 +219,12 @@ class ValidatedWriteSQL(BaseModel):
     normalized_sql: str
     statement_kind: Literal["update", "insert"]
     table: str  # "schema.table"
+    pk_columns: tuple[str, ...]
     params: dict[str, Any]
+    # `None` for an INSERT (there is no before-image to select); for an UPDATE, a
+    # `SELECT * FROM <table> WHERE <same predicate>` built from the validated WHERE clause, used
+    # by `preview_write`/`apply_write` to fetch before-images with the same parameters (R3).
+    select_before_sql: str | None = None
 
     @property
     def param_names(self) -> frozenset[str]:

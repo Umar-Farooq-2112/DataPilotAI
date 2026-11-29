@@ -449,11 +449,25 @@ def validate_write(
             TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
         ) from None
 
+    select_before_sql = None
+    if kind == "update":
+        where_node = tree.args.get("where")
+        assert where_node is not None  # already enforced by the unbounded_update check above
+        update_target = tree.this
+        from_sql = (
+            update_target.sql(dialect="postgres")
+            if isinstance(update_target, exp.Alias)
+            else target_table_expr.sql(dialect="postgres")
+        )
+        select_before_sql = f"SELECT * FROM {from_sql} {where_node.sql(dialect='postgres')}"
+
     return ValidatedWriteSQL(
         normalized_sql=normalized_sql,
         statement_kind=kind,
         table=_table_key(target_table_expr),
+        pk_columns=pk_columns,
         params=bound_params,
+        select_before_sql=select_before_sql,
     )
 
 
