@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 .cache/
+tests/evals/reports/*.json
 *.egg-info/
 
 # frontend (apps/web)
