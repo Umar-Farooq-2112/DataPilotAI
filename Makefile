@@ -1,4 +1,4 @@
-.PHONY: help up down logs seed seed-large migrate openapi client \
+.PHONY: help up down logs seed seed-large migrate bootstrap seed-llm openapi client \
 	fmt lint types test test-unit test-int docs-check check
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
@@ -26,6 +26,9 @@ migrate: ## run Alembic migrations against the running platform Postgres
 
 bootstrap: ## create the default tenant and project if none exist (idempotent)
 	$(COMPOSE) exec -T api python -m core.common.bootstrap
+
+seed-llm: ## load config/llm.yaml into llm_providers/model_routes (idempotent; see config/llm.example.yaml)
+	$(COMPOSE) exec -T api python -m core.llm_gateway.seed
 
 openapi: ## regenerate docs/api/openapi.yaml from the FastAPI app
 	uv run python -c "from pathlib import Path; from tools.docs_check._openapi import generate_spec, write_spec; write_spec(Path('docs/api/openapi.yaml'), generate_spec())"

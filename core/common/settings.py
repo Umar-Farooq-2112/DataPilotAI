@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     dp_reader_password: SecretStr
     dp_writer_password: SecretStr
 
+    # core/llm_gateway (SPEC-004 R11)
+    llm_cache_ttl_s: int = 3600
+    llm_run_budget_usd: float | None = None
+    llm_budget_enforce: bool = False
+    llm_live_tests: bool = False
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

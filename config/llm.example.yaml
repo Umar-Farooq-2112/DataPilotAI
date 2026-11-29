@@ -1,0 +1,46 @@
+{
+  "providers": [
+    { "name": "openai", "kind": "openai", "api_key_ref": "secret://llm/openai" },
+    {
+      "name": "azure",
+      "kind": "azure_openai",
+      "endpoint": "https://<resource>.openai.azure.com",
+      "api_version": "<from Azure's current API-version lifecycle doc>",
+      "api_key_ref": "secret://llm/azure"
+    },
+    { "name": "anthropic", "kind": "anthropic", "api_key_ref": "secret://llm/anthropic" },
+    { "name": "gemini", "kind": "gemini", "api_key_ref": "secret://llm/gemini" },
+    {
+      "name": "local",
+      "kind": "openai_compatible",
+      "base_url": "http://host.docker.internal:11434/v1",
+      "capabilities": {
+        "structured_output": "emulated",
+        "tool_calling": false,
+        "decide": false,
+        "max_context_tokens": 8192,
+        "max_output_tokens": 2048
+      }
+    },
+    { "name": "jev", "kind": "jev", "gateway": "vercel", "api_key_ref": "secret://llm/jev" },
+    { "name": "fake", "kind": "fake" }
+  ],
+  "routes": {
+    "small": [
+      { "provider": "openai", "model": "<small model id, from openai's current model list>" },
+      { "provider": "gemini", "model": "<small model id, from gemini's current model list>" }
+    ],
+    "mid": [
+      { "provider": "anthropic", "model": "<mid model id, from anthropic's current model list>" },
+      { "provider": "azure", "model": "<the azure deployment name>" }
+    ],
+    "top": [
+      { "provider": "anthropic", "model": "<top model id, from anthropic's current model list>" },
+      { "provider": "openai", "model": "<top model id, from openai's current model list>" }
+    ],
+    "decide": [
+      { "provider": "jev", "model": "typesafe-ai/jev" },
+      { "provider": "openai", "model": "<small model id>", "mode": "structured_generate" }
+    ]
+  }
+}
