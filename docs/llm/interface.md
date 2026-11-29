@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: core/llm_gateway
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 purpose: The unified LLM interface every provider adapter implements, plus gateway behavior, errors and tests.
 ---
 # Unified LLM interface
@@ -204,9 +204,17 @@ Tier = Literal["small", "mid", "top"]
 
 
 class LLMGateway:
-    async def generate(self, tier: Tier, req: GenerateRequest) -> GenerateResponse: ...
+    async def generate(
+        self, tier: Tier, req: GenerateRequest, *, cacheable: bool = False
+    ) -> GenerateResponse: ...
     async def decide(self, req: DecideRequest) -> DecideResponse: ...
 ```
+`cacheable` (SPEC-004's one deliberate addition to this contract): only `generate()` calls marked
+`cacheable=True` are looked up in and written to the Redis cache (step 3 below); `decide()` is
+never cached. The gateway is built via `core.llm_gateway.get_gateway()` (dependency-injectable;
+wired to Postgres and Redis) or, in tests, `core.llm_gateway.use_fake_gateway()`, which wires the
+same `LLMGateway` class to in-memory doubles and one `fake` provider instance routed for every
+tier, with no database and no Redis at all.
 Call pipeline, in order:
 1. **Resolve route:** look up the tier (or `decide`) in `model_routes`; get an ordered list of
    provider + model candidates; drop candidates lacking a needed capability (schema, tools, context size).
@@ -235,7 +243,7 @@ they are never copied from docs or code. A reconciliation test compares ledger t
 | `anthropic` | Claude models | `api_key_ref` | |
 | `gemini` | Google Gemini API | `api_key_ref` | Vertex AI auth can be added later as another auth mode |
 | `openai_compatible` | Any server speaking the OpenAI chat API (Ollama, vLLM, LM Studio, OpenRouter, ...) | `base_url`, optional `api_key_ref`, `capabilities` | Capabilities can't be discovered, so they are declared in config |
-| `jev` | Decision model (TypeSafe AI) | `gateway` (`vercel` \| `cloudflare`), `api_key_ref` | `decide` only; confirm the field mapping against the provider's current docs when implementing |
+| `jev` | Decision model (TypeSafe AI) | `gateway` (`vercel` \| `cloudflare`), `api_key_ref` | `decide` only; `gateway: vercel` confirmed against Vercel's current AI Gateway docs (`POST /v1/decisions`); `gateway: cloudflare` is UNCONFIRMED and refused at call time - see `docs/llm/providers/jev.md` |
 | `fake` | Tests only | scripted responses, injected failures and latency | No network; used by engine, chaos and CI tests |
 
 Later with no interface change: AWS Bedrock, Google Vertex AI, Mistral, others.
@@ -270,8 +278,14 @@ In tests the `fake` provider is routed for every tier.
 6. Pass the contract tests. 7. Run step evals before adding it to a routing tier.
 
 ## Contract tests (`tests/llm_contract/`)
-One suite, run against every provider with recorded HTTP fixtures in CI; live calls only with
-`LLM_LIVE_TESTS=1` and real keys.
+One suite, run against every provider, no network, in CI; live calls only with `LLM_LIVE_TESTS=1`
+and real keys. **Implementation note:** the `openai`, `anthropic` and `google-genai` SDK versions
+available at implementation time all build their HTTP client on a package called `httpx2`, not the
+standard `httpx` that `respx`/`pytest-recording` (vcrpy) patch, so neither pre-approved mocking
+dependency can record or replay an HTTP-level cassette for them. Each test instead constructs the
+SDK's own real response/exception objects and monkeypatches only the provider's client call - see
+`tests/llm_contract/_doubles.py` for the full rationale. `jev.py` calls plain `httpx` directly (not
+an SDK client), so its test does use `respx` as originally intended.
 - Plain `generate` returns text and non-zero usage; system prompt and multi-turn messages work.
 - Structured output returns validated `parsed`, including the repair retry path.
 - Tool-call round trip (if capability declared). `decide` for choice, score and boolean (if declared).

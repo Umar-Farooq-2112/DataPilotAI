@@ -26,6 +26,12 @@ make up                         # builds and starts all nine services
 make migrate                    # applies the Alembic migrations (platform tables)
 make bootstrap                  # creates the default tenant and project (idempotent)
 make seed                       # downloads and loads Pagila + Chinook into sample-db
+
+# LLM providers/routes/prices (SPEC-004 R6):
+cp config/llm.example.yaml config/llm.yaml   # git-ignored; fill in real model ids and prices
+# for any provider with a key, set <PROVIDER_NAME>_API_KEY (e.g. OPENAI_API_KEY) in .env -
+# seeding moves it into the secrets store and never writes it to the database or config/llm.yaml
+make seed-llm                   # idempotent; refuses to seed a route with a <placeholder> model
 ```
 Open http://localhost:3000 — it shows "API: ready" once `api`, `postgres` and `redis` are healthy.
 
@@ -74,3 +80,9 @@ make up migrate bootstrap seed
   above), not an arbitrary string; a `SecretsDecryptError` when reading a secret usually means
   the key in `.env` doesn't match the one the value was encrypted with (see
   [docs/architecture/secrets.md](../architecture/secrets.md)).
+- **`make seed-llm` fails naming a route**: a tier in `config/llm.yaml` still has a
+  `<placeholder>` model id; fill it in from that provider's current model list (never copied from
+  this repo's docs or code) and re-run (idempotent).
+- **A provider shows `has_key: false` after `make seed-llm`**: the matching
+  `<PROVIDER_NAME>_API_KEY` environment variable (e.g. `OPENAI_API_KEY`) wasn't set when seeding
+  ran; set it and re-run `make seed-llm`, or set the key through the Settings → Models UI instead.

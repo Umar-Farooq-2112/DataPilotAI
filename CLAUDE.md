@@ -63,7 +63,7 @@ docs/        the specs and docs (source of truth)
 ```
 
 ## Commands (defined by SPEC-001/SPEC-002; keep this list current)
-`make up | down | logs | seed | seed-large | migrate | bootstrap | openapi | client`
+`make up | down | logs | seed | seed-large | migrate | bootstrap | seed-llm | openapi | client`
 `make fmt | lint | types | test | test-unit | test-int | docs-check | check`
 
 ## Conventions
