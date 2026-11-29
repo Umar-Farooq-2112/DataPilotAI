@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "Leaf condition",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "gate",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "true"
+      }
+    }
+  ],
+  "edges": []
+}

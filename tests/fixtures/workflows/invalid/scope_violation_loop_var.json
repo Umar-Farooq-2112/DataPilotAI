@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "name": "Loop var outside body",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "each",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows"
+      }
+    },
+    {
+      "id": "inside",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "{{ each.item.one }}"
+      }
+    },
+    {
+      "id": "after",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "{{ each.item.one }}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "each"
+    },
+    {
+      "from": "each",
+      "to": "inside",
+      "when": "each"
+    },
+    {
+      "from": "each",
+      "to": "after",
+      "when": "done"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "schema_error",
+      "path": "/nodes/0/config/max_rows"
+    }
+  ]
+}

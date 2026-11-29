@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "too_many_incoming_edges",
+      "path": "/nodes/2"
+    }
+  ]
+}

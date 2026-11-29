@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "name": "Flag high-value items",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT order_id, amount FROM orders"
+      }
+    },
+    {
+      "id": "each",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows",
+        "max_items": 100
+      }
+    },
+    {
+      "id": "check",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "each.item.amount > 100"
+      }
+    },
+    {
+      "id": "flag_high",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "High value",
+        "message": "{{ each.item.order_id }} is high value"
+      }
+    },
+    {
+      "id": "flag_low",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Low value",
+        "message": "{{ each.item.order_id }} is low value"
+      }
+    },
+    {
+      "id": "summary",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Done",
+        "message": "Processed {{ find.row_count }} items"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "each"
+    },
+    {
+      "from": "each",
+      "to": "check",
+      "when": "each"
+    },
+    {
+      "from": "check",
+      "to": "flag_high",
+      "when": "true"
+    },
+    {
+      "from": "check",
+      "to": "flag_low",
+      "when": "false"
+    },
+    {
+      "from": "each",
+      "to": "summary",
+      "when": "done"
+    }
+  ]
+}

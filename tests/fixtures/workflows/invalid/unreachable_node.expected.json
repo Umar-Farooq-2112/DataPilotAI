@@ -1,0 +1,12 @@
+{
+  "issues": [
+    {
+      "code": "unreachable_node",
+      "path": "/nodes/2"
+    },
+    {
+      "code": "unreachable_node",
+      "path": "/nodes/3"
+    }
+  ]
+}

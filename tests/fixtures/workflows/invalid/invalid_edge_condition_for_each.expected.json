@@ -1,0 +1,12 @@
+{
+  "issues": [
+    {
+      "code": "invalid_edge_condition",
+      "path": "/edges/1/when"
+    },
+    {
+      "code": "missing_branch",
+      "path": "/nodes/1"
+    }
+  ]
+}

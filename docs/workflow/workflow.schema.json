@@ -1,0 +1,1206 @@
+{
+  "$comment": "nodeCatalog maps each registered node type to its config/output schema under $defs, for tooling (the visual editor, the builder). The top-level `nodes[].config` is intentionally left as a generic object here: per-node-type structural validation is `core/workflows/validate.py`'s job, which also produces the specific error codes in docs/specs/SPEC-006-workflow-schema-and-nodes.md R7.",
+  "$defs": {
+    "AiStepV1Config": {
+      "$id": "#/$defs/AiStepV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "additionalProperties": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\])*$",
+            "type": "string"
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "max_output_tokens": {
+          "default": 512,
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "output_schema": {
+          "additionalProperties": true,
+          "title": "Output Schema",
+          "type": "object"
+        },
+        "task": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Task",
+          "type": "string"
+        },
+        "tier": {
+          "default": "small",
+          "enum": [
+            "small",
+            "mid",
+            "top"
+          ],
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "title": "AiStepConfig",
+      "type": "object"
+    },
+    "AiStepV1Output": {
+      "$id": "#/$defs/AiStepV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "additionalProperties": true,
+          "title": "Output",
+          "type": "object"
+        },
+        "usage": {
+          "additionalProperties": true,
+          "title": "Usage",
+          "type": "object"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "title": "AiStepOutput",
+      "type": "object"
+    },
+    "ApprovalV1Config": {
+      "$id": "#/$defs/ApprovalV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "on_timeout": {
+          "default": "reject",
+          "enum": [
+            "reject",
+            "expire"
+          ],
+          "title": "On Timeout",
+          "type": "string"
+        },
+        "timeout": {
+          "default": "7d",
+          "pattern": "^\\d+[smhd]$",
+          "title": "Timeout",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "ApprovalConfig",
+      "type": "object"
+    },
+    "ApprovalV1Output": {
+      "$id": "#/$defs/ApprovalV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "decided_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decided By"
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected",
+            "expired"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "title": "ApprovalOutput",
+      "type": "object"
+    },
+    "BudgetEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "max_usd_per_run": {
+          "exclusiveMinimum": 0,
+          "title": "Max Usd Per Run",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_usd_per_run"
+      ],
+      "title": "BudgetEntry",
+      "type": "object"
+    },
+    "ConditionV1Config": {
+      "$id": "#/$defs/ConditionV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "expr": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Expr",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expr"
+      ],
+      "title": "ConditionConfig",
+      "type": "object"
+    },
+    "ConditionV1Output": {
+      "$id": "#/$defs/ConditionV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "enum": [
+            "true",
+            "false"
+          ],
+          "title": "Branch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "branch"
+      ],
+      "title": "ConditionOutput",
+      "type": "object"
+    },
+    "DbReadV1Config": {
+      "$id": "#/$defs/DbReadV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "max_rows": {
+          "default": 500,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Max Rows",
+          "type": "integer"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "sql": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "title": "Sql",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 30,
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "DbReadConfig",
+      "type": "object"
+    },
+    "DbReadV1Output": {
+      "$id": "#/$defs/DbReadV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "row_count": {
+          "title": "Row Count",
+          "type": "integer"
+        },
+        "rows": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rows",
+        "row_count",
+        "truncated"
+      ],
+      "title": "DbReadOutput",
+      "type": "object"
+    },
+    "DbWriteV1Config": {
+      "$id": "#/$defs/DbWriteV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "default": "always",
+          "pattern": "^(auto|always|auto_if_rows_under:\\d+)$",
+          "title": "Approval",
+          "type": "string"
+        },
+        "expected_max_rows": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Max Rows"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "sql": {
+          "minLength": 1,
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "DbWriteConfig",
+      "type": "object"
+    },
+    "DbWriteV1Output": {
+      "$id": "#/$defs/DbWriteV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "affected_rows": {
+          "title": "Affected Rows",
+          "type": "integer"
+        },
+        "undo_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Undo Ref"
+        }
+      },
+      "required": [
+        "affected_rows"
+      ],
+      "title": "DbWriteOutput",
+      "type": "object"
+    },
+    "DecideV1Config": {
+      "$defs": {
+        "DecideQuestion": {
+          "additionalProperties": false,
+          "properties": {
+            "choices": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Choices"
+            },
+            "id": {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "choice",
+                "score",
+                "boolean"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "prompt": {
+              "minLength": 1,
+              "title": "Prompt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "prompt",
+            "kind"
+          ],
+          "title": "DecideQuestion",
+          "type": "object"
+        }
+      },
+      "$id": "#/$defs/DecideV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\])*$",
+          "title": "Input",
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/DecideQuestion"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "input",
+        "questions"
+      ],
+      "title": "DecideConfig",
+      "type": "object"
+    },
+    "DecideV1Output": {
+      "$defs": {
+        "Decision": {
+          "additionalProperties": false,
+          "properties": {
+            "choice": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Choice"
+            },
+            "probability": {
+              "title": "Probability",
+              "type": "number"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Score"
+            }
+          },
+          "required": [
+            "probability"
+          ],
+          "title": "Decision",
+          "type": "object"
+        }
+      },
+      "$id": "#/$defs/DecideV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "decisions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Decision"
+          },
+          "title": "Decisions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "decisions"
+      ],
+      "title": "DecideOutput",
+      "type": "object"
+    },
+    "EdgeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "title": "From",
+          "type": "string"
+        },
+        "to": {
+          "title": "To",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "EdgeEntry",
+      "type": "object"
+    },
+    "ForEachV1Config": {
+      "$id": "#/$defs/ForEachV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\])*$",
+          "title": "Items",
+          "type": "string"
+        },
+        "max_items": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Items",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ForEachConfig",
+      "type": "object"
+    },
+    "ForEachV1Output": {
+      "$id": "#/$defs/ForEachV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "items": {},
+          "title": "Results",
+          "type": "array"
+        }
+      },
+      "title": "ForEachOutput",
+      "type": "object"
+    },
+    "ManualV1Config": {
+      "$id": "#/$defs/ManualV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "input_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Schema"
+        }
+      },
+      "title": "ManualConfig",
+      "type": "object"
+    },
+    "ManualV1Output": {
+      "$id": "#/$defs/ManualV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Input",
+          "type": "object"
+        }
+      },
+      "title": "ManualOutput",
+      "type": "object"
+    },
+    "NodeEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "version"
+      ],
+      "title": "NodeEntry",
+      "type": "object"
+    },
+    "NotifyV1Config": {
+      "$defs": {
+        "EmailNotify": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "const": "email",
+              "title": "Channel",
+              "type": "string"
+            },
+            "message": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "title": "Message",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "to": {
+              "items": {
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "To",
+              "type": "array"
+            }
+          },
+          "required": [
+            "channel",
+            "to",
+            "title",
+            "message"
+          ],
+          "title": "EmailNotify",
+          "type": "object"
+        },
+        "InAppNotify": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "const": "in_app",
+              "title": "Channel",
+              "type": "string"
+            },
+            "message": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "title": "Message",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "channel",
+            "title",
+            "message"
+          ],
+          "title": "InAppNotify",
+          "type": "object"
+        },
+        "WebhookNotify": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "const": "webhook",
+              "title": "Channel",
+              "type": "string"
+            },
+            "channel_id": {
+              "pattern": "^nch_[A-Za-z0-9]+$",
+              "title": "Channel Id",
+              "type": "string"
+            },
+            "message": {
+              "maxLength": 4000,
+              "minLength": 1,
+              "title": "Message",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "channel",
+            "channel_id",
+            "title",
+            "message"
+          ],
+          "title": "WebhookNotify",
+          "type": "object"
+        }
+      },
+      "$id": "#/$defs/NotifyV1Config",
+      "description": "A discriminated union on `channel`, exposed as a single config model so the node registry\ncan register one `(type, version)` entry. `.root` holds the parsed variant.",
+      "discriminator": {
+        "mapping": {
+          "email": "#/$defs/EmailNotify",
+          "in_app": "#/$defs/InAppNotify",
+          "webhook": "#/$defs/WebhookNotify"
+        },
+        "propertyName": "channel"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/InAppNotify"
+        },
+        {
+          "$ref": "#/$defs/EmailNotify"
+        },
+        {
+          "$ref": "#/$defs/WebhookNotify"
+        }
+      ],
+      "title": "NotifyConfig"
+    },
+    "NotifyV1Output": {
+      "$id": "#/$defs/NotifyV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "delivery_status": {
+          "enum": [
+            "sent",
+            "queued",
+            "failed"
+          ],
+          "title": "Delivery Status",
+          "type": "string"
+        },
+        "notification_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notification Id"
+        }
+      },
+      "required": [
+        "delivery_status"
+      ],
+      "title": "NotifyOutput",
+      "type": "object"
+    },
+    "ScheduleV1Config": {
+      "$id": "#/$defs/ScheduleV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "cron": {
+          "title": "Cron",
+          "type": "string"
+        },
+        "timezone": {
+          "default": "UTC",
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cron"
+      ],
+      "title": "ScheduleConfig",
+      "type": "object"
+    },
+    "ScheduleV1Output": {
+      "$id": "#/$defs/ScheduleV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "scheduled_for": {
+          "format": "date-time",
+          "title": "Scheduled For",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scheduled_for"
+      ],
+      "title": "ScheduleOutput",
+      "type": "object"
+    },
+    "TransformV1Config": {
+      "$defs": {
+        "CountOp": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "count",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "title": "CountOp",
+          "type": "object"
+        },
+        "FilterOp": {
+          "additionalProperties": false,
+          "properties": {
+            "expr": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Expr",
+              "type": "string"
+            },
+            "op": {
+              "const": "filter",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "expr"
+          ],
+          "title": "FilterOp",
+          "type": "object"
+        },
+        "GroupByOp": {
+          "additionalProperties": false,
+          "properties": {
+            "aggregates": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Aggregates",
+              "type": "object"
+            },
+            "keys": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Keys",
+              "type": "array"
+            },
+            "op": {
+              "const": "group_by",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "keys"
+          ],
+          "title": "GroupByOp",
+          "type": "object"
+        },
+        "MapOp": {
+          "additionalProperties": false,
+          "properties": {
+            "fields": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "minProperties": 1,
+              "title": "Fields",
+              "type": "object"
+            },
+            "op": {
+              "const": "map",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "fields"
+          ],
+          "title": "MapOp",
+          "type": "object"
+        },
+        "RenameOp": {
+          "additionalProperties": false,
+          "properties": {
+            "map": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "minProperties": 1,
+              "title": "Map",
+              "type": "object"
+            },
+            "op": {
+              "const": "rename",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "map"
+          ],
+          "title": "RenameOp",
+          "type": "object"
+        },
+        "SelectOp": {
+          "additionalProperties": false,
+          "properties": {
+            "fields": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Fields",
+              "type": "array"
+            },
+            "op": {
+              "const": "select",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "fields"
+          ],
+          "title": "SelectOp",
+          "type": "object"
+        },
+        "SumOp": {
+          "additionalProperties": false,
+          "properties": {
+            "field": {
+              "minLength": 1,
+              "title": "Field",
+              "type": "string"
+            },
+            "op": {
+              "const": "sum",
+              "title": "Op",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "field"
+          ],
+          "title": "SumOp",
+          "type": "object"
+        }
+      },
+      "$id": "#/$defs/TransformV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "count": "#/$defs/CountOp",
+                "filter": "#/$defs/FilterOp",
+                "group_by": "#/$defs/GroupByOp",
+                "map": "#/$defs/MapOp",
+                "rename": "#/$defs/RenameOp",
+                "select": "#/$defs/SelectOp",
+                "sum": "#/$defs/SumOp"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/SelectOp"
+              },
+              {
+                "$ref": "#/$defs/RenameOp"
+              },
+              {
+                "$ref": "#/$defs/FilterOp"
+              },
+              {
+                "$ref": "#/$defs/MapOp"
+              },
+              {
+                "$ref": "#/$defs/CountOp"
+              },
+              {
+                "$ref": "#/$defs/SumOp"
+              },
+              {
+                "$ref": "#/$defs/GroupByOp"
+              }
+            ]
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Operations",
+          "type": "array"
+        },
+        "source": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[A-Za-z_][A-Za-z0-9_]*|\\[[0-9]+\\])*$",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "operations"
+      ],
+      "title": "TransformConfig",
+      "type": "object"
+    },
+    "TransformV1Output": {
+      "$id": "#/$defs/TransformV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "default": null,
+          "title": "Result"
+        }
+      },
+      "title": "TransformOutput",
+      "type": "object"
+    },
+    "TriggerEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "title": "Config",
+          "type": "object"
+        },
+        "type": {
+          "enum": [
+            "schedule",
+            "manual"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "TriggerEntry",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "nodeCatalog": {
+    "ai_step": {
+      "config": "#/$defs/AiStepV1Config",
+      "kind": "block",
+      "output": "#/$defs/AiStepV1Output",
+      "version": 1
+    },
+    "approval": {
+      "config": "#/$defs/ApprovalV1Config",
+      "kind": "block",
+      "output": "#/$defs/ApprovalV1Output",
+      "version": 1
+    },
+    "condition": {
+      "config": "#/$defs/ConditionV1Config",
+      "kind": "block",
+      "output": "#/$defs/ConditionV1Output",
+      "version": 1
+    },
+    "db_read": {
+      "config": "#/$defs/DbReadV1Config",
+      "kind": "block",
+      "output": "#/$defs/DbReadV1Output",
+      "version": 1
+    },
+    "db_write": {
+      "config": "#/$defs/DbWriteV1Config",
+      "kind": "block",
+      "output": "#/$defs/DbWriteV1Output",
+      "version": 1
+    },
+    "decide": {
+      "config": "#/$defs/DecideV1Config",
+      "kind": "block",
+      "output": "#/$defs/DecideV1Output",
+      "version": 1
+    },
+    "for_each": {
+      "config": "#/$defs/ForEachV1Config",
+      "kind": "block",
+      "output": "#/$defs/ForEachV1Output",
+      "version": 1
+    },
+    "manual": {
+      "config": "#/$defs/ManualV1Config",
+      "kind": "trigger",
+      "output": "#/$defs/ManualV1Output",
+      "version": 1
+    },
+    "notify": {
+      "config": "#/$defs/NotifyV1Config",
+      "kind": "block",
+      "output": "#/$defs/NotifyV1Output",
+      "version": 1
+    },
+    "schedule": {
+      "config": "#/$defs/ScheduleV1Config",
+      "kind": "trigger",
+      "output": "#/$defs/ScheduleV1Output",
+      "version": 1
+    },
+    "transform": {
+      "config": "#/$defs/TransformV1Config",
+      "kind": "block",
+      "output": "#/$defs/TransformV1Output",
+      "version": 1
+    }
+  },
+  "properties": {
+    "budget": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BudgetEntry"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/EdgeEntry"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/NodeEntry"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "schema_version": {
+      "minimum": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "trigger": {
+      "$ref": "#/$defs/TriggerEntry"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "trigger",
+    "nodes",
+    "edges"
+  ],
+  "title": "Datapilot workflow definition",
+  "type": "object"
+}

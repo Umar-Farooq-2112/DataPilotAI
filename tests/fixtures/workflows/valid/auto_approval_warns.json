@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "Auto approval warns",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "write",
+      "type": "db_write",
+      "version": 1,
+      "config": {
+        "sql": "UPDATE orders SET status = 'x' WHERE order_id = :id",
+        "params": {
+          "id": 1
+        },
+        "approval": "auto"
+      }
+    }
+  ],
+  "edges": []
+}

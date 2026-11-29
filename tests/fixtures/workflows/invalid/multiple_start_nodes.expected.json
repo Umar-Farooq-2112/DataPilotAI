@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "multiple_start_nodes",
+      "path": "/nodes/1"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "limit_exceeded",
+      "path": "/nodes/0/config/expr"
+    }
+  ]
+}

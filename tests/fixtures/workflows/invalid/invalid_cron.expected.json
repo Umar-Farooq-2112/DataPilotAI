@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "invalid_cron",
+      "path": "/trigger/config/cron"
+    }
+  ]
+}

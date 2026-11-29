@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "name": "Webhook with budget",
+  "trigger": {
+    "type": "schedule",
+    "config": {
+      "cron": "0 * * * *"
+    }
+  },
+  "budget": {
+    "max_usd_per_run": 2.5
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "webhook",
+        "channel_id": "nch_01HXYZ0000000000000000",
+        "title": "Hook",
+        "message": "ping"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "tell"
+    }
+  ]
+}

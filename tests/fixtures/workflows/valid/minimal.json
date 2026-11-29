@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "Minimal",
+  "trigger": {
+    "type": "schedule",
+    "config": {
+      "cron": "*/5 * * * *"
+    }
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    }
+  ],
+  "edges": []
+}

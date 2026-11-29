@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "name": "Transform variety",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT order_id, amount, region FROM orders"
+      }
+    },
+    {
+      "id": "shaped",
+      "type": "transform",
+      "version": 1,
+      "config": {
+        "source": "find.rows",
+        "operations": [
+          {
+            "op": "filter",
+            "expr": "amount > 0"
+          },
+          {
+            "op": "rename",
+            "map": {
+              "amount": "total"
+            }
+          },
+          {
+            "op": "group_by",
+            "keys": [
+              "region"
+            ],
+            "aggregates": {
+              "total_amount": "sum:total"
+            }
+          },
+          {
+            "op": "count"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Done",
+        "message": "grouped"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "shaped"
+    },
+    {
+      "from": "shaped",
+      "to": "tell"
+    }
+  ]
+}

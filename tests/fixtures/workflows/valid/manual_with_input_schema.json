@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "Say the note back",
+  "trigger": {
+    "type": "manual",
+    "config": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Note",
+        "message": "Note: {{ trigger.input.note }}"
+      }
+    }
+  ],
+  "edges": []
+}

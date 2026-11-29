@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "Self loop",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "a",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "a",
+      "to": "a"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 .PHONY: help up down logs seed seed-large migrate openapi client create-admin \
-	fmt lint types test test-unit test-int docs-check check
+	fmt lint types test test-unit test-int docs-check check schemas docs-nodes
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
@@ -59,5 +59,11 @@ test-int: ## integration tests only (spins up Postgres/Redis via testcontainers)
 
 docs-check: ## verify every doc against the code (R13)
 	uv run python -m tools.docs_check.cli
+
+schemas: ## regenerate docs/workflow/workflow.schema.json from the workflow Pydantic models (SPEC-006 R9)
+	uv run python -m tools.docs_gen.schema
+
+docs-nodes: ## refresh the generated Config/Outputs tables in docs/workflow/nodes/<type>.md (SPEC-006 R11)
+	uv run python -m tools.docs_gen.nodes
 
 check: lint types test docs-check ## everything CI runs

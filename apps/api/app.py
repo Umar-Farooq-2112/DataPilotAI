@@ -10,7 +10,7 @@ from apps.api.errors import (
     validation_exception_handler,
 )
 from apps.api.middleware import RequestIdMiddleware, SessionMiddleware
-from apps.api.routes import auth, system
+from apps.api.routes import auth, system, workflows
 from apps.api.routes.system import APP_VERSION
 
 
@@ -30,4 +30,5 @@ def create_app() -> FastAPI:
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.include_router(system.router)
     app.include_router(auth.router)
+    app.include_router(workflows.router)
     return app

@@ -1,4 +1,4 @@
-"""`make docs-check`: runs every doc checker (1-6, 8-9) and reports every failure with a clear
+"""`make docs-check`: runs every doc checker (1-6, 8-10) and reports every failure with a clear
 message. Checker 7 (spec-id reference) only applies in CI, where it runs as its own step against
 the pull request body."""
 
@@ -17,6 +17,7 @@ from tools.docs_check import (
     node_provider_coverage,
     openapi_freshness,
     table_coverage,
+    workflow_schema_freshness,
 )
 
 DOCS_DIR = Path("docs")
@@ -26,6 +27,7 @@ ENDPOINTS_DIR = DOCS_DIR / "api" / "endpoints"
 NODES_DIR = DOCS_DIR / "workflow" / "nodes"
 PROVIDERS_DIR = DOCS_DIR / "llm" / "providers"
 DATA_MODEL_DOC = DOCS_DIR / "architecture" / "data-model.md"
+WORKFLOW_SCHEMA_PATH = DOCS_DIR / "workflow" / "workflow.schema.json"
 
 
 def main() -> int:
@@ -38,8 +40,10 @@ def main() -> int:
     problems += node_provider_coverage.check(
         REGISTERED_BLOCK_TYPES, REGISTERED_PROVIDER_KINDS, NODES_DIR, PROVIDERS_DIR
     )
+    problems += node_provider_coverage.check_node_docs_current(NODES_DIR)
     problems += migration_heads.check()
     problems += table_coverage.check(set(Base.metadata.tables.keys()), DATA_MODEL_DOC)
+    problems += workflow_schema_freshness.check(WORKFLOW_SCHEMA_PATH)
 
     if problems:
         print(f"docs-check found {len(problems)} problem(s):\n")

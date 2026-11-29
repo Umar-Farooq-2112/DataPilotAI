@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "invalid_timezone",
+      "path": "/trigger/config/timezone"
+    }
+  ]
+}

@@ -16,6 +16,8 @@ dependencies = [
     "opentelemetry-api>=1.27",
     "cryptography>=50.0.2",
     "argon2-cffi>=25.1.0",
+    "croniter>=7.0.0",
+    "sqlglot>=30.35.0",
 ]
 
 [dependency-groups]
@@ -28,6 +30,7 @@ dev = [
     "mypy>=1.13",
     "import-linter>=2.1",
     "pre-commit>=4.0",
+    "hypothesis>=6.170.24",
 ]
 
 [tool.uv]
@@ -50,6 +53,12 @@ python_version = "3.12"
 strict = true
 packages = ["core", "apps", "tools"]
 exclude = ["migrations"]
+
+# croniter ships no type stubs and `types-croniter` is not in the approved dependency list
+# (SPEC-006 only pre-approved `croniter` itself and `hypothesis`).
+[[tool.mypy.overrides]]
+module = "croniter"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -120,3 +129,9 @@ source_modules = [
     "apps.api", "apps.worker", "apps.mcp",
 ]
 forbidden_modules = ["psycopg"]
+
+[[tool.importlinter.contracts]]
+name = "workflow schema/nodes never talk to a database or a model directly (SPEC-006 AC16)"
+type = "forbidden"
+source_modules = ["core.workflows", "core.blocks", "core.triggers"]
+forbidden_modules = ["core.db_gateway", "core.llm_gateway"]

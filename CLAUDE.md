@@ -65,6 +65,7 @@ docs/        the specs and docs (source of truth)
 ## Commands (defined by SPEC-001/SPEC-002; keep this list current)
 `make up | down | logs | seed | seed-large | migrate | bootstrap | openapi | client | create-admin`
 `make fmt | lint | types | test | test-unit | test-int | docs-check | check`
+`make schemas | docs-nodes` (SPEC-006: regenerate `workflow.schema.json` and the node doc tables)
 
 ## Conventions
 - IDs: prefixed ULIDs (`conn_`, `agt_`, `run_`, `stp_`). Times: UTC, ISO 8601.
