@@ -15,6 +15,7 @@ from core.common.settings import Settings
 from core.common.tenancy import tenant_context
 from core.engine.service import check_suspension_timeouts, start_run
 from core.observability.logging import get_logger
+from core.policy.approvals import expire_overdue
 from core.triggers.models import Trigger
 from core.triggers.service import compute_next_fire_at
 from core.workflows.models import Agent, Workflow
@@ -68,6 +69,11 @@ async def tick(session_factory: async_sessionmaker[AsyncSession], *, settings: S
         timed_out = await check_suspension_timeouts(session)
         if timed_out:
             logger.info(f"suspension_timeouts_signalled count={timed_out}")
+
+        expired = await expire_overdue(session)
+        if expired:
+            logger.info(f"approvals_expired count={len(expired)}")
+        await session.commit()
 
         return fired
 

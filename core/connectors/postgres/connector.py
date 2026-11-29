@@ -297,6 +297,16 @@ class PostgresConnector:
     async def make_practice_copy(self) -> "PostgresConnector":
         raise NotImplementedYet("SPEC-012", "practice copies")
 
+    async def xact_status(self, xid8: str) -> str | None:
+        """R7: `SELECT pg_xact_status(xid8)` -> `'committed'`, `'aborted'`, `'in progress'`, or
+        `NULL` (the transaction is too old for the server to still know, R7's `Unknown`)."""
+        async with self.connect("write") as conn:
+            async with conn.cursor() as cur:
+                await cur.execute("SELECT pg_xact_status(%s::xid8)", (xid8,))
+                row = await cur.fetchone()
+            await conn.rollback()
+        return str(row[0]) if row and row[0] is not None else None
+
 
 def _row_key(row: dict[str, Any], pk_columns: tuple[str, ...]) -> tuple[Any, ...]:
     return tuple(sorted(pk_value(row, pk_columns).items()))
