@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     scheduler_grace_seconds: int = 600
     ai_step_max_input_chars: int = 60_000
 
+    # core/analyzer (SPEC-008 R14)
+    analyzer_sample_policy: Literal["stats_only", "masked_pii", "raw"] = "masked_pii"
+    analyzer_sample_rows: int = 10_000
+    analyzer_full_scan_max_rows: int = 1_000_000
+    analyzer_query_timeout_ms: int = 10_000
+    analyzer_max_concurrency: int = 5
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
