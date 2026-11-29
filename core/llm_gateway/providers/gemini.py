@@ -138,9 +138,10 @@ def parse_generate_response(
                         arguments=dict(part.function_call.args or {}),
                     )
                 )
-    finish_reason = _FINISH_REASON_MAP.get(
-        str(candidate.finish_reason) if candidate and candidate.finish_reason else "STOP", "stop"
-    )
+    # `types.FinishReason` is a str subclass whose value IS the bare word ("STOP", ...); `str()`
+    # would instead give the enum's repr-ish "FinishReason.STOP" and never match this table.
+    raw_finish_reason = candidate.finish_reason if candidate else None
+    finish_reason = _FINISH_REASON_MAP.get(raw_finish_reason or "STOP", "stop")
     if tool_calls:
         finish_reason = "tool_calls"
     usage = response.usage_metadata
