@@ -1,7 +1,7 @@
 ---
 status: implemented
 owner: platform
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 purpose: How to run Datapilot AI locally, reset the environment and troubleshoot common problems.
 ---
 # Local development
@@ -33,6 +33,9 @@ cp config/llm.example.yaml config/llm.yaml   # git-ignored; fill in real model i
 # for any provider with a key, set <PROVIDER_NAME>_API_KEY (e.g. OPENAI_API_KEY) in .env -
 # seeding moves it into the secrets store and never writes it to the database or config/llm.yaml
 make seed-llm                   # idempotent; refuses to seed a route with a <placeholder> model
+
+# Knowledge map (SPEC-008): a synthetic e-commerce database with known rules and violations
+make seed-store                 # generates (--seed 1 --scale small) and loads datapilot_store
 ```
 Open http://localhost:3000 — you are redirected to `/login`; sign in with the admin credentials
 above to reach the dashboard, which shows system status once `api`, `postgres` and `redis` are
@@ -51,6 +54,19 @@ healthy (SPEC-003).
 | mailpit | 1025 (SMTP), 8025 (web UI) |
 
 `worker` has no exposed port; its health is checked via a heartbeat file inside the container.
+
+## Analyzing a connection (SPEC-008)
+There is no `/knowledge-map` page yet (R11 is not built); drive it through the API once a
+connection to `datapilot_store` exists (`POST /v1/connections`, then `POST /v1/connections/{id}/test`):
+```bash
+curl -X POST http://localhost:8000/v1/connections/<id>/analyze \
+  -H "Content-Type: application/json" -H "X-CSRF-Token: <token>" --cookie "dp_session=<...>" \
+  -d '{"sample_policy": "masked_pii"}'
+# -> 202 {"run_id": "run_..."}
+curl http://localhost:8000/v1/runs/<run_id>                       # progress, steps, cost
+curl http://localhost:8000/v1/connections/<id>/knowledge-map      # summary once it finishes
+curl "http://localhost:8000/v1/knowledge-items?connection_id=<id>&kind=rule"
+```
 
 ## Resetting the environment
 ```bash

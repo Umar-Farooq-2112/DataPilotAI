@@ -20,7 +20,7 @@ next two specs while the current one is being built.
 | 005 | [Connections and DB gateway](SPEC-005-connections-and-db-gateway.md) | 001, 002 | implemented |
 | 006 | [Workflow schema and node catalog](SPEC-006-workflow-schema-and-nodes.md) | 001, 002 | implemented |
 | 007 | [Durable engine](SPEC-007-durable-engine.md) | 004, 005, 006 | implemented |
-| 008 | Knowledge map | 004, 005 | backlog |
+| 008 | [Knowledge map](SPEC-008-knowledge-map.md) | 004, 005 | implemented |
 | 009 | Policy, approvals and undo | 005, 007, 008 | backlog |
 | 010 | Notifications | 007 | backlog |
 | 011 | Builder and suggestions | 004, 006, 008 | backlog |

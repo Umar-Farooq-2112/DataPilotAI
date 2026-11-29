@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/analyzer
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Build the knowledge map: schema meanings, relationships, mined business rules and trends, with confirm/edit/reject and the Datapilot Store ground-truth database.
 ---
 # SPEC-008: Knowledge map
 
-**Status:** approved
+**Status:** implemented (R11, the `/knowledge-map` web page, is not built - see "Implemented" below)
 **Depends on:** SPEC-004, SPEC-005, SPEC-006, SPEC-007 (implemented; analysis runs on the engine)
 **Modules touched:** `core/analyzer`, `core/blocks` (internal nodes), `core/db_gateway` (use only), `core/llm_gateway` (use only), `apps/api`, `apps/web`, `tools/datapilot_store`, `tests/evals`
 
@@ -191,6 +191,116 @@ errors (nightly).
     use bulk confirm; Playwright covers the flow on `small` with the fake provider.
 15. **Given** Pagila, **then** the analysis finishes in under 2 minutes with the fake provider (recorded in the perf report).
 16. **Given** a clean checkout, **then** `make check` passes and the PR cites SPEC-008.
+
+## Implemented
+- **R2 Bounded queries:** `core/analyzer/queries.py` (`TableSamplingPlan`, `select_from`,
+  `BoundedQueryBuilder`). Execution is delegated to an injected `QueryExecutor` matching
+  `ctx.db.run_select`'s exact shape - in production always `ctx.db`
+  (`core/engine/dbcontext.py`'s `EngineDbContext`), never `core.db_gateway`/`core.connectors`
+  directly, so analyzer code obeys the same "only through the gateway" rule as a node (tests:
+  `tests/unit/analyzer/test_queries.py`). `percentile_cont`/`stddev`/`lag`/`lead` etc. were already
+  on the validator's allow-list (`core/db_gateway/validator.py`); nothing new was added.
+- **R3 Profiling:** `core/analyzer/profiling.py` (`profile_table`, per-column stats/top-values/
+  sample-values query builders and parsers, `candidate_timestamp_column`/`candidate_status_columns`/
+  `candidate_money_columns`) (tests: `tests/unit/analyzer/test_profiling.py`).
+- **R4 Masking:** `core/analyzer/masking.py` (`is_pii_like`, `mask_value`, format-preserving and
+  deterministic) and sample-policy enforcement in `core/analyzer/meanings.py`
+  (`sample_values_for_policy`) (tests: `tests/unit/analyzer/test_masking.py`,
+  `tests/unit/analyzer/test_meanings.py::test_stats_only_sends_no_sample_values` /
+  `test_masked_pii_masks_pii_like_column` / `test_injection_string_is_just_a_sample_value_not_special_cased`).
+- **R5 Meanings:** `core/analyzer/meanings.py` (`infer_table_meanings`, batches above
+  `MAX_COLUMNS_PER_CALL`=60), prompt `core/analyzer/prompts/kb_meanings.v1.md` (frames all database
+  text as data, never instructions) (tests: `tests/unit/analyzer/test_meanings.py`).
+- **R6 Relationships:** `core/analyzer/relationships.py` (`declared_relationships`,
+  `candidates_inferred`, `build_overlap_query`, `evaluate_inferred` - overlap >= 0.99, parent
+  unique, support >= 100, `confidence = overlap * min(1, support/1000)`) (tests:
+  `tests/unit/analyzer/test_relationships.py`). Pagila/Chinook relationship-recall integration
+  coverage is not added (needs Docker; see "Not verified" below).
+- **R7 Rule mining:** `core/analyzer/rules/models.py` (one Pydantic model per type,
+  `validate_rule_params`, `RuleEvidence`, `confidence_from_evidence`), `core/analyzer/rules/
+  miners.py` (all six miners: `allowed_values` with split-half stability, `range`, `unique`
+  excluding declared PK/unique, `not_null` incl. conditional form, `status_transition` shape (a)
+  detection via `detect_status_transition_candidates`, `column_comparison` same-table and
+  cross-table via `candidates_cross_table_comparison` - both `<=` directions proposed, the
+  violation rate decides which holds), `core/analyzer/rules/explain.py` (the one model call a rule
+  gets: a one-sentence explanation, `small` tier), `core/analyzer/rules/recompute.py` (R10's
+  edit-recompute). Documented exactly in `docs/knowledge-map/rules.md` (tests:
+  `tests/unit/analyzer/rules/*.py`, 30+ tests covering every threshold and the decoy/declared-
+  constraint exclusions).
+  **Shortcut (flagged, not silently skipped):** `status_transition` shape (b) (a single status
+  column, transitions derived via `LAG`) is not implemented, only shape (a) (a dedicated history
+  table) - the only shape the Datapilot Store (and most real schemas with an audit table) has;
+  noted in `detect_status_transition_candidates`'s docstring. `RuleEvidence.sample_violations` (up
+  to 5 masked example violating values) is not populated by any miner, only counts/rates are -
+  noted in `core/analyzer/rules/miners.py`.
+- **R8 Trends:** `core/analyzer/trends.py` (`compute_trends`: monthly/daily/weekly counts
+  excluding the current incomplete period, monthly money sum/avg, top-value shares, `growth_pct`)
+  (tests: `tests/unit/analyzer/test_trends.py`).
+- **R9 Persistence and carry-over:** `core/analyzer/carryover.py` (`match_previous`,
+  `carry_over_rule_decision` - not materially worse: violation rate not doubled and not above 1%,
+  support not below half; `carry_over_default` for non-rule kinds), `core/analyzer/persist.py`
+  (subject computation per kind, `persist_knowledge_map` against the platform `knowledge_items`/
+  `schema_snapshots` tables) (tests: `tests/unit/analyzer/test_carryover.py`,
+  `tests/unit/analyzer/test_persist.py` for the pure subject functions;
+  `persist_knowledge_map` itself needs a live platform Postgres session, not covered here - see
+  "Not verified" below).
+- **R1 Analysis as an engine run:** `core/analyzer/nodes.py` (the seven `kb_*` internal
+  `Block`s, `internal=True`, registered via `core/blocks/registry.py`), `core/analyzer/workflow.py`
+  (`build_analysis_workflow`: `kb_snapshot` → `for_each(kb_profile_table)` → (done) `kb_meanings` →
+  `kb_relationships` → `kb_rules` → `kb_trends` → `kb_persist`, built directly as a trusted dict,
+  bypassing `core/workflows/validate.py`'s user-submission checks). Cost entries carry
+  `purpose="analyzer.meanings"`/`"analyzer.rules"` (`core/engine/llmcontext.py` gained an optional
+  `purpose` parameter, default unchanged for `ai_step`). Two small SPEC-007 engine gaps needed for
+  this to work at all were fixed: `core/engine/runner.py`'s `_load_connection` only resolved a
+  connection via `Run.agent_id`, so an analysis run (no agent) got `ctx.db=None` - extended to also
+  resolve via `Run.subject_id` when `subject_type="connection"`; `core/engine/dbcontext.py` gained
+  `get_schema_snapshot()` so `kb_snapshot` can introspect without importing `core.db_gateway`
+  itself (tests: `tests/unit/analyzer/test_workflow.py` verifies the built graph's structure - start
+  node, `for_each` each/done edges, chain order - against a real `WorkflowGraph`;
+  `tests/unit/blocks/test_registry.py` confirms all seven stay internal/excluded from `GET
+  /v1/nodes`). **Not verified:** an actual engine run executing this workflow end-to-end needs a
+  live platform Postgres + worker, not available here (see "Not verified" below).
+- **R10 API:** `apps/api/routes/knowledge_map.py` - `POST /v1/connections/{id}/analyze` (409 if
+  one is queued/running/waiting on approval), `GET /v1/connections/{id}/knowledge-map`, `GET
+  /v1/knowledge-items` (filters, id-based cursor pagination) and `GET .../{id}`, `PATCH
+  /v1/knowledge-items/{id}` (edited rule params re-validated and re-evidenced via
+  `core/analyzer/rules/recompute.py`, `422` on invalid params), `POST /v1/knowledge-items/bulk`.
+  `core/db_gateway/gateway.py` gained `GatewayQueryExecutor` for the recompute path (an API route,
+  not a node, legitimately talks to the gateway directly, same as the existing query-console
+  route). Documented in `docs/api/endpoints/knowledge-map.md`; `docs/api/openapi.yaml` and
+  `docs/workflow/workflow.schema.json` regenerated.
+- **R12 Datapilot Store:** `tools/datapilot_store/generate.py` (deterministic by `--seed`,
+  `small`/`medium` scale, `--dirty`), `make seed-store` (tests:
+  `tests/unit/datapilot_store/test_generate.py` - determinism, every ground-truth rule's exact
+  violation count, decoys, stuck orders, injection strings).
+- **R13 Evaluation:** `tests/evals/test_rule_mining.py` runs the real pipeline (profiling,
+  relationships, all six miners) against the `medium` Datapilot Store in a testcontainers Postgres
+  and scores mined rules against `ground_truth.json`, gating recall >= 0.8 on rules 1-4/6-8, zero
+  decoys, and rule 5 soft-with-evidence; writes `tests/evals/reports/rule_mining.json`. Pagila/
+  Chinook relationship recall and the Olist no-errors check (both nightly-scoped in R13) are not
+  added. **Not verified** (needs Docker - see below).
+- **R14 Settings:** `ANALYZER_SAMPLE_POLICY`/`ANALYZER_SAMPLE_ROWS`/`ANALYZER_FULL_SCAN_MAX_ROWS`/
+  `ANALYZER_QUERY_TIMEOUT_MS`/`ANALYZER_MAX_CONCURRENCY` in `core/common/settings.py` and
+  `.env.example`.
+- **R11 UI: not implemented.** `apps/web/app/(app)/knowledge-map/` is still the SPEC-003
+  placeholder page. This is the one requirement deliberately left out of this change (flagged, not
+  silently dropped): it is a large, separable frontend effort (an ER diagram with React Flow, a new
+  Recharts dependency, rule-card/confirm-edit-reject UI, Playwright coverage) with no dependency
+  from the rest of the spec, and R1-R10/R12-R14 are fully usable through the API in the meantime
+  (see `docs/runbooks/local-dev.md`'s "Analyzing a connection" walkthrough). A follow-up change
+  should implement it against the API this spec ships.
+
+### Not verified (this environment has no reachable Docker)
+`docker-py`/testcontainers cannot reach the daemon here (confirmed: `docker ps` itself fails, not
+only the Python client), so none of the following could be executed, only written, typechecked and
+(where possible) collected/exercised against their no-Docker parts: `tests/evals/
+test_rule_mining.py`'s Postgres-backed test (its no-Docker companion, generator determinism at the
+eval's seed/scale, does run and pass); `persist_knowledge_map` against a live platform Postgres; an
+actual engine run of `build_analysis_workflow()` end-to-end. `make check`'s `docs-check` also could
+not fully run for the same reason (`tools/docs_check/migration_heads.py` starts a
+`PostgresContainer`); every other docs-check checker (headers, links, openapi freshness, endpoint
+coverage, field tables, node/provider doc coverage, table coverage, workflow-schema freshness) was
+run directly and passes clean.
 
 ## Out of scope
 Data-quality scoring dashboards, automatic re-analysis on schema change, vector search over data, user-defined custom miners,

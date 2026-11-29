@@ -1,14 +1,18 @@
 ---
-status: approved
+status: implemented
 owner: core/analyzer
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 purpose: What the analyzer learns about a database, how rules are represented and how confirmed rules become guardrails.
 ---
 # Knowledge map
 
 When a connection is analyzed, the platform builds a **knowledge map**: a set of `knowledge_items`,
 each with a kind, structured body, evidence, confidence and a status (`suggested`, `confirmed`,
-`rejected`). Analysis runs as an engine run (durable, traced, costed).
+`rejected`). Analysis runs as an engine run (durable, traced, costed). SPEC-008 implements this:
+`core/analyzer/` (pipeline), `core/analyzer/nodes.py`/`workflow.py` (the engine wiring),
+`apps/api/routes/knowledge_map.py` (the API). The `/knowledge-map` web page itself (R11: ER
+diagram, rule cards, trend charts) is not yet built — `apps/web/app/(app)/knowledge-map/` is still
+the SPEC-003 placeholder; use the API directly until a later change adds the page.
 
 ## Pipeline
 1. **Schema snapshot** (no LLM): tables, columns, types, nullability, primary and foreign keys,
