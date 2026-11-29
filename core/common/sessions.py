@@ -78,7 +78,11 @@ async def create_session(
     session_id = new_session_id()
     csrf = new_csrf_token()
     data = SessionData(
-        user_id=user_id, tenant_id=tenant_id, email=email, role=role, csrf=csrf,
+        user_id=user_id,
+        tenant_id=tenant_id,
+        email=email,
+        role=role,
+        csrf=csrf,
         created_at=time.time(),
     )
     await client.set(_redis_key(session_id), _encode(data), ex=_sliding_seconds(ttl_hours))

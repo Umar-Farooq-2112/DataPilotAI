@@ -43,7 +43,11 @@ async def test_create_and_get_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None
     client = FakeRedis()
 
     session_id, csrf = await sessions.create_session(
-        client, user_id="usr_1", tenant_id="ten_1", email="a@example.com", role="admin",
+        client,
+        user_id="usr_1",
+        tenant_id="ten_1",
+        email="a@example.com",
+        role="admin",
         ttl_hours=12,
     )
     data = await sessions.get_session(client, session_id, ttl_hours=12)

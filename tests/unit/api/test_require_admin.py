@@ -31,7 +31,11 @@ class _StubRequest:
 
 def _session(csrf: str = "the-csrf-token") -> SessionData:
     return SessionData(
-        user_id="usr_1", tenant_id="ten_1", email="a@example.com", role="admin", csrf=csrf,
+        user_id="usr_1",
+        tenant_id="ten_1",
+        email="a@example.com",
+        role="admin",
+        csrf=csrf,
         created_at=0.0,
     )
 
@@ -61,7 +65,8 @@ async def test_post_without_csrf_header_is_forbidden() -> None:
         await _first(require_admin(request))  # type: ignore[arg-type]
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail == {
-        "code": "csrf_failed", "message": "Missing or invalid CSRF token."
+        "code": "csrf_failed",
+        "message": "Missing or invalid CSRF token.",
     }
 
 
@@ -75,7 +80,8 @@ async def test_post_with_wrong_csrf_header_is_forbidden() -> None:
 
 async def test_post_with_correct_csrf_header_succeeds() -> None:
     request = _StubRequest(
-        session=_session(csrf="right-token"), method="POST",
+        session=_session(csrf="right-token"),
+        method="POST",
         headers={"X-CSRF-Token": "right-token"},
     )
     user = await _first(require_admin(request))  # type: ignore[arg-type]
