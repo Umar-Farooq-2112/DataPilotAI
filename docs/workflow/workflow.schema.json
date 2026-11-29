@@ -534,6 +534,200 @@
       "title": "ForEachOutput",
       "type": "object"
     },
+    "KbMeaningsV1Config": {
+      "$id": "#/$defs/KbMeaningsV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbMeaningsConfig",
+      "type": "object"
+    },
+    "KbMeaningsV1Output": {
+      "$id": "#/$defs/KbMeaningsV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "meanings": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Meanings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "meanings"
+      ],
+      "title": "KbMeaningsOutput",
+      "type": "object"
+    },
+    "KbPersistV1Config": {
+      "$id": "#/$defs/KbPersistV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbPersistConfig",
+      "type": "object"
+    },
+    "KbPersistV1Output": {
+      "$id": "#/$defs/KbPersistV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        }
+      },
+      "required": [
+        "counts"
+      ],
+      "title": "KbPersistOutput",
+      "type": "object"
+    },
+    "KbProfileTableV1Config": {
+      "$id": "#/$defs/KbProfileTableV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbProfileTableConfig",
+      "type": "object"
+    },
+    "KbProfileTableV1Output": {
+      "$id": "#/$defs/KbProfileTableV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "additionalProperties": true,
+          "title": "Profile",
+          "type": "object"
+        },
+        "table": {
+          "additionalProperties": true,
+          "title": "Table",
+          "type": "object"
+        }
+      },
+      "required": [
+        "table",
+        "profile"
+      ],
+      "title": "KbProfileTableOutput",
+      "type": "object"
+    },
+    "KbRelationshipsV1Config": {
+      "$id": "#/$defs/KbRelationshipsV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbRelationshipsConfig",
+      "type": "object"
+    },
+    "KbRelationshipsV1Output": {
+      "$id": "#/$defs/KbRelationshipsV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "relationships": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Relationships",
+          "type": "array"
+        }
+      },
+      "required": [
+        "relationships"
+      ],
+      "title": "KbRelationshipsOutput",
+      "type": "object"
+    },
+    "KbRulesV1Config": {
+      "$id": "#/$defs/KbRulesV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbRulesConfig",
+      "type": "object"
+    },
+    "KbRulesV1Output": {
+      "$id": "#/$defs/KbRulesV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Rules",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "title": "KbRulesOutput",
+      "type": "object"
+    },
+    "KbSnapshotV1Config": {
+      "$id": "#/$defs/KbSnapshotV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbSnapshotConfig",
+      "type": "object"
+    },
+    "KbSnapshotV1Output": {
+      "$id": "#/$defs/KbSnapshotV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "content_hash": {
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "tables": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Tables",
+          "type": "array"
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "content_hash",
+        "tables"
+      ],
+      "title": "KbSnapshotOutput",
+      "type": "object"
+    },
+    "KbTrendsV1Config": {
+      "$id": "#/$defs/KbTrendsV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "KbTrendsConfig",
+      "type": "object"
+    },
+    "KbTrendsV1Output": {
+      "$id": "#/$defs/KbTrendsV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "trends": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Trends",
+          "type": "array"
+        }
+      },
+      "required": [
+        "trends"
+      ],
+      "title": "KbTrendsOutput",
+      "type": "object"
+    },
     "ManualV1Config": {
       "$id": "#/$defs/ManualV1Config",
       "additionalProperties": false,
@@ -1272,6 +1466,48 @@
       "config": "#/$defs/ForEachV1Config",
       "kind": "block",
       "output": "#/$defs/ForEachV1Output",
+      "version": 1
+    },
+    "kb_meanings": {
+      "config": "#/$defs/KbMeaningsV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbMeaningsV1Output",
+      "version": 1
+    },
+    "kb_persist": {
+      "config": "#/$defs/KbPersistV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbPersistV1Output",
+      "version": 1
+    },
+    "kb_profile_table": {
+      "config": "#/$defs/KbProfileTableV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbProfileTableV1Output",
+      "version": 1
+    },
+    "kb_relationships": {
+      "config": "#/$defs/KbRelationshipsV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbRelationshipsV1Output",
+      "version": 1
+    },
+    "kb_rules": {
+      "config": "#/$defs/KbRulesV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbRulesV1Output",
+      "version": 1
+    },
+    "kb_snapshot": {
+      "config": "#/$defs/KbSnapshotV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbSnapshotV1Output",
+      "version": 1
+    },
+    "kb_trends": {
+      "config": "#/$defs/KbTrendsV1Config",
+      "kind": "block",
+      "output": "#/$defs/KbTrendsV1Output",
       "version": 1
     },
     "manual": {
