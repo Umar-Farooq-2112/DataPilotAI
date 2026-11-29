@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.analyzer.profiling import TableProfile
 from core.analyzer.queries import TableSamplingPlan, raw_query, select_from
 from core.analyzer.rules.models import MinedRule, RuleEvidence, confidence_from_evidence
 from core.connectors.base import ResultSet, TableSnapshot
+
+if TYPE_CHECKING:
+    from core.analyzer.relationships import Relationship
 
 MIN_SUPPORT = 100
 MAX_VIOLATION_RATE = 0.005  # 0.5%
@@ -445,6 +448,131 @@ def build_column_comparison_query(
         f"WHERE {left} IS NOT NULL AND {right} IS NOT NULL"
     )
     return raw_query(sql, approximate=plan.approximate)
+
+
+def candidates_same_table_comparison(profile: TableProfile) -> list[ColumnComparisonCandidate]:
+    """Same-table date/numeric pairs with compatible semantic types (R7): both directions of
+    `<=` are proposed for every pair so the data decides which (if either) actually holds, rather
+    than guessing from column names which side is "larger"."""
+    money_cols = profile.candidate_money_columns
+    date_cols = [c.name for c in profile.columns if c.kind == "date"]
+    candidates: list[ColumnComparisonCandidate] = []
+    for group in (money_cols, date_cols):
+        for i, left_col in enumerate(group):
+            for right_col in group[i + 1 :]:
+                candidates.append(
+                    ColumnComparisonCandidate(
+                        profile.table, left_col, "<=", profile.table, right_col
+                    )
+                )
+                candidates.append(
+                    ColumnComparisonCandidate(
+                        profile.table, right_col, "<=", profile.table, left_col
+                    )
+                )
+    return candidates
+
+
+def candidates_cross_table_comparison(
+    tables: list[TableSnapshot],
+    relationships: list[Relationship],
+    profiles_by_table: dict[str, TableProfile],
+) -> list[ColumnComparisonCandidate]:
+    """One-hop pairs across an R6 relationship comparing money-like columns, plus "sibling"
+    tables that both reference the same parent (e.g. `shipments.order_id` and
+    `payments.order_id` both referencing `orders`), joined directly on their shared foreign key
+    without needing the parent table itself. Both directions of `<=`/`>=` are proposed; the
+    checked violation rate decides which (if either) is suggested (R7)."""
+    by_name = {t.qualified_name: t for t in tables}
+    candidates: list[ColumnComparisonCandidate] = []
+
+    for rel in relationships:
+        left = by_name.get(rel.child_table)
+        right = by_name.get(rel.parent_table)
+        if left is None or right is None:
+            continue
+        left_profile = profiles_by_table.get(left.qualified_name)
+        right_profile = profiles_by_table.get(right.qualified_name)
+        if left_profile is None or right_profile is None:
+            continue
+        candidates.extend(
+            _both_directions(
+                left.qualified_name,
+                rel.child_columns[0],
+                left_profile.candidate_money_columns,
+                right.qualified_name,
+                rel.parent_columns[0],
+                right_profile.candidate_money_columns,
+            )
+        )
+
+    by_parent: dict[str, list[Relationship]] = {}
+    for rel in relationships:
+        by_parent.setdefault(rel.parent_table, []).append(rel)
+    for rels in by_parent.values():
+        for i, rel_a in enumerate(rels):
+            for rel_b in rels[i + 1 :]:
+                if rel_a.child_table == rel_b.child_table:
+                    continue
+                table_a = by_name.get(rel_a.child_table)
+                table_b = by_name.get(rel_b.child_table)
+                if table_a is None or table_b is None:
+                    continue
+                profile_a = profiles_by_table.get(table_a.qualified_name)
+                profile_b = profiles_by_table.get(table_b.qualified_name)
+                if profile_a is None or profile_b is None:
+                    continue
+                date_a = [
+                    c.name for c in table_a.columns if _column_kind(profile_a, c.name) == "date"
+                ]
+                date_b = [
+                    c.name for c in table_b.columns if _column_kind(profile_b, c.name) == "date"
+                ]
+                candidates.extend(
+                    _both_directions(
+                        table_a.qualified_name,
+                        rel_a.child_columns[0],
+                        profile_a.candidate_money_columns + date_a,
+                        table_b.qualified_name,
+                        rel_b.child_columns[0],
+                        profile_b.candidate_money_columns + date_b,
+                    )
+                )
+    return candidates
+
+
+def _column_kind(profile: TableProfile, column_name: str) -> str | None:
+    return next((c.kind for c in profile.columns if c.name == column_name), None)
+
+
+def _both_directions(
+    left_table: str,
+    left_join_column: str,
+    left_columns: list[str],
+    right_table: str,
+    right_join_column: str,
+    right_columns: list[str],
+) -> list[ColumnComparisonCandidate]:
+    forward_join = (
+        f'{left_table} l JOIN {right_table} r ON l."{left_join_column}" = r."{right_join_column}"'
+    )
+    backward_join = (
+        f'{right_table} l JOIN {left_table} r ON l."{right_join_column}" = r."{left_join_column}"'
+    )
+    candidates = []
+    for lcol in left_columns:
+        for rcol in right_columns:
+            candidates.append(
+                ColumnComparisonCandidate(
+                    left_table, lcol, "<=", right_table, rcol, join_sql=forward_join
+                )
+            )
+            candidates.append(
+                ColumnComparisonCandidate(
+                    right_table, rcol, "<=", left_table, lcol, join_sql=backward_join
+                )
+            )
+    return candidates
 
 
 def evaluate_column_comparison(
