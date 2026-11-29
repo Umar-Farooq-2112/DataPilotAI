@@ -77,7 +77,7 @@ _CONSTRAINTS_SQL = """
 
 _INDEXES_SQL = """
     SELECT i.indrelid AS table_oid, ic.relname AS name, i.indisunique AS is_unique,
-           i.indkey AS indkey
+           i.indkey::int2[] AS indkey
     FROM pg_index i
     JOIN pg_class ic ON ic.oid = i.indexrelid
     WHERE i.indrelid = ANY(%(oids)s)
