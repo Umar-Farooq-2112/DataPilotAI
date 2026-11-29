@@ -23,7 +23,7 @@ from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
 from core.common.audit import record_audit
 from core.common.ids import new_id
 from core.common.secrets import SecretsStore
-from core.common.settings import get_settings
+from core.common.settings import Settings, get_settings
 from core.common.tenancy import get_tenant_id, tenant_select
 from core.connectors.base import Limits, ResultSet, SchemaSnapshot
 from core.connectors.models import Connection
@@ -373,3 +373,30 @@ async def run_query(
         },
     )
     return result
+
+
+@dataclass(frozen=True)
+class GatewayQueryExecutor:
+    """A `core.analyzer.queries.QueryExecutor` wired directly to this gateway, for callers that
+    already hold a connection outside the engine (R10's rule-edit recompute: the API layer
+    legitimately talks to `core.db_gateway` directly, same as `run_query` above; only engine
+    *nodes* are required to go through `ctx.db` instead)."""
+
+    session: AsyncSession
+    secrets: SecretsStore
+    settings: Settings
+    connection: Connection
+    allowed_tables: frozenset[str]
+
+    async def run_select(
+        self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
+    ) -> ResultSet:
+        validated = validate_sql(sql, allowed_tables=self.allowed_tables, params=params)
+        connector = await build_connector(self.secrets, self.connection)
+        limits = Limits(
+            max_rows=max_rows,
+            max_plan_cost=self.settings.db_max_plan_cost,
+            max_plan_rows=self.settings.db_max_plan_rows,
+            statement_timeout_ms=min(timeout_s * 1000, self.settings.db_statement_timeout_ms),
+        )
+        return await connector.run_read(validated, limits)
