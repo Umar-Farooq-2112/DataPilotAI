@@ -56,6 +56,10 @@ class NodeSpec(BaseModel):
     config_model: builtins.type[BaseModel]
     output_model: builtins.type[BaseModel]
     example: dict[str, Any]
+    # SPEC-007 R14: internal nodes back platform-built workflows (analysis, builds, MCP writes,
+    # SPEC-008/011/013). They are excluded from `GET /v1/nodes` and rejected in user workflows
+    # (`unknown_node_type`); regular user-authored nodes leave this at its default.
+    internal: bool = False
 
 
 class StepResult(BaseModel):
@@ -71,7 +75,9 @@ class StepResult(BaseModel):
 @runtime_checkable
 class StepContext(Protocol):
     """What a node's `run` receives (R3): the database gateway, the LLM gateway, the idempotent
-    side-effect wrapper, the current run and a logger. Implemented by the engine in SPEC-007."""
+    side-effect wrapper, the current run and a logger. Implemented by the engine in SPEC-007
+    (`core/engine/context.py`); `suspend`/`signal` back the suspension primitive (SPEC-007 R9),
+    used by nodes implemented in later specs (`approval`, SPEC-009)."""
 
     @property
     def db(self) -> Any: ...
@@ -82,7 +88,14 @@ class StepContext(Protocol):
     @property
     def run(self) -> Any: ...
 
-    async def side_effect(self, idem_key: str, fn: Any) -> Any: ...
+    async def side_effect(
+        self, kind: str, fingerprint: str, fn: Any, *, reconcile: Any = None
+    ) -> Any: ...
+
+    async def suspend(self, kind: str, ref: str, *, timeout: Any = None) -> None: ...
+
+    @property
+    def signal(self) -> dict[str, Any] | None: ...
 
     async def log(self, message: str, **fields: Any) -> None: ...
 

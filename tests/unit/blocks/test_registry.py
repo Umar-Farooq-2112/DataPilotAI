@@ -4,7 +4,7 @@ its own config schema; registering a duplicate `(type, version)` raises."""
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from core.blocks.base import NodeSpec, NotImplementedYet
+from core.blocks.base import NodeSpec
 from core.blocks.registry import NODE_REGISTRY, DuplicateNodeType, list_nodes, register_node
 
 
@@ -48,9 +48,15 @@ def test_registering_a_duplicate_type_version_raises() -> None:
         )
 
 
-async def test_every_block_run_raises_not_implemented_yet() -> None:
-    from core.blocks.condition import ConditionBlock
+async def test_still_stub_blocks_raise_node_not_implemented() -> None:
+    """SPEC-007 R14: `db_write`, `approval` and `notify` stay stubs (SPEC-009/SPEC-010 implement
+    them); every other block got a real implementation in SPEC-007 and no longer raises
+    `NotImplementedYet` (see `tests/unit/engine` for their real behavior)."""
+    from core.blocks.approval import ApprovalBlock
+    from core.blocks.db_write import DbWriteBlock
+    from core.blocks.notify import NotifyBlock
+    from core.engine.errors import NodeNotImplemented
 
-    block = ConditionBlock()
-    with pytest.raises(NotImplementedYet):
-        await block.run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]
+    for block in (DbWriteBlock(), ApprovalBlock(), NotifyBlock()):
+        with pytest.raises(NodeNotImplemented):
+            await block.run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]

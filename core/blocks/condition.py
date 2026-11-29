@@ -7,8 +7,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
+from core.engine.errors import NonRetryableError
+from core.workflows import expressions
 
 
 class ConditionConfig(BaseModel):
@@ -47,7 +49,14 @@ class ConditionBlock:
     config_schema: builtins.type[BaseModel] = ConditionConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        assert isinstance(config, ConditionConfig)
+        try:
+            ast = expressions.parse(config.expr)
+            value = expressions.evaluate(ast, inputs)
+        except expressions.ExpressionError as exc:
+            raise NonRetryableError(f"condition expression failed: {exc}", code="bad_expression") from exc
+        branch: Literal["true", "false"] = "true" if bool(value) else "false"
+        return StepResult(output=ConditionOutput(branch=branch).model_dump(), branch=branch)
 
 
 _: Block = ConditionBlock()

@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     llm_budget_enforce: bool = False
     llm_live_tests: bool = False
 
+    # core/engine, apps/worker (SPEC-007 R17)
+    worker_concurrency: int = 4
+    step_lease_seconds: int = 30
+    step_heartbeat_seconds: int = 10
+    step_max_attempts: int = 3
+    run_max_duration_seconds: int = 3_600
+    run_max_steps: int = 10_000
+    step_inline_max_bytes: int = 65_536
+    scheduler_grace_seconds: int = 600
+    ai_step_max_input_chars: int = 60_000
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

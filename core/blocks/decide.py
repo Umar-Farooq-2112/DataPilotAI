@@ -9,9 +9,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
 from core.blocks.types import PathStr
+from core.engine.errors import ValidationFailed
+from core.workflows import expressions
 
 
 class DecideQuestion(BaseModel):
@@ -84,7 +86,30 @@ class DecideBlock:
     config_schema: builtins.type[BaseModel] = DecideConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        assert isinstance(config, DecideConfig)
+        try:
+            ast = expressions.parse(config.input)
+            resolved_input = expressions.evaluate(ast, inputs)
+        except expressions.ExpressionError as exc:
+            raise ValidationFailed(f"'input' did not resolve: {exc}") from exc
+        if not isinstance(resolved_input, (str, dict)):
+            resolved_input = {"value": resolved_input}
+
+        result = await ctx.llm.decide(
+            input=resolved_input,
+            questions=[q.model_dump() for q in config.questions],
+        )
+        decisions_raw: dict[str, Any] = result.get("decisions", {})
+        decisions = {
+            question.id: Decision(
+                choice=decisions_raw.get(question.id, {}).get("choice"),
+                score=decisions_raw.get(question.id, {}).get("score"),
+                probability=decisions_raw.get(question.id, {}).get("probability", 1.0),
+            )
+            for question in config.questions
+        }
+        output = DecideOutput(decisions=decisions)
+        return StepResult(output=output.model_dump())
 
 
 _: Block = DecideBlock()

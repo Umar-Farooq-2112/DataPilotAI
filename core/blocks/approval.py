@@ -9,7 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from core.blocks.base import Block, NodeSpec, NotImplementedYet, StepContext, StepResult
+from core.blocks.base import Block, NodeSpec, StepContext, StepResult
+from core.engine.errors import NodeNotImplemented
 from core.blocks.registry import register_node
 
 TIMEOUT_PATTERN = r"^\d+[smhd]$"
@@ -74,7 +75,7 @@ class ApprovalBlock:
     config_schema: builtins.type[BaseModel] = ApprovalConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NotImplementedYet("SPEC-007")
+        raise NodeNotImplemented("approval", "SPEC-009")
 
 
 _: Block = ApprovalBlock()
