@@ -20,7 +20,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
-from core.connectors.base import ValidatedSQL
+from core.connectors.base import ValidatedSQL, ValidatedWriteSQL
 
 RejectionCode = str  # one of the codes below; kept as str so new codes don't need a type change
 
@@ -31,6 +31,8 @@ TABLE_NOT_ALLOWED = "table_not_allowed"
 FUNCTION_NOT_ALLOWED = "function_not_allowed"
 PARAMETER_MISMATCH = "parameter_mismatch"
 TOO_COMPLEX = "too_complex"
+UNBOUNDED_UPDATE = "unbounded_update"
+NO_PRIMARY_KEY = "no_primary_key"
 
 MAX_STATEMENT_LENGTH = 20_000
 MAX_NESTING_DEPTH = 30
@@ -318,7 +320,7 @@ def _function_schema_and_name(func: exp.Func) -> tuple[str | None, str]:
     return None, name
 
 
-def _reject_disallowed_functions(tree: exp.Query) -> None:
+def _reject_disallowed_functions(tree: exp.Expression) -> None:
     for func in tree.find_all(exp.Func):
         schema, name = _function_schema_and_name(func)
 
@@ -384,6 +386,193 @@ def _tree_depth(node: exp.Expression) -> int:
 def _reject_too_complex(tree: exp.Query) -> None:
     try:
         depth = _tree_depth(cast(exp.Expression, tree))
+    except RecursionError:
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
+    if depth > MAX_NESTING_DEPTH:
+        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels")
+
+
+# ---- Write validation (SPEC-009 R1) -------------------------------------------------------
+#
+# `validate_write` is the write-side twin of `validate_sql` above: same parser, same defense in
+# depth, same rejection codes where they apply, but accepting exactly one `UPDATE` or `INSERT`
+# instead of a `SELECT`. **Ambiguity resolved:** the spec's signature
+# (`validate_write(sql, writable_tables, readable_tables)`) does not say what shape
+# `writable_tables` is, but R1 also requires rejecting a target table with no primary key
+# (`no_primary_key`), which needs primary-key metadata the caller already has from introspection
+# (`SchemaSnapshot`). `writable_tables` is therefore `dict[schema.table, tuple[pk_column, ...]]`
+# (an empty tuple means "no primary key"); `readable_tables` stays a plain `frozenset[str]` (only
+# used to check tables referenced for reading, e.g. an `INSERT ... SELECT` source or an `UPDATE`
+# subquery, never the write target).
+
+
+def validate_write(
+    sql_text: str,
+    *,
+    writable_tables: dict[str, tuple[str, ...]],
+    readable_tables: frozenset[str],
+    params: dict[str, object] | None = None,
+) -> ValidatedWriteSQL:
+    """Validates `sql_text` as exactly one `UPDATE` or `INSERT` and returns the accepted form, or
+    raises `SqlRejected`. `writable_tables` maps every `schema.table` the write login may
+    `INSERT`/`UPDATE` to its primary-key columns (empty tuple = no primary key).
+    `readable_tables` holds every `schema.table` the write login may read from, for tables
+    referenced only for reading (an `INSERT ... SELECT` source, an `UPDATE ... FROM`/subquery)."""
+    if len(sql_text) > MAX_STATEMENT_LENGTH:
+        raise SqlRejected(TOO_COMPLEX, f"statement longer than {MAX_STATEMENT_LENGTH} characters")
+    _reject_deep_raw_nesting(sql_text)
+
+    tree = _parse_single_write_statement(sql_text)
+    _reject_write_cte(tree)
+    kind, target_table_expr, where_present = _write_shape(tree)
+
+    pk_columns = _reject_write_table_not_writable(target_table_expr, writable_tables)
+    if not pk_columns:
+        raise SqlRejected(
+            NO_PRIMARY_KEY, f"table {_table_key(target_table_expr)} has no primary key"
+        )
+    if kind == "update" and not where_present:
+        raise SqlRejected(UNBOUNDED_UPDATE, "UPDATE must have a WHERE clause")
+
+    _reject_other_referenced_tables(tree, target_table_expr, readable_tables)
+    _reject_disallowed_functions(tree)
+    bound_params = _reject_bad_parameters_any(tree, params)
+    _reject_too_complex_any(tree)
+
+    tree = _strip_returning(tree)
+    try:
+        normalized_sql = tree.sql(dialect="postgres")
+    except RecursionError:
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
+
+    return ValidatedWriteSQL(
+        normalized_sql=normalized_sql,
+        statement_kind=kind,
+        table=_table_key(target_table_expr),
+        params=bound_params,
+    )
+
+
+def _parse_single_write_statement(sql_text: str) -> exp.Expression:
+    try:
+        statements = sqlglot.parse(sql_text, dialect="postgres")
+    except ParseError as exc:
+        raise SqlRejected(FORBIDDEN_STATEMENT, f"the statement does not parse as SQL: {exc}") from None
+    except RecursionError:
+        raise SqlRejected(
+            TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
+        ) from None
+
+    real_statements = [
+        stmt for stmt in statements if stmt is not None and not isinstance(stmt, exp.Semicolon)
+    ]
+    if len(real_statements) == 0:
+        raise SqlRejected(FORBIDDEN_STATEMENT, "no SQL statement found")
+    if len(real_statements) > 1:
+        raise SqlRejected(MULTIPLE_STATEMENTS, "only one SQL statement is allowed per request")
+
+    tree = real_statements[0]
+    if not isinstance(tree, (exp.Update, exp.Insert)):
+        raise SqlRejected(
+            FORBIDDEN_STATEMENT,
+            f"only UPDATE or INSERT is allowed, got {type(tree).__name__}",
+        )
+    return tree
+
+
+def _reject_write_cte(tree: exp.Expression) -> None:
+    for cte in tree.find_all(exp.CTE):
+        if not isinstance(cte.this, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
+            raise SqlRejected(
+                FORBIDDEN_STATEMENT,
+                f"data-modifying CTE ({type(cte.this).__name__}) is not allowed",
+            )
+
+
+def _write_shape(tree: exp.Expression) -> tuple[str, exp.Table, bool]:
+    if isinstance(tree, exp.Update):
+        target = tree.this
+        table = target.this if isinstance(target, exp.Alias) else target
+        if not isinstance(table, exp.Table):
+            raise SqlRejected(FORBIDDEN_STATEMENT, "UPDATE target is not a plain table")
+        return "update", table, tree.args.get("where") is not None
+
+    assert isinstance(tree, exp.Insert)
+    target = tree.this
+    table = target.this if isinstance(target, exp.Schema) else target
+    if not isinstance(table, exp.Table):
+        raise SqlRejected(FORBIDDEN_STATEMENT, "INSERT target is not a plain table")
+    return "insert", table, True
+
+
+def _reject_write_table_not_writable(
+    table: exp.Table, writable_tables: dict[str, tuple[str, ...]]
+) -> tuple[str, ...]:
+    key = _table_key(table)
+    if key not in writable_tables:
+        raise SqlRejected(TABLE_NOT_ALLOWED, f"table {key} is not writable by this connection")
+    return writable_tables[key]
+
+
+def _reject_other_referenced_tables(
+    tree: exp.Expression, target_table: exp.Table, readable_tables: frozenset[str]
+) -> None:
+    cte_names = {cte.alias.lower() for cte in tree.find_all(exp.CTE) if cte.alias}
+    target_key = _table_key(target_table)
+    for table in tree.find_all(exp.Table):
+        if not _is_real_table(table) or table is target_table:
+            continue
+        schema = _fold_identifier(table.args.get("db"), "public")
+        name = _fold_identifier(table.this)
+        if schema.lower() in _SYSTEM_SCHEMAS:
+            raise SqlRejected(
+                TABLE_NOT_ALLOWED, f"system catalog {schema}.{name} is not allowed in user SQL"
+            )
+        if table.args.get("db") is None and name.lower() in cte_names:
+            continue
+        key = f"{schema}.{name}"
+        if key == target_key:
+            continue  # e.g. a self-referencing UPDATE ... FROM the same table
+        if key not in readable_tables:
+            raise SqlRejected(TABLE_NOT_ALLOWED, f"table {key} is not allowed for this connection")
+
+
+def _strip_returning(tree: exp.Expression) -> exp.Expression:
+    """`RETURNING` is always added by the gateway at execution time (R1); a user-supplied one is
+    accepted but discarded here so there is exactly one source of truth for it."""
+    tree.set("returning", None)
+    return tree
+
+
+def _reject_bad_parameters_any(
+    tree: exp.Expression, params: dict[str, object] | None
+) -> dict[str, object]:
+    declared = {
+        placeholder.this
+        for placeholder in tree.find_all(exp.Placeholder)
+        if isinstance(placeholder.this, str)
+    }
+    supplied_params = params or {}
+    supplied = frozenset(supplied_params.keys())
+    if declared != supplied:
+        missing = declared - supplied
+        extra = supplied - declared
+        detail = []
+        if missing:
+            detail.append(f"missing: {sorted(missing)}")
+        if extra:
+            detail.append(f"unexpected: {sorted(extra)}")
+        raise SqlRejected(PARAMETER_MISMATCH, "parameters do not match: " + "; ".join(detail))
+    return dict(supplied_params)
+
+
+def _reject_too_complex_any(tree: exp.Expression) -> None:
+    try:
+        depth = _tree_depth(tree)
     except RecursionError:
         raise SqlRejected(
             TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"

@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     analyzer_query_timeout_ms: int = 10_000
     analyzer_max_concurrency: int = 5
 
+    # core/policy, core/undo, core/connectors/postgres (SPEC-009 R13)
+    write_preview_max_rows: int = 1_000
+    write_row_limit_approve: int = 1_000
+    write_row_limit_block: int = 10_000
+    approval_default_timeout_seconds: int = 7 * 86_400
+    undo_batch_size: int = 500
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
