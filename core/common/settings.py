@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     dp_reader_password: SecretStr
     dp_writer_password: SecretStr
 
+    # SPEC-003 R10: auth and session settings.
+    session_ttl_hours: float = 12
+    login_max_attempts: int = 5
+    cookie_secure: bool | None = None
+    admin_email: str | None = None
+    admin_password: SecretStr | None = None
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
