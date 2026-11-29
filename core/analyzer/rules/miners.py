@@ -355,6 +355,55 @@ class StatusTransitionCandidate:
     target_column: str
 
 
+_FROM_STATUS_HINTS = ("from_status", "old_status", "prev_status", "status_from")
+_TO_STATUS_HINTS = ("to_status", "new_status", "status_to")
+
+
+def detect_status_transition_candidates(
+    tables: list[TableSnapshot], profiles_by_table: dict[str, TableProfile]
+) -> list[StatusTransitionCandidate]:
+    """Shape (a) only (R7): a dedicated history/audit table with `from`/`to` status columns, a
+    time column and a single-column foreign key to the entity table, whose own profile names a
+    status-like column as the target. Shape (b) (a single status column, transitions derived with
+    `LAG`) is not implemented.
+
+    shortcut: shape (b) (single status column + LAG-derived transitions) is not implemented, only
+    shape (a) (dedicated from/to history table); upgrade when a real database needs shape (b) to
+    get a status_transition rule at all.
+    """
+    candidates: list[StatusTransitionCandidate] = []
+    for table in tables:
+        name = table.name.lower()
+        if "history" not in name and "log" not in name and "audit" not in name:
+            continue
+        cols = {c.name.lower(): c.name for c in table.columns}
+        from_col = next((cols[k] for k in cols if k in _FROM_STATUS_HINTS), None)
+        to_col = next((cols[k] for k in cols if k in _TO_STATUS_HINTS), None)
+        if from_col is None or to_col is None:
+            continue
+        profile = profiles_by_table.get(table.qualified_name)
+        time_col = profile.candidate_timestamp_column if profile else None
+        entity_fk = next((fk for fk in table.foreign_keys if len(fk.columns) == 1), None)
+        if time_col is None or entity_fk is None:
+            continue
+        target_table = f"{entity_fk.referenced_schema}.{entity_fk.referenced_table}"
+        target_profile = profiles_by_table.get(target_table)
+        if target_profile is None or not target_profile.candidate_status_columns:
+            continue
+        candidates.append(
+            StatusTransitionCandidate(
+                history_table=table.qualified_name,
+                entity_column=entity_fk.columns[0],
+                time_column=time_col,
+                from_column=from_col,
+                to_column=to_col,
+                target_table=target_table,
+                target_column=target_profile.candidate_status_columns[0],
+            )
+        )
+    return candidates
+
+
 def build_status_transition_query(
     plan: TableSamplingPlan, candidate: StatusTransitionCandidate
 ) -> Any:
