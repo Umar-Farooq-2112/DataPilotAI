@@ -185,5 +185,6 @@ None.
 - **Import boundaries:** `.importlinter` contracts in `pyproject.toml` (tests:
   `tests/unit/test_import_linter_contracts.py`).
 - **Containers:** `deploy/docker-compose.yml`, `deploy/Dockerfile`, `apps/web/Dockerfile`.
-- **Web:** `apps/web/` (Next.js; test: `apps/web/tests/smoke.spec.ts`).
+- **Web:** `apps/web/` (Next.js; test: `apps/web/tests/auth-guard.spec.ts`, replacing the original
+  smoke test once SPEC-003 added real pages to check).
 - **CI:** `.github/workflows/ci.yml`.

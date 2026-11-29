@@ -15,7 +15,7 @@ next two specs while the current one is being built.
 | --- | --- | --- | --- |
 | 001 | [Foundation](SPEC-001-foundation.md) | none | implemented |
 | 002 | [Platform data model](SPEC-002-platform-data-model.md) | 001 | implemented |
-| 003 | Web app shell | 001 | backlog |
+| 003 | [Web app shell](SPEC-003-web-app-shell.md) | 001 | implemented |
 | 004 | LLM gateway | 001, 002 | backlog |
 | 005 | Connections and DB gateway | 001, 002 | backlog |
 | 006 | Workflow schema and node catalog | 001, 002 | backlog |
@@ -44,7 +44,10 @@ never logged.
 **Delivers:** Next.js layout, navigation, auth guard, shared components, API client generated from
 OpenAPI, loading/error states; single-admin login (`POST /v1/auth/login`, `/logout`, `GET /v1/auth/me`),
 session cookie, rate-limited login. **Key acceptance:** unauthenticated users are redirected to login;
-the generated client is current in CI; Playwright test for login and navigation.
+the generated client is current in CI; Playwright test for login and navigation. **Note:** the UI
+parts of SPEC-004 (provider settings page) and SPEC-005 (connection pages) build on this spec's
+`require_admin` dependency, generated-client pattern (`apps/web/src/api/`) and shared component
+library (`apps/web/src/components/ui/`); their placeholder pages already exist under `apps/web/app/(app)/`.
 
 ## SPEC-004 LLM gateway
 **Delivers:** everything in `docs/llm/interface.md`: types, provider interface, gateway pipeline,

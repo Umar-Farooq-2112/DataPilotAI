@@ -26,8 +26,11 @@ make up                         # builds and starts all nine services
 make migrate                    # applies the Alembic migrations (platform tables)
 make bootstrap                  # creates the default tenant and project (idempotent)
 make seed                       # downloads and loads Pagila + Chinook into sample-db
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='at-least-12-characters' make create-admin
 ```
-Open http://localhost:3000 — it shows "API: ready" once `api`, `postgres` and `redis` are healthy.
+Open http://localhost:3000 — you are redirected to `/login`; sign in with the admin credentials
+above to reach the dashboard, which shows system status once `api`, `postgres` and `redis` are
+healthy (SPEC-003).
 
 ## Ports
 | Service | Port(s) |
@@ -74,3 +77,11 @@ make up migrate bootstrap seed
   above), not an arbitrary string; a `SecretsDecryptError` when reading a secret usually means
   the key in `.env` doesn't match the one the value was encrypted with (see
   [docs/architecture/secrets.md](../architecture/secrets.md)).
+- **`make create-admin` refuses to run**: an admin already exists; pass `--reset-password` (e.g.
+  `docker compose ... exec -T api python -m apps.api.cli create_admin --reset-password`) to change
+  its password, or run it with no admin in the database yet. The password must be at least 12
+  characters.
+- **Signed in, but every page bounces back to `/login`**: the `(app)` layout validates the session
+  by calling the api service; check `make logs api` — this also happens if `api`, `postgres` or
+  `redis` is down, since the web app fails closed (see
+  [docs/architecture/web-app.md](../architecture/web-app.md)).
