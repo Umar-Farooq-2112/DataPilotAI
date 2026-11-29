@@ -15,6 +15,110 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "IssueModel": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "IssueModel",
+        "type": "object"
+      },
+      "NodeCatalogEntry": {
+        "properties": {
+          "category": {
+            "enum": [
+              "trigger",
+              "data",
+              "ai",
+              "flow",
+              "human",
+              "output"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "config_schema": {
+            "additionalProperties": true,
+            "title": "Config Schema",
+            "type": "object"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "example": {
+            "additionalProperties": true,
+            "title": "Example",
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "block",
+              "trigger"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "Output Schema",
+            "type": "object"
+          },
+          "side_effects": {
+            "enum": [
+              "none",
+              "reads_database",
+              "writes_database",
+              "calls_model",
+              "sends_notification",
+              "waits_for_human"
+            ],
+            "title": "Side Effects",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "version",
+          "category",
+          "display_name",
+          "description",
+          "side_effects",
+          "config_schema",
+          "output_schema",
+          "example"
+        ],
+        "title": "NodeCatalogEntry",
+        "type": "object"
+      },
       "ReadyResponse": {
         "properties": {
           "checks": {
@@ -67,6 +171,49 @@
         ],
         "title": "SystemInfo",
         "type": "object"
+      },
+      "ValidateRequest": {
+        "properties": {
+          "definition": {
+            "additionalProperties": true,
+            "title": "Definition",
+            "type": "object"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "title": "ValidateRequest",
+        "type": "object"
+      },
+      "ValidateResponse": {
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/IssueModel"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/IssueModel"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid",
+          "errors",
+          "warnings"
+        ],
+        "title": "ValidateResponse",
+        "type": "object"
       }
     }
   },
@@ -113,6 +260,28 @@
         "summary": "Readyz"
       }
     },
+    "/v1/nodes": {
+      "get": {
+        "operationId": "get_nodes_v1_nodes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NodeCatalogEntry"
+                  },
+                  "title": "Response Get Nodes V1 Nodes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Nodes"
+      }
+    },
     "/v1/system/info": {
       "get": {
         "operationId": "system_info_v1_system_info_get",
@@ -129,6 +298,37 @@
           }
         },
         "summary": "System Info"
+      }
+    },
+    "/v1/workflows/validate": {
+      "post": {
+        "operationId": "validate_workflow_v1_workflows_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Not used by this route; see 400 below."
+          }
+        },
+        "summary": "Validate Workflow"
       }
     }
   }
