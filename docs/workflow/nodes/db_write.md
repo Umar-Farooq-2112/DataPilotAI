@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: core/blocks
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Node doc for `db_write` (version 1), generated tables plus hand-written behavior.
 ---
 # `db_write` (version 1)
@@ -9,7 +9,9 @@ purpose: Node doc for `db_write` (version 1), generated tables plus hand-written
 **Purpose:** Runs a single UPDATE or INSERT against the connected database.
 **Category:** data
 **Side effects:** writes_database
-**Policy hooks:** none in SPEC-006; see `docs/engine/policy-approvals-undo.md` (SPEC-009) for write/approval nodes.
+**Policy hooks:** validate (R1) -> preview + confirmed-rule checks (R3/R4) -> policy (R2) ->
+block / auto-apply / approval (R5) -> apply (R6/R7), per `docs/engine/policy-approvals-undo.md`
+(SPEC-009).
 
 ## Config
 <!-- generated:config -->
@@ -46,13 +48,30 @@ What it reads from earlier nodes, as `node_id.field` paths; see `docs/workflow/s
 <!-- /generated -->
 
 ## Behavior
-Runs `sql` (`UPDATE` or `INSERT` only) with bound `params`. The policy engine (SPEC-009) decides whether the write needs approval, using `approval` as a hint only: `auto` lets a confirmed-safe write through, `always` forces approval, `auto_if_rows_under:N` auto-approves when the gateway's write preview affects fewer than `N` rows. Every apply is idempotent (`ctx.side_effect`) and writes an undo-log entry (`undo_ref`) in the same transaction.
+Runs `sql` (`UPDATE` or `INSERT` only, never `DELETE`/DDL) with bound `params`, resolved the same
+way as `db_read`'s. `ctx.db.propose_write` validates it, runs it inside a rolled-back preview
+transaction (capturing before/after images per row and the affected key-set hash), checks every
+confirmed business rule that touches the write's table, and runs the policy engine; `approval`
+is one input among several (`RowLimit`, `ConfirmedRules`, `NodeApprovalPolicy` can all still force
+or relax approval — see `docs/engine/policy-approvals-undo.md`). `auto` lets a confirmed-safe,
+small write through; `always` forces approval; `auto_if_rows_under:N` needs approval once the
+preview's affected rows reach `N`. A write needing approval creates an `approvals` row (with the
+full preview) and suspends the step (`waiting_approval`) without holding a worker; the resumed
+step applies after `approve`, fails with `approval_rejected` after `reject`, or
+`approval_expired` if nobody decided in time. Apply is exactly-once (`ctx.side_effect`, crash-safe
+via `pg_xact_status`, ADR-011) and writes one `undo_log` entry per affected row before committing;
+`undo_ref` is the step id, used by `GET`/`POST /v1/steps/{id}/undo`. If the affected rows changed
+between preview and apply, the write is rolled back, re-previewed and re-evaluated — allowed
+proceeds with a fresh attempt, anything stricter supersedes the old approval with a new one.
 
 ## Errors and retries
 | Error | Retryable | What the engine does |
 | --- | --- | --- |
-| `sql_rejected` | no | caught at validation time (R4) |
-| write preview exceeds `expected_max_rows` | no | blocked, reported to the approver (SPEC-009) |
+| `policy_blocked` | no | the write (or a confirmed-rule violation) was blocked; the reasons are in the error message |
+| `approval_rejected` | no | a human rejected the approval |
+| `approval_expired` | no | nobody decided before the approval's timeout |
+| `write_support` | no | the customer database is older than PostgreSQL 13 (ADR-011) |
+| `side_effect_unknown` | no | crash reconciliation could not determine whether the write committed; it is never retried automatically |
 
 ## Cost
 No model calls.

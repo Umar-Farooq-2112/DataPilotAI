@@ -17,6 +17,8 @@ from core.common.tenancy import get_tenant_id
 from core.engine import service as engine_service
 from core.engine.models import Run, Step, StepAttempt
 from core.engine.storage import get_payload
+from core.policy.approvals import list_approvals, reject_for_run_cancel
+from core.undo.service import UndoNotApplied, get_undo_plan
 
 router = APIRouter(tags=["runs"], dependencies=[Depends(require_admin)])
 
@@ -75,6 +77,17 @@ class StepAttemptOut(BaseModel):
         )
 
 
+class ApprovalSummaryOut(BaseModel):
+    id: str
+    status: str
+
+
+class UndoSummaryOut(BaseModel):
+    none: int
+    undone: int
+    conflict: int
+
+
 class StepOut(BaseModel):
     id: str
     parent_step_id: str | None
@@ -91,9 +104,18 @@ class StepOut(BaseModel):
     has_input: bool
     has_output: bool
     attempts: list[StepAttemptOut]
+    approval: ApprovalSummaryOut | None = None
+    undo: UndoSummaryOut | None = None
 
     @classmethod
-    def from_model(cls, step: Step, attempts: list[StepAttempt]) -> StepOut:
+    def from_model(
+        cls,
+        step: Step,
+        attempts: list[StepAttempt],
+        *,
+        approval: ApprovalSummaryOut | None = None,
+        undo: UndoSummaryOut | None = None,
+    ) -> StepOut:
         return cls(
             id=step.id,
             parent_step_id=step.parent_step_id,
@@ -110,6 +132,8 @@ class StepOut(BaseModel):
             has_input=step.input is not None or step.input_ref is not None,
             has_output=step.output is not None or step.output_ref is not None,
             attempts=[StepAttemptOut.from_model(a) for a in attempts],
+            approval=approval,
+            undo=undo,
         )
 
 
@@ -178,9 +202,36 @@ async def get_run_route(run_id: str, session: SessionDep) -> RunDetailOut:
             attempts_by_step.setdefault(attempt.step_id, []).append(attempt)
 
     total_cost = float(run.cost_usd) + sum(float(s.cost_usd) for s in steps)
+    approvals_by_step = {
+        a.step_id: a for a in await list_approvals(session, run_id=run_id, limit=200)
+    }
+    step_outs = []
+    for step in steps:
+        approval_summary = None
+        undo_summary = None
+        match = approvals_by_step.get(step.id)
+        if match is not None:
+            approval_summary = ApprovalSummaryOut(id=match.id, status=match.status)
+        if step.node_type == "db_write":
+            try:
+                plan = await get_undo_plan(session, step.id)
+                undo_summary = UndoSummaryOut(
+                    none=plan.none, undone=plan.undone, conflict=plan.conflict
+                )
+            except UndoNotApplied:
+                undo_summary = None
+        step_outs.append(
+            StepOut.from_model(
+                step,
+                attempts_by_step.get(step.id, []),
+                approval=approval_summary,
+                undo=undo_summary,
+            )
+        )
+
     return RunDetailOut(
         run=RunOut.from_model(run),
-        steps=[StepOut.from_model(s, attempts_by_step.get(s.id, [])) for s in steps],
+        steps=step_outs,
         total_cost_usd=total_cost,
     )
 
@@ -205,6 +256,9 @@ async def get_step_payload_route(
 async def cancel_run_route(run_id: str, session: SessionDep) -> RunOut:
     await _get_run_or_404(session, run_id)
     run = await engine_service.cancel_run(session, run_id, "cancelled by user")
+    rejected = await reject_for_run_cancel(session, run_id)
+    if rejected:
+        await session.commit()
     await record_audit(
         session,
         actor=DEFAULT_ACTOR,

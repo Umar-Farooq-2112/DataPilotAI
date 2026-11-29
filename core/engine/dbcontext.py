@@ -1,5 +1,7 @@
-"""`ctx.db` (R15): the `db_read` node's only path to a customer database, going through
-`core/db_gateway`/`core/connectors` exactly like the connections query console (SPEC-005).
+"""`ctx.db` (R15): the `db_read`/`db_write` nodes' only path to a customer database, going through
+`core/db_gateway`/`core/connectors` exactly like the connections query console (SPEC-005), plus
+the write path (SPEC-009 R2/R3/R4/R6/R7): propose (validate+preview+policy), apply (exactly-once,
+inside `ctx.side_effect`), and crash reconciliation via `pg_xact_status`.
 
 A missing schema snapshot triggers one inline introspection + store, matching R14's instruction
 for `db_read` ("a missing snapshot triggers an inline introspection").
@@ -7,38 +9,78 @@ for `db_read` ("a missing snapshot triggers an inline introspection").
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from core.analyzer.models import KnowledgeItem
+from core.common.ids import new_id
 from core.common.secrets import SecretsStore
 from core.common.settings import Settings
+from core.common.tenancy import get_tenant_id, tenant_select
+from core.connectors.base import Limits as ReadLimits
 from core.connectors.base import (
-    Limits,
     PoolTimeout,
     QueryTimeout,
     QueryTooExpensive,
     ResultSet,
     SchemaSnapshot,
+    ValidatedWriteSQL,
+    WriteConflict,
+    WritePreview,
+    WriteRuleViolation,
+    WriteSupportError,
 )
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
-from core.db_gateway.validator import SqlRejected, validate_sql
+from core.db_gateway.models import UndoLogEntry
+from core.db_gateway.validator import SqlRejected, validate_sql, validate_write
 from core.engine.errors import PolicyBlocked, RetryableError
+from core.engine.models import SideEffect
+from core.engine.sideeffects import Done, NotDone, ReconcileResult, Unknown
+from core.policy.approvals import create_approval as _create_approval_row
+from core.policy.approvals import get_approval as _get_approval_row
+from core.policy.approvals import mark_superseded as _mark_superseded
+from core.policy.faults import maybe_trigger
+from core.policy.models import Approval, Decision, PolicyContext, ProposedAction
+from core.policy.rule_checks import ConfirmedRule, preview_rule_checker
+from core.policy.rules import evaluate_all
+
+XACT_STATUS_POLL_SECONDS = 1.0
+XACT_STATUS_MAX_WAIT_SECONDS = 10.0
+
+
+@dataclass(frozen=True)
+class WriteProposal:
+    """`propose_write`'s result (R2/R3): the policy decision plus everything needed to apply
+    (or re-propose) the write."""
+
+    decision: Decision
+    validated: ValidatedWriteSQL
+    preview: WritePreview
 
 
 @dataclass
 class EngineDbContext:
-    """Bound to one run's connection for the duration of a `db_read` step."""
+    """Bound to one run's connection for the duration of a `db_read`/`db_write` step."""
 
     session: AsyncSession
     secrets: SecretsStore
     settings: Settings
-    connection: Connection
+    connection: Connection | None
+    session_factory: async_sessionmaker[Any]
+    run_id: str
+    step_id: str
 
     async def run_select(
         self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
     ) -> ResultSet:
+        assert self.connection is not None, "no connection configured for this run"
         snapshot_row = await db_gateway.get_latest_schema_snapshot(self.session, self.connection.id)
         if snapshot_row is None:
             snapshot_row = await db_gateway.create_schema_snapshot(
@@ -52,7 +94,7 @@ class EngineDbContext:
             raise PolicyBlocked(exc.message, code=exc.code) from exc
 
         connector = await db_gateway.build_connector(self.secrets, self.connection)
-        limits = Limits(
+        limits = ReadLimits(
             max_rows=max_rows,
             max_plan_cost=self.settings.db_max_plan_cost,
             max_plan_rows=self.settings.db_max_plan_rows,
@@ -71,8 +113,293 @@ class EngineDbContext:
         """SPEC-008 R1's `kb_snapshot` node: introspects (reusing the latest row if the content
         hash is unchanged, same as the connections API's schema-snapshot endpoint) and returns
         `(snapshot_id, content_hash, parsed_snapshot)`."""
+        assert self.connection is not None, "no connection configured for this run"
         row = await db_gateway.create_schema_snapshot(self.session, self.secrets, self.connection)
         return row.id, row.content_hash, SchemaSnapshot.model_validate(row.snapshot)
 
+    # ---- write path (SPEC-009) -------------------------------------------------------------
 
-__all__ = ["EngineDbContext"]
+    async def _schema_snapshot(self) -> SchemaSnapshot:
+        assert self.connection is not None
+        snapshot_row = await db_gateway.get_latest_schema_snapshot(self.session, self.connection.id)
+        if snapshot_row is None:
+            snapshot_row = await db_gateway.create_schema_snapshot(
+                self.session, self.secrets, self.connection
+            )
+        return SchemaSnapshot.model_validate(snapshot_row.snapshot)
+
+    async def _confirmed_rules(self, table: str) -> list[ConfirmedRule]:
+        assert self.connection is not None
+        result = await self.session.execute(
+            tenant_select(KnowledgeItem).where(
+                KnowledgeItem.connection_id == self.connection.id,
+                KnowledgeItem.kind == "rule",
+                KnowledgeItem.status == "confirmed",
+            )
+        )
+        rules = []
+        for item in result.scalars().all():
+            body = item.body
+            rules.append(
+                ConfirmedRule(
+                    id=item.id,
+                    rule_type=body["type"],
+                    table=body["table"],
+                    columns=body.get("columns", []),
+                    params=body.get("params", {}),
+                    soft=bool(body.get("soft", False)),
+                )
+            )
+        _ = table  # filtering by table happens inside run_confirmed_rule_checks
+        return rules
+
+    async def propose_write(
+        self, sql: str, params: dict[str, object], *, node_approval_mode: str
+    ) -> WriteProposal:
+        """R1 (validate) + R3 (preview, rolled back) + R4 (confirmed rules) + R2 (policy)."""
+        if self.connection is None:
+            raise PolicyBlocked("no connection configured for this run", code="no_connection")
+
+        snapshot = await self._schema_snapshot()
+        # shortcut: introspection runs through the read login (SPEC-005), so "writable" here
+        # means "has a primary key and is visible to this connection" rather than a true
+        # write-grant check against the write login; ReadOnlyByDefault/has_write_login still
+        # gates whether writes are allowed at all for this connection.
+        writable_tables = {
+            t.qualified_name: (t.primary_key.columns if t.primary_key else ())
+            for t in snapshot.tables
+        }
+        readable_tables = snapshot.allowed_tables
+
+        try:
+            validated = validate_write(
+                sql, writable_tables=writable_tables, readable_tables=readable_tables, params=params
+            )
+        except SqlRejected as exc:
+            raise PolicyBlocked(exc.message, code=exc.code) from exc
+
+        connector = await db_gateway.build_connector(self.secrets, self.connection)
+        confirmed_rules = await self._confirmed_rules(validated.table)
+        rule_checker = partial(preview_rule_checker, confirmed_rules=confirmed_rules)
+        try:
+            preview = await connector.preview_write(
+                validated,
+                max_preview_rows=self.settings.write_preview_max_rows,
+                statement_timeout_ms=self.settings.db_statement_timeout_ms,
+                rule_checker=rule_checker,
+            )
+        except WriteSupportError as exc:
+            raise PolicyBlocked(str(exc), code="write_support") from exc
+
+        action = ProposedAction(
+            kind="db_write",
+            details={
+                "statement_kind": validated.statement_kind,
+                "affected_count": preview.affected_count,
+                "rule_results": [r.model_dump() for r in preview.rule_results],
+            },
+        )
+        policy_ctx = PolicyContext(
+            connection_id=self.connection.id,
+            has_write_login=self.connection.write_secret_ref is not None,
+            workflow_has_db_write=True,
+            node_approval_mode=node_approval_mode,
+            settings={
+                "write_row_limit_approve": self.settings.write_row_limit_approve,
+                "write_row_limit_block": self.settings.write_row_limit_block,
+            },
+        )
+        decision = await evaluate_all(action, policy_ctx)
+        return WriteProposal(decision=decision, validated=validated, preview=preview)
+
+    async def create_write_approval(
+        self, *, proposal: WriteProposal, timeout_seconds: int
+    ) -> Approval:
+        action = {
+            "kind": "db_write",
+            "sql": proposal.validated.normalized_sql,
+            "statement_kind": proposal.validated.statement_kind,
+            "table": proposal.validated.table,
+            "pk_columns": list(proposal.validated.pk_columns),
+            "params": proposal.validated.params,
+            "select_before_sql": proposal.validated.select_before_sql,
+            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
+        }
+        return await _create_approval_row(
+            self.session,
+            run_id=self.run_id,
+            step_id=self.step_id,
+            action=action,
+            preview=proposal.preview.model_dump(mode="json"),
+            timeout_seconds=timeout_seconds,
+        )
+
+    async def get_approval(self, approval_id: str) -> Approval:
+        return await _get_approval_row(self.session, approval_id)
+
+    async def mark_approval_superseded(self, approval_id: str) -> None:
+        await _mark_superseded(self.session, approval_id)
+
+    async def reevaluate_write(
+        self, validated: ValidatedWriteSQL, preview: WritePreview, *, node_approval_mode: str
+    ) -> Decision:
+        """R6.2: re-runs the policy decision against a fresh preview (the affected rows changed
+        between the original preview and apply)."""
+        assert self.connection is not None
+        action = ProposedAction(
+            kind="db_write",
+            details={
+                "statement_kind": validated.statement_kind,
+                "affected_count": preview.affected_count,
+                "rule_results": [r.model_dump() for r in preview.rule_results],
+            },
+        )
+        policy_ctx = PolicyContext(
+            connection_id=self.connection.id,
+            has_write_login=self.connection.write_secret_ref is not None,
+            workflow_has_db_write=True,
+            node_approval_mode=node_approval_mode,
+            settings={
+                "write_row_limit_approve": self.settings.write_row_limit_approve,
+                "write_row_limit_block": self.settings.write_row_limit_block,
+            },
+        )
+        return await evaluate_all(action, policy_ctx)
+
+    async def create_manual_approval(self, *, message: str, timeout_seconds: int) -> Approval:
+        """The `approval` node (R5/R9): no SQL, no preview, just a yes/no for a person."""
+        return await _create_approval_row(
+            self.session,
+            run_id=self.run_id,
+            step_id=self.step_id,
+            action={"kind": "manual_approval", "message": message},
+            preview={},
+            timeout_seconds=timeout_seconds,
+        )
+
+    @staticmethod
+    def validated_from_approval(approval: Approval) -> tuple[ValidatedWriteSQL, WritePreview]:
+        action = approval.action
+        validated = ValidatedWriteSQL(
+            normalized_sql=action["sql"],
+            statement_kind=action["statement_kind"],
+            table=action["table"],
+            pk_columns=tuple(action["pk_columns"]),
+            params=action["params"],
+            select_before_sql=action.get("select_before_sql"),
+        )
+        preview = WritePreview.model_validate(approval.preview)
+        return validated, preview
+
+    async def apply_write(
+        self, validated: ValidatedWriteSQL, preview: WritePreview
+    ) -> dict[str, Any]:
+        """R6: applies `validated`, re-checking the affected key set and confirmed rules inside
+        the same transaction. Must be called from inside `ctx.side_effect`'s `fn` (exactly-once);
+        `before_commit` writes `undo_log` and marks the side-effect row "committing" with the
+        customer transaction's `xid8`, in its own committed transaction, before the customer
+        transaction itself commits (R6.3/R6.4)."""
+        assert self.connection is not None
+        connector = await db_gateway.build_connector(self.secrets, self.connection)
+        confirmed_rules = await self._confirmed_rules(validated.table)
+        rule_checker = partial(preview_rule_checker, confirmed_rules=confirmed_rules)
+        connection_id = self.connection.id
+
+        async def before_commit(result: Any, xid8: str) -> None:
+            async with self.session_factory() as platform_session:
+                tenant_id = get_tenant_id()
+                applied_at = datetime.now(UTC)
+                for row in result.rows:
+                    platform_session.add(
+                        UndoLogEntry(
+                            id=new_id("und"),
+                            tenant_id=tenant_id,
+                            step_id=self.step_id,
+                            connection_id=connection_id,
+                            table_name=validated.table,
+                            primary_key=row.pk,
+                            before=row.before,
+                            after=row.after,
+                            applied_at=applied_at,
+                        )
+                    )
+                side_effect_row = (
+                    (
+                        await platform_session.execute(
+                            select(SideEffect).where(
+                                SideEffect.step_id == self.step_id,
+                                SideEffect.kind == "db_write",
+                                SideEffect.status == "started",
+                            )
+                        )
+                    )
+                    .scalars()
+                    .first()
+                )
+                if side_effect_row is not None:
+                    side_effect_row.result = {
+                        "phase": "committing",
+                        "xid8": xid8,
+                        "connection_id": connection_id,
+                    }
+                await platform_session.commit()
+
+        try:
+            result = await connector.apply_write(
+                validated,
+                expected_key_set_hash=preview.key_set_hash,
+                statement_timeout_ms=self.settings.db_statement_timeout_ms,
+                rule_checker=rule_checker,
+                before_commit=before_commit,
+            )
+        except WriteConflict as exc:
+            return {"conflict": True, "preview": exc.preview.model_dump(mode="json")}
+        except WriteRuleViolation as exc:
+            raise PolicyBlocked(str(exc), code="policy_blocked") from exc
+
+        maybe_trigger("before_done_marker")
+        return {
+            "affected_rows": result.affected_rows,
+            "key_set_hash": result.key_set_hash,
+            "undo_step_id": self.step_id,
+        }
+
+    async def reconcile_write(self, side_effect: SideEffect) -> ReconcileResult:
+        """R7: called by `ctx.side_effect` when a previous attempt's `started` marker is found.
+        `NotDone` only once we are sure the customer transaction never got far enough to need
+        checking (no "committing" phase recorded) or was `aborted`; `Unknown` fails the step with
+        `side_effect_unknown` rather than ever repeating the write."""
+        assert self.connection is not None
+        payload = side_effect.result or {}
+        if payload.get("phase") != "committing":
+            return NotDone()  # died before R6.4; nothing customer-side could have happened yet
+
+        xid8 = payload["xid8"]
+        connector = await db_gateway.build_connector(self.secrets, self.connection)
+        waited = 0.0
+        while True:
+            status = await connector.xact_status(xid8)
+            if status == "committed":
+                return Done(
+                    {
+                        "affected_rows": None,  # the caller re-derives this from undo_log on read
+                        "key_set_hash": None,
+                        "undo_step_id": self.step_id,
+                        "reconciled": True,
+                    }
+                )
+            if status == "aborted":
+                async with self.session_factory() as platform_session:
+                    await platform_session.execute(
+                        delete(UndoLogEntry).where(UndoLogEntry.step_id == self.step_id)
+                    )
+                    await platform_session.commit()
+                return NotDone()
+            if status == "in progress" and waited < XACT_STATUS_MAX_WAIT_SECONDS:
+                await asyncio.sleep(XACT_STATUS_POLL_SECONDS)
+                waited += XACT_STATUS_POLL_SECONDS
+                continue
+            return Unknown()  # NULL (too old) or still "in progress" after the wait budget
+
+
+__all__ = ["EngineDbContext", "WriteProposal"]

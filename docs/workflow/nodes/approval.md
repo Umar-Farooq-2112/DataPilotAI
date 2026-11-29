@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: core/blocks
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Node doc for `approval` (version 1), generated tables plus hand-written behavior.
 ---
 # `approval` (version 1)
@@ -42,12 +42,18 @@ What it reads from earlier nodes, as `node_id.field` paths; see `docs/workflow/s
 <!-- /generated -->
 
 ## Behavior
-Renders `message` (template substitution, R6) and waits for a human decision without holding a worker (the step moves to `waiting_approval`; SPEC-007/SPEC-009). If `timeout` elapses first, `on_timeout` decides whether the step is treated as `rejected` or `expired`.
+Renders `message` (template substitution, R6), creates an `approvals` row (no SQL, no preview —
+just the message) and waits for a human decision without holding a worker (the step moves to
+`waiting_approval`; SPEC-007 R9/SPEC-009 R5). `POST /v1/approvals/{id}/decide` resumes it: output
+`decision` is `approved` or the step fails with `approval_rejected`. If `timeout` elapses first
+(ADR-009), `on_timeout: reject` fails the step with `approval_expired`; `on_timeout: expire` lets
+the run continue with output `{"decision": "expired"}`.
 
 ## Errors and retries
 | Error | Retryable | What the engine does |
 | --- | --- | --- |
-| `timeout` elapses with no decision | no | resolved per `on_timeout` (SPEC-009) |
+| `approval_rejected` | no | a human rejected the approval |
+| `approval_expired` | no | `timeout` elapsed and `on_timeout` is `reject` (the default) |
 
 ## Cost
 No model calls.

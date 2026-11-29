@@ -11,7 +11,14 @@ import pytest
 from testcontainers.community.postgres import PostgresContainer
 
 from core.common.settings import get_settings
-from core.connectors.base import Limits, QueryTimeout, QueryTooExpensive, ValidatedSQL
+from core.connectors.base import (
+    Limits,
+    QueryTimeout,
+    QueryTooExpensive,
+    ValidatedSQL,
+    ValidatedWriteSQL,
+    WriteConflict,
+)
 from core.connectors.postgres import checks as checks_mod
 from core.connectors.postgres.connector import PostgresConnectionConfig, PostgresConnector
 from core.connectors.postgres.pool import PoolRegistry
@@ -387,3 +394,108 @@ async def test_write_login_checks_warn_on_delete(
             await cur.execute("REVOKE DELETE ON orders FROM dp_writer")
         await admin2.commit()
         await admin2.close()
+
+
+# ---- preview_write / apply_write (SPEC-009 R3/R6/R7, acceptance #4/#5/#7/#8/#16) -----------
+
+
+def _write_sql(order_id: int, amount: str = "999.00") -> ValidatedWriteSQL:
+    return ValidatedWriteSQL(
+        normalized_sql=f"UPDATE orders SET amount = {amount} WHERE order_id = {order_id}",
+        statement_kind="update",
+        table="public.orders",
+        pk_columns=("order_id",),
+        params={},
+        select_before_sql=f"SELECT * FROM orders WHERE order_id = {order_id}",
+    )
+
+
+async def test_preview_write_rolls_back_and_reports_the_diff(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    preview = await connector.preview_write(
+        _write_sql(1), max_preview_rows=100, statement_timeout_ms=5_000
+    )
+    assert preview.affected_count == 1
+    assert preview.rows[0].before is not None
+    assert preview.rows[0].after["amount"] == 999.00
+    assert "amount" in preview.rows[0].changed_columns
+
+    # rolled back: a fresh read sees the original value, not 999.00
+    async with connector.connect("read") as conn, conn.cursor() as cur:
+        await cur.execute("SELECT amount FROM orders WHERE order_id = 1")
+        row = await cur.fetchone()
+    assert row is not None
+    assert row[0] != 999.00
+
+
+async def test_apply_write_commits_exactly_once(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    sql = _write_sql(2, amount="42.50")
+    preview = await connector.preview_write(sql, max_preview_rows=100, statement_timeout_ms=5_000)
+
+    committed: list[tuple[object, str]] = []
+
+    async def before_commit(result: object, xid8: str) -> None:
+        committed.append((result, xid8))
+
+    result = await connector.apply_write(
+        sql,
+        expected_key_set_hash=preview.key_set_hash,
+        statement_timeout_ms=5_000,
+        before_commit=before_commit,
+    )
+    assert result.affected_rows == 1
+    assert len(committed) == 1
+
+    async with connector.connect("read") as conn, conn.cursor() as cur:
+        await cur.execute("SELECT amount FROM orders WHERE order_id = 2")
+        row = await cur.fetchone()
+    assert row is not None
+    assert float(row[0]) == 42.50
+
+
+async def test_apply_write_detects_key_set_conflict(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    sql = _write_sql(3, amount="7.00")
+    with pytest.raises(WriteConflict):
+        await connector.apply_write(
+            sql,
+            expected_key_set_hash="stale-hash-that-will-never-match",
+            statement_timeout_ms=5_000,
+        )
+    # rolled back: order 3's amount is unchanged
+    async with connector.connect("read") as conn, conn.cursor() as cur:
+        await cur.execute("SELECT amount FROM orders WHERE order_id = 3")
+        row = await cur.fetchone()
+    assert row is not None
+    assert float(row[0]) != 7.00
+
+
+async def test_xact_status_reports_committed_and_aborted(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+
+    # committed: a plain write login transaction that commits.
+    async with connector.connect("write") as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT pg_current_xact_id()")
+            committed_xid = str((await cur.fetchone())[0])  # type: ignore[index]
+            await cur.execute("UPDATE orders SET amount = amount WHERE order_id = 4")
+        await conn.commit()
+    assert await connector.xact_status(committed_xid) == "committed"
+
+    # aborted: start a transaction, read its xid8, then roll back.
+    async with connector.connect("write") as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT pg_current_xact_id()")
+            aborted_xid = str((await cur.fetchone())[0])  # type: ignore[index]
+            await cur.execute("UPDATE orders SET amount = amount WHERE order_id = 5")
+        await conn.rollback()
+    assert await connector.xact_status(aborted_xid) == "aborted"

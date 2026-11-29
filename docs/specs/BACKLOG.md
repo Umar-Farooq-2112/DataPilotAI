@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: specs
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 purpose: Ordered list of the 15 v1 specs with scope, contracts and key acceptance points; each is expanded into a full spec before it is built.
 ---
 # v1 spec backlog
@@ -21,7 +21,7 @@ next two specs while the current one is being built.
 | 006 | [Workflow schema and node catalog](SPEC-006-workflow-schema-and-nodes.md) | 001, 002 | implemented |
 | 007 | [Durable engine](SPEC-007-durable-engine.md) | 004, 005, 006 | implemented |
 | 008 | [Knowledge map](SPEC-008-knowledge-map.md) | 004, 005 | implemented |
-| 009 | Policy, approvals and undo | 005, 007, 008 | backlog |
+| 009 | [Policy, approvals and undo](SPEC-009-policy-approvals-undo.md) | 005, 007, 008 | implemented |
 | 010 | Notifications | 007 | backlog |
 | 011 | Builder and suggestions | 004, 006, 008 | backlog |
 | 012 | Practice runs | 007, 009 | backlog |

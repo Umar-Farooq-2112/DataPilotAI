@@ -71,14 +71,11 @@ def test_registering_a_duplicate_type_version_raises() -> None:
 
 
 async def test_still_stub_blocks_raise_node_not_implemented() -> None:
-    """SPEC-007 R14: `db_write`, `approval` and `notify` stay stubs (SPEC-009/SPEC-010 implement
-    them); every other block got a real implementation in SPEC-007 and no longer raises
-    `NotImplementedYet` (see `tests/unit/engine` for their real behavior)."""
-    from core.blocks.approval import ApprovalBlock
-    from core.blocks.db_write import DbWriteBlock
+    """SPEC-007 R14: `notify` stays a stub (SPEC-010 implements it); `db_write` and `approval`
+    got their real implementation in SPEC-009 and no longer raise `NotImplementedYet` (see
+    `tests/unit/blocks/test_db_write.py` and `test_approval.py` for their real behavior)."""
     from core.blocks.notify import NotifyBlock
     from core.engine.errors import NodeNotImplemented
 
-    for block in (DbWriteBlock(), ApprovalBlock(), NotifyBlock()):
-        with pytest.raises(NodeNotImplemented):
-            await block.run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]
+    with pytest.raises(NodeNotImplemented):
+        await NotifyBlock().run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]

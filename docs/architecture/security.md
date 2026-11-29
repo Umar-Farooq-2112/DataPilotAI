@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: architecture
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 purpose: Credentials, roles, guardrail layers and data handling rules for v1.
 ---
 # Security and guardrails
@@ -25,7 +25,7 @@ code-enforced checks, and every check **fails closed**.
 | --- | --- | --- |
 | 1 | Identity and rate limits (single admin in v1; MCP access tokens) | api, mcp |
 | 2 | **Query safety:** every SQL statement is parsed (sqlglot) and checked against an allow-list: a single statement, expected type only, known tables, no dangerous functions (file access, sleep, advisory locks), bound parameters only, `LIMIT` enforced, statement timeout, `EXPLAIN` cost cap. Implemented by `core/db_gateway/validator.py` (SPEC-005); rules, rejection codes and the execution limits are documented in `docs/architecture/db-gateway.md`. | db_gateway |
-| 3 | **Write safety:** `UPDATE` and `INSERT` only (`DELETE` and DDL blocked in v1); preview in an uncommitted transaction; affected-row limits; confirmed rules checked against the after-state; approval policy; undo log written in the same transaction | db_gateway, policy, undo |
+| 3 | **Write safety:** `UPDATE` and `INSERT` only (`DELETE` and DDL blocked in v1); preview in an uncommitted transaction; affected-row limits; confirmed rules checked against the after-state; approval policy; apply exactly once even across a crash (`pg_xact_status` reconciliation, ADR-011 — an unresolvable state fails closed, never repeats the write); undo is compare-and-set, never forced (ADR-008) | db_gateway, policy, undo |
 | 4 | **Action safety:** only allow-listed nodes and tools per agent; idempotency keys; approval above thresholds | engine, policy |
 | 5 | **Output safety:** secrets and masked columns never returned; MCP tools scoped to chosen tables | channels, db_gateway |
 

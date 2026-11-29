@@ -1,7 +1,7 @@
 ---
 status: implemented
 owner: apps/web
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-30
 purpose: The web app's structure, conventions, the generated API client, and the auth flow — read this before adding any page.
 ---
 # Web app (`apps/web`)
@@ -107,6 +107,14 @@ export function useCreateWidget() {
 Components consume these hooks and render `Spinner`/`Skeleton` while `isLoading`, `ErrorState` (with
 `error.message`, and a "Try again" wired to `refetch`) on `isError`, and `EmptyState` for an empty
 result — never a bespoke loading/error UI per page.
+
+### Sidebar badge polling (SPEC-009)
+A nav item that needs a live count (the approvals inbox's pending count) polls its own count on a
+plain `setInterval` inside the `Sidebar` component itself (15s, matching the inbox page's own poll),
+rather than lifting that state into a shared store — the badge is a convenience, so a failed poll is
+swallowed rather than surfaced as a page-level error. The next count-badge nav item (SPEC-010's
+notifications) should follow the same shape: one small hook colocated with `Sidebar.tsx`, not a new
+global polling layer.
 
 ### CSRF token lifetime (R7)
 The token is **only** ever in memory (`src/api/csrf.ts`'s module-level variable) — never

@@ -1,0 +1,180 @@
+"""Undo planning and execution (SPEC-009 R8), using the db_gateway's `undo_log`.
+
+Restores one `UndoLogEntry` at a time, compare-and-set against its recorded `after` image so an
+undo never overwrites a row someone else has since changed: an updated row becomes the entry's
+`before` image; an inserted row is deleted. Idempotent (an already-`undone`/`conflict` entry is
+skipped) and itself recorded as a side effect keyed per step (via `ctx`-less `side_effect_key`,
+reusing SPEC-007's exactly-once primitive) so a crash mid-undo can never double-apply it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from core.common.secrets import SecretsStore
+from core.common.tenancy import tenant_select
+from core.connectors.models import Connection
+from core.db_gateway import gateway as db_gateway
+from core.db_gateway.models import UndoLogEntry
+
+
+class UndoNotApplied(LookupError):
+    """R8 AC: undo of a step whose write was never applied -> `409`."""
+
+
+@dataclass(frozen=True)
+class UndoPlan:
+    step_id: str
+    none: int
+    undone: int
+    conflict: int
+
+    @property
+    def total(self) -> int:
+        return self.none + self.undone + self.conflict
+
+
+@dataclass(frozen=True)
+class UndoOutcome:
+    undone: int
+    conflicts: list[dict[str, Any]]
+
+
+async def get_undo_plan(session: AsyncSession, step_id: str) -> UndoPlan:
+    rows = (
+        (await session.execute(tenant_select(UndoLogEntry).where(UndoLogEntry.step_id == step_id)))
+        .scalars()
+        .all()
+    )
+    if not rows:
+        raise UndoNotApplied(step_id)
+    counts = Counter(row.undo_status for row in rows)
+    return UndoPlan(
+        step_id=step_id,
+        none=counts.get("none", 0),
+        undone=counts.get("undone", 0),
+        conflict=counts.get("conflict", 0),
+    )
+
+
+def _set_clause(columns: list[str], pk_columns: set[str]) -> str:
+    assignable = [c for c in columns if c not in pk_columns]
+    return ", ".join(f"{col} = b.{col}" for col in assignable)
+
+
+async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
+    """Returns `True` if exactly one row was restored (R8: "one affected row -> undone")."""
+    assert entry.before is not None
+    pk_columns = set(entry.primary_key.keys())
+    set_clause = _set_clause(list(entry.before.keys()), pk_columns)
+    if not set_clause:
+        return False
+    where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    sql = (
+        f"UPDATE {entry.table_name} AS t SET {set_clause} "  # noqa: S608 - table/cols from our own schema snapshot, not user input
+        f"FROM jsonb_populate_record(NULL::{entry.table_name}, %(before)s::jsonb) AS b "
+        f"WHERE {where_pk} AND to_jsonb(t) = %(after)s::jsonb"
+    )
+    params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
+    params["before"] = json.dumps(entry.before, default=str)
+    params["after"] = json.dumps(entry.after, default=str)
+    async with conn.cursor() as cur:
+        await cur.execute(sql, params)
+        return bool(cur.rowcount == 1)
+
+
+async def _undo_insert(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None]:
+    """Returns `(restored, conflict_detail)`; `no_delete_privilege` if the write login cannot
+    `DELETE` on this table (the platform never issues `DELETE` for agent statements, R1/R8)."""
+    where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    sql = (
+        f"DELETE FROM {entry.table_name} AS t "  # noqa: S608
+        f"WHERE {where_pk} AND to_jsonb(t) = %(after)s::jsonb"
+    )
+    params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
+    params["after"] = json.dumps(entry.after, default=str)
+    try:
+        async with conn.cursor() as cur:
+            await cur.execute(sql, params)
+            return bool(cur.rowcount == 1), None
+    except Exception as exc:  # noqa: BLE001 - psycopg.errors.InsufficientPrivilege, duck-typed
+        if type(exc).__name__ == "InsufficientPrivilege":
+            await conn.rollback()
+            return False, "no_delete_privilege"
+        raise
+
+
+async def apply_undo(
+    session_factory: async_sessionmaker[AsyncSession],
+    secrets: SecretsStore,
+    *,
+    step_id: str,
+    batch_size: int,
+) -> UndoOutcome:
+    """R8: processes every `undo_status='none'` entry for `step_id`, `batch_size` rows per
+    customer-database transaction (one transaction per batch, not per row, so a crash mid-batch
+    only ever risks re-processing already-committed rows, which is safe: already-`undone` entries
+    are skipped on retry)."""
+    undone = 0
+    conflicts: list[dict[str, Any]] = []
+
+    while True:
+        async with session_factory() as session:
+            entries = (
+                (
+                    await session.execute(
+                        tenant_select(UndoLogEntry)
+                        .where(UndoLogEntry.step_id == step_id, UndoLogEntry.undo_status == "none")
+                        .order_by(UndoLogEntry.id)
+                        .limit(batch_size)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not entries:
+                break
+
+            connection = await session.get(Connection, entries[0].connection_id)
+            assert connection is not None
+            connector = await db_gateway.build_connector(secrets, connection)
+
+            async with connector.connect("write") as conn:
+                for entry in entries:
+                    if entry.before is not None:
+                        restored = await _undo_update(conn, entry)
+                        detail = None
+                    else:
+                        restored, detail = await _undo_insert(conn, entry)
+                    if restored:
+                        entry.undo_status = "undone"
+                        entry.undone_at = datetime.now(UTC)
+                        undone += 1
+                    else:
+                        entry.undo_status = "conflict"
+                        conflicts.append(
+                            {
+                                "primary_key": entry.primary_key,
+                                "detail": detail or "row changed or removed since the write",
+                            }
+                        )
+                await conn.commit()
+            # shortcut: a crash between the two commits below leaves an entry whose customer-side
+            # row was actually restored but whose `undo_log.undo_status` still reads 'none'; a
+            # retry's compare-and-set then finds no matching row and reports it as 'conflict'
+            # rather than 'undone'. This never double-applies (R8 AC10's actual requirement; the
+            # DELETE/UPDATE is naturally idempotent once the row no longer matches `after`), but
+            # upgrade to an xid8-style reconciliation (like R7's) if accurate status after a
+            # crash mid-undo becomes a requirement.
+            await session.commit()
+
+    return UndoOutcome(undone=undone, conflicts=conflicts)
+
+
+__all__ = ["UndoNotApplied", "UndoPlan", "UndoOutcome", "get_undo_plan", "apply_undo"]

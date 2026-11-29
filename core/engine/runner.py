@@ -224,12 +224,14 @@ async def execute_claimed_step(
         side_effect_runner = build_side_effect_runner(
             session_factory, run_id=run.id, step_id=step.id, item_index=step.item_index
         )
-        db_ctx = (
-            EngineDbContext(
-                session=session, secrets=secrets_store, settings=settings, connection=connection
-            )
-            if connection is not None
-            else None
+        db_ctx = EngineDbContext(
+            session=session,
+            secrets=secrets_store,
+            settings=settings,
+            connection=connection,
+            session_factory=session_factory,
+            run_id=run.id,
+            step_id=step.id,
         )
         llm_ctx = EngineLlmContext(
             gateway=llm_gateway, tenant_id=step.tenant_id, run_id=run.id, step_id=step.id

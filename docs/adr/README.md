@@ -1,7 +1,7 @@
 ---
 status: approved
 owner: architecture
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Index of architecture decisions, accepted and still open.
 ---
 # Architecture decision records
@@ -18,13 +18,13 @@ ones point to their replacement).
 | [004](ADR-004-expression-language.md) | Small, hand-written, safe expression grammar instead of JSONPath + CEL |
 | [005](ADR-005-async-everywhere.md) | All interfaces are async |
 | [006](ADR-006-llm-gateway-tiers.md) | One LLM gateway; code asks for tiers, never models |
+| [008](ADR-008-undo-conflicts.md) | Undo is compare-and-set, never forced; a conflicting row is skipped and reported |
+| [009](ADR-009-approval-timeouts.md) | Approval timeouts: `db_write` always fails on expiry; `approval`'s `on_timeout` picks reject or expire |
+| [011](ADR-011-exactly-once-customer-writes.md) | Exactly-once customer writes via `pg_xact_status`, not a marker row in the customer database |
 | [012](ADR-012-text-check-and-updated-at-trigger.md) | `text` + `CHECK` over enum types; a shared `updated_at` trigger |
 
 ## Open (decide in the spec noted)
 | ADR | Question | Decided in |
 | --- | --- | --- |
 | 007 | Practice copy strategy for databases where we cannot `CREATE DATABASE` | SPEC-012 |
-| 008 | Undo when rows changed after the agent's write: skip and report (default) vs offer forced undo | SPEC-009 |
-| 009 | Approval timeouts and what happens at expiry | SPEC-009 |
 | 010 | Where Jev probabilities are used in policy and at what thresholds (v2) | v2 |
-| 011 | Exactly-once mechanism for customer-database writes (marker row vs lookup-before-commit) | SPEC-009 |

@@ -273,12 +273,50 @@ async def run_read_login_checks(
     return results
 
 
+MIN_WRITE_SUPPORT_VERSION_NUM = 130_000  # SPEC-009 R3: pg_xact_status needs PostgreSQL >= 13
+
+
+async def _server_version_num(conn: AsyncConnection) -> int:
+    async with conn.cursor() as cur:
+        await cur.execute("SHOW server_version_num")
+        row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
+
 async def run_write_login_checks(conn: AsyncConnection, *, role: str) -> list[CheckResult]:
     """R4's write-login checks. `conn` must already be connected as the write login."""
     results: list[CheckResult] = []
     await _set_check_timeout(conn)
 
     results.append(CheckResult("connects", True, f"{role} connects"))
+
+    version_num = await _server_version_num(conn)
+    if version_num >= MIN_WRITE_SUPPORT_VERSION_NUM:
+        results.append(
+            CheckResult("write_support_version", True, f"server_version_num {version_num}")
+        )
+    else:
+        results.append(
+            CheckResult(
+                "write_support_version",
+                False,
+                f"server_version_num {version_num} is below the PostgreSQL 13 minimum "
+                "required for exactly-once write reconciliation (SPEC-009)",
+            )
+        )
+
+    try:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT pg_xact_status(pg_current_xact_id())")
+        results.append(
+            CheckResult("pg_xact_status_callable", True, f"{role} can call pg_xact_status")
+        )
+    except Exception as exc:  # noqa: BLE001 - any failure here fails this one check, not the test
+        results.append(
+            CheckResult(
+                "pg_xact_status_callable", False, f"{role} cannot call pg_xact_status: {exc}"
+            )
+        )
 
     flags = await _role_flags(conn, role)
     if flags.get("rolsuper"):

@@ -8,6 +8,7 @@ normally via `core/db_gateway`. `core/db_gateway/validator.py` builds the `Valid
 (db_gateway depends on connectors, never the reverse).
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict
@@ -206,16 +207,119 @@ class ResultSet(BaseModel):
     plan_cost: float | None = None
 
 
-class WritePreview(BaseModel):
-    """Stub (R1): the real shape is defined by SPEC-009 (write preview)."""
+# ---- Validated write SQL, produced by core.db_gateway.validator (SPEC-009 R1) -------------
 
-    preview_id: str
+
+class ValidatedWriteSQL(BaseModel):
+    """`validate_write`'s accepted output: a single `UPDATE` or `INSERT`, `RETURNING` stripped
+    (the gateway always adds its own), ready to bind and execute with the write login."""
+
+    model_config = ConfigDict(frozen=True)
+
+    normalized_sql: str
+    statement_kind: Literal["update", "insert"]
+    table: str  # "schema.table"
+    pk_columns: tuple[str, ...]
+    params: dict[str, Any]
+    # `None` for an INSERT (there is no before-image to select); for an UPDATE, a
+    # `SELECT * FROM <table> WHERE <same predicate>` built from the validated WHERE clause, used
+    # by `preview_write`/`apply_write` to fetch before-images with the same parameters (R3).
+    select_before_sql: str | None = None
+
+    @property
+    def param_names(self) -> frozenset[str]:
+        return frozenset(self.params.keys())
+
+
+# ---- Write preview and apply (SPEC-009 R3/R4/R6) ------------------------------------------
+
+
+class RuleCheckResult(BaseModel):
+    """One confirmed rule evaluated against the preview's affected rows (R4)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rule_id: str
+    rule_type: str
+    soft: bool
+    ok: bool
+    violations_count: int = 0
+    sample: tuple[Any, ...] = ()
+    message: str = ""
+
+
+class RowDiff(BaseModel):
+    """One affected row's before/after images, keyed by its primary key (R3)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    pk: dict[str, Any]
+    before: dict[str, Any] | None  # None for an INSERT
+    after: dict[str, Any]
+    changed_columns: tuple[str, ...] = ()
+
+
+class WritePreview(BaseModel):
+    """`PostgresConnector.preview_write`'s result (R3): always produced inside a rolled-back
+    transaction, so it reflects exactly what `apply_write` would do without touching data."""
+
+    model_config = ConfigDict(frozen=True)
+
+    statement_kind: Literal["update", "insert"]
+    table: str
+    affected_count: int
+    rows: tuple[RowDiff, ...]
+    truncated: bool
+    key_set_hash: str
+    rule_results: tuple[RuleCheckResult, ...] = ()
 
 
 class WriteResult(BaseModel):
-    """Stub (R1): the real shape is defined by SPEC-009 (apply write)."""
+    """`PostgresConnector.apply_write`'s result (R6): the write already committed."""
 
-    rows_affected: int
+    model_config = ConfigDict(frozen=True)
+
+    affected_rows: int
+    key_set_hash: str
+    rows: tuple[RowDiff, ...]
+
+
+class WriteSupportError(RuntimeError):
+    """Raised by `preview_write`/`apply_write` on a server too old for `pg_xact_status` (< 13,
+    R3); maps to `409 write_support`."""
+
+    code = "write_support"
+
+
+class WriteConflict(RuntimeError):
+    """Raised by `apply_write` when the affected key set changed between preview and apply and
+    the caller must re-evaluate from preview (R6.2)."""
+
+    code = "write_conflict"
+
+    def __init__(self, message: str, *, preview: WritePreview) -> None:
+        super().__init__(message)
+        self.preview = preview
+
+
+class WriteRuleViolation(RuntimeError):
+    """Raised by `apply_write` when a confirmed non-soft rule fails against the final
+    after-state, re-checked inside the same transaction as the write itself (R6.2); the write is
+    rolled back. Maps to `policy_blocked`."""
+
+    code = "policy_blocked"
+
+    def __init__(self, message: str, *, rule_results: tuple[RuleCheckResult, ...]) -> None:
+        super().__init__(message)
+        self.rule_results = rule_results
+
+
+# `core/connectors` must not import `core/policy` (layering: policy depends on connectors, never
+# the other way), so the confirmed-rule checker is injected as a plain callable. The connection
+# object is typed `Any` here (it is a live `psycopg.AsyncConnection`, opaque to this module);
+# `core/policy/rule_checks.py` is the one real implementation, wired in by
+# `core/engine/dbcontext.py`.
+RuleChecker = Callable[[Any, "WritePreview"], Awaitable[tuple[RuleCheckResult, ...]]]
 
 
 @runtime_checkable
@@ -228,8 +332,23 @@ class Connector(Protocol):
 
     async def run_read(self, sql: ValidatedSQL, limits: Limits) -> ResultSet: ...
 
-    async def preview_write(self, sql: ValidatedSQL) -> WritePreview: ...  # SPEC-009
+    async def preview_write(  # SPEC-009
+        self,
+        sql: ValidatedWriteSQL,
+        *,
+        max_preview_rows: int,
+        statement_timeout_ms: int,
+        rule_checker: RuleChecker | None = None,
+    ) -> WritePreview: ...
 
-    async def apply_write(self, preview_id: str, idem_key: str) -> WriteResult: ...  # SPEC-009
+    async def apply_write(  # SPEC-009
+        self,
+        sql: ValidatedWriteSQL,
+        *,
+        expected_key_set_hash: str,
+        statement_timeout_ms: int,
+        rule_checker: RuleChecker | None = None,
+        before_commit: Callable[[WriteResult, str], Awaitable[None]] | None = None,
+    ) -> WriteResult: ...
 
     async def make_practice_copy(self) -> "Connector": ...  # SPEC-012

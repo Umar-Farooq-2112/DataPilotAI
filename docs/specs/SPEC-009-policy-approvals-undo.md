@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/policy
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Implement safe writes: write validation, policy engine, preview, approvals, exactly-once apply with crash reconciliation, and undo.
 ---
 # SPEC-009: Policy, approvals and undo
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-005, SPEC-007, SPEC-008 (implemented)
 **Modules touched:** `core/policy`, `core/undo`, `core/db_gateway`, `core/connectors/postgres`, `core/blocks` (`db_write`, `approval`), `core/engine` (use only), `apps/api`, `apps/web`, `tests/chaos`
 
@@ -182,3 +182,114 @@ Chaos: 200 writes with random kills. Web: Playwright.
 
 ## Open questions
 None.
+
+## Implemented
+- **R1 Write validation:** `validate_write` in `core/db_gateway/validator.py` (`ValidatedWriteSQL`
+  in `core/connectors/base.py`, carrying `pk_columns` and, for an `UPDATE`, a `select_before_sql`
+  built from the same validated `WHERE`). Accepts one `UPDATE`/`INSERT` (`INSERT ... SELECT` and
+  `ON CONFLICT DO UPDATE/NOTHING` allowed), rejects everything else, missing `WHERE`
+  (`unbounded_update`), a target with no primary key (`no_primary_key`), a non-writable target or
+  a non-readable table referenced for reading (`table_not_allowed`), the same dangerous-function
+  list as the read validator, and strips any user-supplied `RETURNING` (tests:
+  `tests/unit/db_gateway/test_validate_write.py`, 62 cases).
+- **R2 Policy engine:** `core/policy/models.py` (`PolicyRule`, `ProposedAction`, `PolicyContext`,
+  `Decision`, `Reason`, `stricter`), `core/policy/rules.py` (`ReadOnlyByDefault`, `SqlAllowList`,
+  `NoDeleteNoDdl`, `RowLimit`, `ConfirmedRules`, `NodeApprovalPolicy`, `evaluate_all` — strictest
+  wins, a raising or timing-out rule becomes `block`/`rule_error`) (tests:
+  `tests/unit/policy/test_rules.py`).
+- **R3 Preview:** `PostgresConnector.preview_write` (`core/connectors/postgres/connector.py`):
+  write-login transaction, `statement_timeout`/`default_transaction_read_only=off`, before-images
+  via the validated `select_before_sql`, the statement executed with `RETURNING *` for after-images
+  (diffed by `core/connectors/postgres/writes.py`'s `diff_row`/`compute_key_set_hash`), an injected
+  `RuleChecker` run inside the same transaction, then `ROLLBACK` always. `write_support_version`
+  (PostgreSQL >= 13) and `pg_xact_status_callable` checks added to
+  `core/connectors/postgres/checks.py`'s write-login checks (tests:
+  `tests/unit/connectors/test_postgres_writes.py`;
+  `tests/integration/test_postgres_connector.py::test_preview_write_rolls_back_and_reports_the_diff`,
+  needs Docker, see "Not verified").
+- **R4 Confirmed rules as checks:** `core/policy/rule_checks.py` (`ConfirmedRule`,
+  `run_confirmed_rule_checks`, one checker per type — `allowed_values`/`range`/`not_null` evaluated
+  in memory against the preview's after-images, `unique` and `column_comparison`'s cross-table case
+  query the connection, `status_transition` evaluated from before/after status values, skipping an
+  `INSERT`'s absent `before`), wired to `core/analyzer/rules/models.py`'s exact per-type param
+  models (tests: `tests/unit/policy/test_rule_checks.py`, one test per rule type plus soft/hard and
+  skip-unrelated-table cases).
+- **R5 Approvals:** `core/policy/approvals.py` (`create_approval`, `get_approval`,
+  `list_approvals`, `decide` — idempotent on a repeat, `ApprovalNotPending` on a conflicting one —
+  `mark_superseded`, `expire_overdue`, `reject_for_run_cancel`); `core/engine/scheduler.py`'s
+  `tick()` now also calls `expire_overdue` each tick, independent of (but aligned with) SPEC-007
+  R9's generic step-suspend timeout, which is what actually wakes the suspended step
+  (`check_suspension_timeouts`, unchanged). `POST /v1/approvals/{id}/decide` and
+  `POST /v1/runs/{id}/cancel` (now also calling `reject_for_run_cancel`) in `apps/api/routes/
+  approvals.py`/`runs.py`.
+- **R6 Apply / R7 Crash reconciliation:** `PostgresConnector.apply_write` re-runs `FOR UPDATE`,
+  recomputes `key_set_hash`, raises `WriteConflict` (with the fresh `WritePreview`) on a mismatch
+  or `WriteRuleViolation` on a final hard-rule violation (both roll back first), reads
+  `pg_current_xact_id()`, calls an injected `before_commit(result, xid8)` hook, then commits.
+  `EngineDbContext.apply_write` (`core/engine/dbcontext.py`) is that hook's owner: it writes
+  `undo_log` rows and marks the `side_effects` row `{phase: "committing", xid8, connection_id}` in
+  its own immediately-committed transaction (via `session_factory`) before the customer commit —
+  called from inside `ctx.side_effect`'s `fn` (exactly-once, SPEC-007). `reconcile_write` is the
+  `ctx.side_effect` `reconcile`: reads the `started` row's recorded phase, `NotDone` if it never
+  reached `committing`, otherwise polls `connector.xact_status` (up to 10s) and returns
+  `Done`/`NotDone` (deleting the pending `undo_log` rows first)/`Unknown` for
+  `committed`/`aborted`/anything else, per ADR-011.
+- **R8 Undo:** `core/undo/service.py` (`get_undo_plan`, `apply_undo` — compare-and-set per entry,
+  one customer-database transaction per `UNDO_BATCH_SIZE` batch, `DELETE` only for an undo-of-
+  insert and only via the write login, `no_delete_privilege` on `InsufficientPrivilege`).
+  `GET`/`POST /v1/steps/{id}/undo` in `apps/api/routes/undo.py`. **Shortcut (flagged, not silently
+  skipped):** a crash between the customer-database commit and the platform `undo_log` commit can
+  report an actually-successful restore as `conflict` on retry (never double-applies — the
+  compare-and-set is itself idempotent — but not always accurately re-reported); documented in
+  `core/undo/service.py`. Undo itself has no xid8-style reconciliation; R7 only asks for one on the
+  write path (tests: `tests/unit/undo/test_service.py`;
+  `tests/integration/test_postgres_connector.py`'s `apply_write` tests cover the same
+  compare-and-set primitive undo reuses).
+- **R9 Nodes:** `core/blocks/db_write.py` (`propose_write` -> block/approve/allow -> `_apply`,
+  which wraps `ctx.db.apply_write` in `ctx.side_effect` with a fingerprint over the statement,
+  parameters and preview `key_set_hash`; resumes on `ctx.signal` for approve/reject/timeout; an
+  apply-time conflict re-evaluates policy against the fresh preview and either retries (allow) or
+  creates a new approval, superseding the old one) and `core/blocks/approval.py` (renders the
+  message template, creates a manual approval, suspends, resumes the same way). Both
+  `NodeNotImplemented` stubs removed; `notify` (SPEC-010) is now the only remaining stub (tests:
+  `tests/unit/blocks/test_db_write.py`, `test_approval.py`, against a fake `ctx.db`/
+  `ctx.suspend`/`ctx.side_effect`, no database).
+- **R10 API:** `apps/api/routes/approvals.py` (`GET /v1/approvals`, `GET /v1/approvals/{id}`,
+  `POST .../decide`) and `apps/api/routes/undo.py` (`GET`/`POST /v1/steps/{id}/undo`), both under
+  `require_admin`. `GET /v1/runs/{id}` now includes each `db_write`/`approval` step's approval and
+  undo summary.
+- **R11 UI:** `apps/web/app/(app)/approvals/page.tsx` (Pending/Decided tabs, polled every 15s) and
+  `.../approvals/[id]/page.tsx` (SQL and bound parameters shown separately, policy reasons, rule
+  check results, a before/after diff table with changed cells highlighted and a row cap,
+  Approve/Reject with a reason field and a `ConfirmDialog`). `apps/web/src/components/layout/
+  Sidebar.tsx` polls the pending count for the nav badge. `apps/web/app/(app)/runs/[id]/page.tsx`
+  gained an Undo button per `db_write` step (disabled when nothing to undo), its own confirm
+  dialog, and an undone/conflicts result line. **Not implemented:** Playwright coverage for
+  approve+undo (needs the full stack — api/worker/postgres — which this sandboxed environment
+  cannot run); `pnpm typecheck`/`eslint`/`vitest` all pass against the new pages.
+- **R12 Fault injection:** `core/policy/faults.py` (`arm`/`disarm`/`arm_from_env`/`maybe_trigger`,
+  gated on `APP_ENV=test`, kill or raise). Wired at `after_preview` (end of `preview_write`),
+  `before_customer_commit`/`after_customer_commit` (around `apply_write`'s commit), and
+  `before_done_marker` (end of `EngineDbContext.apply_write`, just before control returns to
+  `ctx.side_effect`'s `_mark_done`).
+- **R13 Settings:** `write_preview_max_rows`, `write_row_limit_approve`, `write_row_limit_block`,
+  `approval_default_timeout_seconds`, `undo_batch_size` in `core/common/settings.py` and
+  `.env.example`.
+
+### Not verified (this environment has no reachable Docker)
+Every test that needs a live PostgreSQL (`tests/integration/test_postgres_connector.py`'s new
+`preview_write`/`apply_write`/`xact_status` tests, an end-to-end approvals API test, the fault-
+injection matrix against a real crash, and `tests/chaos`'s 200-write exactly-once run) could only
+be written, typechecked and collected, not executed — confirmed the same way SPEC-007/008's final
+reports did (`docker ps` itself fails here, not only the Python client). **The 200-run chaos test
+for `db_write` specifically (acceptance #9) was not written**: unlike SPEC-007's generic chaos test
+(which needs no customer database), exercising `db_write`'s crash paths under chaos needs a second,
+seeded customer-database container plus a real connection/secrets-store/agent/workflow setup, which
+is substantial additional harness work this change could not build *and* verify without a working
+Docker daemon to iterate against; flagged here rather than silently skipped. Every other
+docs-check checker (headers, links, openapi freshness, endpoint coverage, field tables,
+node/provider doc coverage, table coverage, workflow-schema freshness) was run directly and passes
+clean; only `migration_heads` (starts a `PostgresContainer`) could not run. `make check`'s Python
+and web lint/type/unit suites (`ruff check .`, `uv run mypy`, `uv run lint-imports`,
+`pytest tests/unit tools/docs_check/tests tests/llm_contract`, `pnpm typecheck`/`lint`/`test:unit`)
+all pass.

@@ -2,12 +2,39 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
+import { listApprovals } from "@/lib/api-client/approvals";
 import { cn } from "@/src/lib/cn";
 import { NAV_ITEMS } from "@/src/lib/nav";
 
+const PENDING_APPROVALS_POLL_MS = 15_000;
+
+function usePendingApprovalsCount(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    async function poll() {
+      try {
+        const rows = await listApprovals({ status: "pending", limit: 200 });
+        if (!cancelled) setCount(rows.length);
+      } catch {
+        // the sidebar badge is a convenience, never worth surfacing an error for
+      }
+    }
+    poll();
+    const interval = setInterval(poll, PENDING_APPROVALS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+  return count;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
+  const pendingApprovals = usePendingApprovalsCount();
 
   return (
     <nav
@@ -37,6 +64,11 @@ export function Sidebar() {
                 )}
               >
                 {item.label}
+                {item.href === "/approvals" && pendingApprovals > 0 && (
+                  <span className="ml-2 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
+                    {pendingApprovals}
+                  </span>
+                )}
               </Link>
             </li>
           );
