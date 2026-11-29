@@ -18,3 +18,7 @@ apps/web/test-results/
 .vscode/
 .idea/
 .claude/
+
+# core/llm_gateway (SPEC-004 R6): the real config, with real routes/keys; config/llm.example.yaml
+# is the committed template
+config/llm.yaml

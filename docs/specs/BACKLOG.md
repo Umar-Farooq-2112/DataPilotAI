@@ -16,7 +16,7 @@ next two specs while the current one is being built.
 | 001 | [Foundation](SPEC-001-foundation.md) | none | implemented |
 | 002 | [Platform data model](SPEC-002-platform-data-model.md) | 001 | implemented |
 | 003 | [Web app shell](SPEC-003-web-app-shell.md) | 001 | implemented |
-| 004 | LLM gateway | 001, 002 | backlog |
+| 004 | [LLM gateway](SPEC-004-llm-gateway.md) | 001, 002 | implemented |
 | 005 | [Connections and DB gateway](SPEC-005-connections-and-db-gateway.md) | 001, 002 | implemented |
 | 006 | [Workflow schema and node catalog](SPEC-006-workflow-schema-and-nodes.md) | 001, 002 | implemented |
 | 007 | Durable engine | 004, 005, 006 | backlog |

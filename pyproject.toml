@@ -19,6 +19,11 @@ dependencies = [
     "croniter>=7.0.0",
     "sqlglot>=30.35.0",
     "psycopg-pool>=3.3.3",
+    "openai>=3.60.0",
+    "anthropic>=2.14.0",
+    "google-genai>=3.6.1",
+    "httpx>=0.29.0",
+    "jsonschema>=4.26.0",
 ]
 
 [dependency-groups]
@@ -32,6 +37,8 @@ dev = [
     "import-linter>=2.1",
     "pre-commit>=4.0",
     "hypothesis>=6.170.24",
+    "pytest-recording>=0.15.0",
+    "respx>=0.23.1",
 ]
 
 [tool.uv]
@@ -59,6 +66,12 @@ exclude = ["migrations"]
 # (SPEC-006 only pre-approved `croniter` itself and `hypothesis`).
 [[tool.mypy.overrides]]
 module = "croniter"
+ignore_missing_imports = true
+
+# SPEC-004: jsonschema ships no inline types and no stub package is pre-approved as a new
+# dependency; its usage in core/llm_gateway/structured_output.py is narrow (two functions).
+[[tool.mypy.overrides]]
+module = "jsonschema.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -110,11 +123,23 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "model SDKs only in core.llm_gateway.providers"
 type = "forbidden"
+# Every core.llm_gateway submodule EXCEPT core.llm_gateway.providers itself (SPEC-004 R1): listed
+# explicitly, not as the bare package "core.llm_gateway", because a forbidden contract's source
+# package includes all of its descendants, which would also forbid providers/*.py from importing
+# its own SDK. core.llm_gateway.registry resolves a `kind` to its provider module with
+# importlib.import_module (a dynamic, not a static, import) specifically so it never adds a static
+# edge from this list down into providers/*.py either.
 source_modules = [
     "core.common", "core.observability", "core.connectors", "core.db_gateway",
     "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
     "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
-    "core.channels", "core.llm_gateway",
+    "core.channels",
+    "core.llm_gateway.types", "core.llm_gateway.errors", "core.llm_gateway.provider",
+    "core.llm_gateway.registry", "core.llm_gateway.config", "core.llm_gateway.models",
+    "core.llm_gateway.gateway", "core.llm_gateway.circuit_breaker", "core.llm_gateway.cache",
+    "core.llm_gateway.cost", "core.llm_gateway.reconcile", "core.llm_gateway.structured_output",
+    "core.llm_gateway.seed", "core.llm_gateway.budget", "core.llm_gateway.ports",
+    "core.llm_gateway.sql_ports", "core.llm_gateway.testing",
     "apps.api", "apps.worker", "apps.mcp",
 ]
 forbidden_modules = ["openai", "anthropic", "google"]

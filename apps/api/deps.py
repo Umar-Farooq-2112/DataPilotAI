@@ -10,6 +10,9 @@ lines, for *every* request, not just ones that reach this dependency.
 exactly one tenant and one admin user (`docs/product/scope-v1.md`); `tenant_db_session` resolves
 the (only) tenant and sets the tenancy context (`core.common.tenancy`) for the duration of the
 request, for routes that need a session alongside `require_admin`.
+
+`current_tenant_id` (SPEC-004): the same single-tenant resolution as `tenant_db_session`, for
+routes (like `core/llm_gateway`'s) that need the tenant id itself rather than a DB session.
 """
 
 from collections.abc import AsyncIterator
@@ -83,3 +86,15 @@ async def tenant_db_session() -> AsyncIterator[AsyncSession]:
         with tenant_context(tenant_id):
             yield session
             await session.commit()
+
+
+async def current_tenant_id() -> AsyncIterator[str]:
+    """v1 is single-tenant (docs/product/scope-v1.md): resolves and enters the context of the
+    one bootstrapped tenant for the duration of the request."""
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        tenant = (await session.execute(select(Tenant).limit(1))).scalars().first()
+    if tenant is None:
+        raise RuntimeError("no tenant exists; run `make bootstrap` first")
+    with tenant_context(tenant.id):
+        yield tenant.id

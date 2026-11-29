@@ -37,6 +37,10 @@ class LlmProvider(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     )
     api_key_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    # SPEC-004 R7: POST /v1/llm/providers/{name}/health stores its result here.
+    last_health_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_health_checked_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    last_health_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ModelRoute(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):

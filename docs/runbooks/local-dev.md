@@ -27,6 +27,12 @@ make migrate                    # applies the Alembic migrations (platform table
 make bootstrap                  # creates the default tenant and project (idempotent)
 make seed                       # downloads and loads Pagila + Chinook into sample-db
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='at-least-12-characters' make create-admin
+
+# LLM providers/routes/prices (SPEC-004 R6):
+cp config/llm.example.yaml config/llm.yaml   # git-ignored; fill in real model ids and prices
+# for any provider with a key, set <PROVIDER_NAME>_API_KEY (e.g. OPENAI_API_KEY) in .env -
+# seeding moves it into the secrets store and never writes it to the database or config/llm.yaml
+make seed-llm                   # idempotent; refuses to seed a route with a <placeholder> model
 ```
 Open http://localhost:3000 — you are redirected to `/login`; sign in with the admin credentials
 above to reach the dashboard, which shows system status once `api`, `postgres` and `redis` are
@@ -85,3 +91,9 @@ make up migrate bootstrap seed
   by calling the api service; check `make logs api` — this also happens if `api`, `postgres` or
   `redis` is down, since the web app fails closed (see
   [docs/architecture/web-app.md](../architecture/web-app.md)).
+- **`make seed-llm` fails naming a route**: a tier in `config/llm.yaml` still has a
+  `<placeholder>` model id; fill it in from that provider's current model list (never copied from
+  this repo's docs or code) and re-run (idempotent).
+- **A provider shows `has_key: false` after `make seed-llm`**: the matching
+  `<PROVIDER_NAME>_API_KEY` environment variable (e.g. `OPENAI_API_KEY`) wasn't set when seeding
+  ran; set it and re-run `make seed-llm`, or set the key through the Settings → Models UI instead.
