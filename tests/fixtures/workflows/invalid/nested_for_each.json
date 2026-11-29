@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "Nested loop",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "outer",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows"
+      }
+    },
+    {
+      "id": "inner",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "outer.item"
+      }
+    },
+    {
+      "id": "notify_each",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    },
+    {
+      "id": "notify_done",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    { "from": "find", "to": "outer" },
+    { "from": "outer", "to": "inner", "when": "each" },
+    { "from": "outer", "to": "notify_done", "when": "done" },
+    { "from": "inner", "to": "notify_each", "when": "each" }
+  ]
+}

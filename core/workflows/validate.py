@@ -371,6 +371,33 @@ async def validate(
             current = ancestor_id
         return Scope(roots=roots)
 
+    # SPEC-007 R4: nested `for_each` is an engine v1 limitation. A `for_each` node is "nested"
+    # when it is itself inside another `for_each`'s "each" body, i.e. some ancestor reached via an
+    # "each" edge is also a `for_each` node.
+    for node in id_to_node.values():
+        if node.type != "for_each":
+            continue
+        current = node.id
+        seen = {node.id}
+        while current in parent_of:
+            ancestor_id, when = parent_of[current]
+            if ancestor_id in seen:
+                break
+            seen.add(ancestor_id)
+            ancestor_entry = id_to_node.get(ancestor_id)
+            if ancestor_entry is not None and ancestor_entry.type == "for_each" and when == "each":
+                i = id_to_index[node.id]
+                errors.append(
+                    Issue(
+                        f"/nodes/{i}",
+                        "nested_for_each",
+                        f"node {node.id!r} is a for_each nested inside for_each {ancestor_id!r}; "
+                        "nested loops are not supported",
+                    )
+                )
+                break
+            current = ancestor_id
+
     for node in id_to_node.values():
         spec = node_specs.get(node.id)
         if spec is None:
