@@ -14,6 +14,7 @@ from types import TracebackType
 from typing import Any, Literal
 
 import psycopg
+from psycopg.rows import dict_row
 
 from core.connectors.base import (
     ColumnMeta,
@@ -22,15 +23,25 @@ from core.connectors.base import (
     QueryTimeout,
     QueryTooExpensive,
     ResultSet,
+    RuleChecker,
     SchemaSnapshot,
     ValidatedSQL,
+    ValidatedWriteSQL,
+    WriteConflict,
     WritePreview,
     WriteResult,
+    WriteRuleViolation,
+    WriteSupportError,
 )
 from core.connectors.postgres.introspection import introspect as pg_introspect
 from core.connectors.postgres.network import resolve_and_validate_host
 from core.connectors.postgres.pool import ConnectParams, PoolRegistry, get_registry
 from core.connectors.postgres.serialize import make_row_json_safe
+from core.connectors.postgres.writes import compute_key_set_hash, diff_row, pk_value
+from core.policy import faults
+
+# R3: `pg_xact_status(xid8)` needs PostgreSQL >= 13 (xid8 and the function itself).
+MIN_WRITE_SUPPORT_VERSION_NUM = 130_000
 
 Login = Literal["read", "write"]
 
@@ -173,14 +184,144 @@ class PostgresConnector:
             columns = [(d.name, d.type_display) for d in (cur.description or [])]
             return list(rows), columns
 
-    async def preview_write(self, sql: ValidatedSQL) -> WritePreview:
-        raise NotImplementedYet("SPEC-009", "write preview")
+    async def _require_write_support(self, conn: psycopg.AsyncConnection) -> None:
+        async with conn.cursor() as cur:
+            await cur.execute("SHOW server_version_num")
+            row = await cur.fetchone()
+        version_num = int(row[0]) if row else 0
+        if version_num < MIN_WRITE_SUPPORT_VERSION_NUM:
+            raise WriteSupportError(
+                f"server_version_num {version_num} is below the minimum "
+                f"{MIN_WRITE_SUPPORT_VERSION_NUM} (PostgreSQL 13) required for exactly-once "
+                "write reconciliation"
+            )
 
-    async def apply_write(self, preview_id: str, idem_key: str) -> WriteResult:
-        raise NotImplementedYet("SPEC-009", "apply write")
+    async def _set_write_session(
+        self, conn: psycopg.AsyncConnection, *, statement_timeout_ms: int
+    ) -> None:
+        async with conn.cursor() as cur:
+            await cur.execute("SET LOCAL statement_timeout = %s", (statement_timeout_ms,))
+            await cur.execute("SET LOCAL default_transaction_read_only = off")
+
+    async def _fetch_before_images(
+        self, conn: psycopg.AsyncConnection, sql: ValidatedWriteSQL, *, for_update: bool
+    ) -> dict[tuple[Any, ...], dict[str, Any]]:
+        if sql.select_before_sql is None:
+            return {}
+        statement = sql.select_before_sql + (" FOR UPDATE" if for_update else "")
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(statement, sql.params)
+            before_rows = await cur.fetchall()
+        return {_row_key(row, sql.pk_columns): row for row in before_rows}
+
+    async def preview_write(
+        self,
+        sql: ValidatedWriteSQL,
+        *,
+        max_preview_rows: int,
+        statement_timeout_ms: int,
+        rule_checker: RuleChecker | None = None,
+    ) -> WritePreview:
+        async with self.connect("write") as conn:
+            await self._require_write_support(conn)
+            await self._set_write_session(conn, statement_timeout_ms=statement_timeout_ms)
+            before_by_key = await self._fetch_before_images(conn, sql, for_update=False)
+
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(f"{sql.normalized_sql} RETURNING *", sql.params)
+                after_rows = await cur.fetchall()
+
+            preview = _build_preview(sql, before_by_key, after_rows, max_preview_rows)
+            faults.maybe_trigger("after_preview")
+            if rule_checker is not None:
+                preview = preview.model_copy(
+                    update={"rule_results": await rule_checker(conn, preview)}
+                )
+            await conn.rollback()
+            return preview
+
+    async def apply_write(
+        self,
+        sql: ValidatedWriteSQL,
+        *,
+        expected_key_set_hash: str,
+        statement_timeout_ms: int,
+        rule_checker: RuleChecker | None = None,
+        before_commit: Callable[[WriteResult, str], Awaitable[None]] | None = None,
+    ) -> WriteResult:
+        async with self.connect("write") as conn:
+            await self._require_write_support(conn)
+            await self._set_write_session(conn, statement_timeout_ms=statement_timeout_ms)
+            before_by_key = await self._fetch_before_images(conn, sql, for_update=True)
+
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(f"{sql.normalized_sql} RETURNING *", sql.params)
+                after_rows = await cur.fetchall()
+
+            preview = _build_preview(sql, before_by_key, after_rows, len(after_rows))
+            if rule_checker is not None:
+                preview = preview.model_copy(
+                    update={"rule_results": await rule_checker(conn, preview)}
+                )
+
+            if preview.key_set_hash != expected_key_set_hash:
+                await conn.rollback()
+                raise WriteConflict(
+                    "the affected rows changed between preview and apply", preview=preview
+                )
+            hard_violations = [r for r in preview.rule_results if not r.ok and not r.soft]
+            if hard_violations:
+                await conn.rollback()
+                raise WriteRuleViolation(
+                    "a confirmed rule was violated by the final write",
+                    rule_results=preview.rule_results,
+                )
+
+            async with conn.cursor() as cur:
+                await cur.execute("SELECT pg_current_xact_id()")
+                xid8_row = await cur.fetchone()
+            xid8 = str(xid8_row[0]) if xid8_row else ""
+
+            result = WriteResult(
+                affected_rows=preview.affected_count,
+                key_set_hash=preview.key_set_hash,
+                rows=preview.rows,
+            )
+            faults.maybe_trigger("before_customer_commit")
+            if before_commit is not None:
+                await before_commit(result, xid8)
+            await conn.commit()
+            faults.maybe_trigger("after_customer_commit")
+            return result
 
     async def make_practice_copy(self) -> "PostgresConnector":
         raise NotImplementedYet("SPEC-012", "practice copies")
+
+
+def _row_key(row: dict[str, Any], pk_columns: tuple[str, ...]) -> tuple[Any, ...]:
+    return tuple(sorted(pk_value(row, pk_columns).items()))
+
+
+def _build_preview(
+    sql: ValidatedWriteSQL,
+    before_by_key: dict[tuple[Any, ...], dict[str, Any]],
+    after_rows: list[dict[str, Any]],
+    max_rows: int,
+) -> WritePreview:
+    rows = []
+    for after in after_rows[:max_rows]:
+        pk = pk_value(after, sql.pk_columns)
+        before = before_by_key.get(_row_key(after, sql.pk_columns))
+        rows.append(diff_row(pk, before, after))
+    key_set_hash = compute_key_set_hash([pk_value(r, sql.pk_columns) for r in after_rows])
+    return WritePreview(
+        statement_kind=sql.statement_kind,
+        table=sql.table,
+        affected_count=len(after_rows),
+        rows=tuple(rows),
+        truncated=len(after_rows) > max_rows,
+        key_set_hash=key_set_hash,
+    )
 
 
 class _LazyConnection:

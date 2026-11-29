@@ -302,6 +302,18 @@ class WriteConflict(RuntimeError):
         self.preview = preview
 
 
+class WriteRuleViolation(RuntimeError):
+    """Raised by `apply_write` when a confirmed non-soft rule fails against the final
+    after-state, re-checked inside the same transaction as the write itself (R6.2); the write is
+    rolled back. Maps to `policy_blocked`."""
+
+    code = "policy_blocked"
+
+    def __init__(self, message: str, *, rule_results: tuple[RuleCheckResult, ...]) -> None:
+        super().__init__(message)
+        self.rule_results = rule_results
+
+
 # `core/connectors` must not import `core/policy` (layering: policy depends on connectors, never
 # the other way), so the confirmed-rule checker is injected as a plain callable. The connection
 # object is typed `Any` here (it is a live `psycopg.AsyncConnection`, opaque to this module);
