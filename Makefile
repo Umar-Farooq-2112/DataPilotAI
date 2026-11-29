@@ -1,5 +1,6 @@
-.PHONY: help up down logs seed seed-large migrate bootstrap seed-llm openapi client create-admin \
-	fmt lint types test test-unit test-int test-chaos test-perf docs-check check schemas docs-nodes
+.PHONY: help up down logs seed seed-large seed-store migrate bootstrap seed-llm openapi client \
+	create-admin fmt lint types test test-unit test-int test-chaos test-perf docs-check check \
+	schemas docs-nodes
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
@@ -20,6 +21,9 @@ seed: ## load Pagila and Chinook into sample-db with dp_reader/dp_writer roles
 
 seed-large: ## additionally load the 3-month airlines demo
 	uv run python -m tools.seed.load --large
+
+seed-store: ## generate and load the Datapilot Store (SPEC-008 R12) into sample-db
+	uv run python -m tools.datapilot_store.generate --scale small --load
 
 migrate: ## run Alembic migrations against the running platform Postgres
 	$(COMPOSE) exec -T api alembic upgrade head
