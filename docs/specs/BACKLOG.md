@@ -18,7 +18,7 @@ next two specs while the current one is being built.
 | 003 | Web app shell | 001 | backlog |
 | 004 | LLM gateway | 001, 002 | backlog |
 | 005 | Connections and DB gateway | 001, 002 | backlog |
-| 006 | Workflow schema and node catalog | 001, 002 | backlog |
+| 006 | [Workflow schema and node catalog](SPEC-006-workflow-schema-and-nodes.md) | 001, 002 | implemented |
 | 007 | Durable engine | 004, 005, 006 | backlog |
 | 008 | Knowledge map | 004, 005 | backlog |
 | 009 | Policy, approvals and undo | 005, 007, 008 | backlog |
@@ -77,9 +77,12 @@ invalid-case fixture fails with a useful error; every node has a doc and the nod
 **Delivers:** everything in `docs/engine/execution.md`: runs, steps, queue, leases, heartbeat, reaper,
 retries, `ctx.side_effect`, scheduler with advisory lock, manual runs, cancellation; node
 implementations for `schedule`, `manual`, `db_read`, `transform`, `condition`, `for_each`, `ai_step`,
-`decide`; run list and run timeline pages. **Key acceptance:** crash-resume test; the chaos test from
-the doc at a smaller scale (100 runs) in CI and 1,000 runs nightly; engine overhead p95 < 10 ms per
-step; scheduler never double-fires.
+`decide`; run list and run timeline pages. Consumes the `(type, version)` node registry and
+`NodeSpec`/`Block`/`StepContext` interfaces from SPEC-006 (`core/blocks/registry.py`): it implements
+`StepContext` for real and fills in each node's `run`, replacing the `NotImplementedYet("SPEC-007")`
+placeholders, without changing the registered config/output models. **Key acceptance:** crash-resume
+test; the chaos test from the doc at a smaller scale (100 runs) in CI and 1,000 runs nightly; engine
+overhead p95 < 10 ms per step; scheduler never double-fires.
 
 ## SPEC-008 Knowledge map
 **Delivers:** everything in `docs/knowledge-map/analysis.md`: schema snapshot, bounded profiling,
