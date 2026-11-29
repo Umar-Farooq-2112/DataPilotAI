@@ -12,7 +12,7 @@ from apps.api.errors import (
     validation_exception_handler,
 )
 from apps.api.middleware import RequestIdMiddleware, SessionMiddleware
-from apps.api.routes import auth, connections, llm, system, workflows
+from apps.api.routes import agents, auth, connections, llm, runs, system, workflows
 from apps.api.routes.system import APP_VERSION
 
 
@@ -36,4 +36,6 @@ def create_app() -> FastAPI:
     app.include_router(connections.router)
     app.include_router(llm.router)
     app.include_router(workflows.router)
+    app.include_router(agents.router)
+    app.include_router(runs.router)
     return app

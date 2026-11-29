@@ -14,7 +14,7 @@ from core.common.models import Base, CreatedAtMixin, IdMixin, TenantMixin, Updat
 from core.common.tenancy import get_tenant_id
 
 
-class TestEffect(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
+class TestEffectRow(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     __tablename__ = "test_effects"
     __table_args__ = (UniqueConstraint("run_id", "fingerprint"),)
 
@@ -26,7 +26,7 @@ async def record_test_effect(run_id: str, fingerprint: str) -> dict[str, Any]:
     session_factory = get_session_factory()
     async with session_factory() as session:
         session.add(
-            TestEffect(
+            TestEffectRow(
                 id=new_id("se"),
                 tenant_id=get_tenant_id(),
                 run_id=run_id,
@@ -37,4 +37,4 @@ async def record_test_effect(run_id: str, fingerprint: str) -> dict[str, Any]:
     return {"ran": True}
 
 
-__all__ = ["TestEffect", "record_test_effect"]
+__all__ = ["TestEffectRow", "record_test_effect"]

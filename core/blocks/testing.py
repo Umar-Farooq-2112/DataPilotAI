@@ -1,8 +1,10 @@
-"""Test-only nodes (R18): `_test_sleep`, `_test_effect`, `_test_fail`. Registered — and importable
-at all — only when `APP_ENV=test`, so they can never appear in a production catalog or be used in a
-user workflow outside the test suite. Not added to `NODE_REGISTRY`/`GET /v1/nodes` (they are never
-`register_node`-ed): `core/engine/runner.py` looks them up through `TEST_BLOCKS` directly, by node
-type, bypassing the registry entirely.
+"""Test-only nodes (R18): `_test_sleep`, `_test_effect`, `_test_fail`, plus `_test_suspend` (a
+deviation flagged in this spec's "Implemented" section: R18 names only the first three, but
+nothing in R14's six implemented nodes ever calls `ctx.suspend` — `approval` still raises
+`NodeNotImplemented` until SPEC-009 — so AC8 (suspend/signal/timeout) would otherwise be
+untestable; `_test_suspend` is the smallest addition that exercises it). All four are gated the
+same way: `_test_only()` raises outside `APP_ENV=test`, and `NodeSpec.internal=True` keeps them out
+of `GET /v1/nodes`/`REGISTERED_BLOCK_TYPES`/ordinary user workflows regardless of environment.
 """
 
 from __future__ import annotations
@@ -92,7 +94,15 @@ class TestFailOutput(BaseModel):
     failed: bool
 
 
+_fail_counts: dict[str, int] = {}
+
+
 class TestFailBlock:
+    """Fails `config.times` times, then succeeds (AC5): used to assert retry backoff timing. The
+    attempt counter is keyed by `ctx.run.run_id` (an in-process dict, since the chaos/integration
+    tests that use this run everything in one process rather than spawning real OS worker
+    processes)."""
+
     type = "_test_fail"
     version = 1
     config_schema: builtins.type[BaseModel] = TestFailConfig
@@ -102,20 +112,57 @@ class TestFailBlock:
         assert isinstance(config, TestFailConfig)
         from core.engine.errors import RetryableError
 
+        run_id = ctx.run.run_id
+        seen = _fail_counts.get(run_id, 0)
+        if seen >= config.times:
+            _fail_counts.pop(run_id, None)
+            return StepResult(output=TestFailOutput(failed=False).model_dump())
+        _fail_counts[run_id] = seen + 1
         if config.retryable:
             raise RetryableError("_test_fail: retryable failure")
         raise NonRetryableError("_test_fail: non-retryable failure", code="test_failure")
+
+
+class TestSuspendConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(default="test", min_length=1)
+    ref: str = Field(default="test_ref", min_length=1)
+    timeout: int = Field(default=600, ge=1)
+
+
+class TestSuspendOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signal: dict[str, Any] = Field(default_factory=dict)
+
+
+class TestSuspendBlock:
+    """Calls `ctx.suspend` once; once resumed (`ctx.signal` set), returns it as output."""
+
+    type = "_test_suspend"
+    version = 1
+    config_schema: builtins.type[BaseModel] = TestSuspendConfig
+
+    async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
+        _test_only()
+        assert isinstance(config, TestSuspendConfig)
+        if ctx.signal is None:
+            await ctx.suspend(config.kind, config.ref, timeout=config.timeout)
+        return StepResult(output=TestSuspendOutput(signal=ctx.signal or {}).model_dump())
 
 
 TEST_BLOCKS: dict[str, type] = {
     "_test_sleep": TestSleepBlock,
     "_test_effect": TestEffectBlock,
     "_test_fail": TestFailBlock,
+    "_test_suspend": TestSuspendBlock,
 }
 
 _: Block = TestSleepBlock()
 _2: Block = TestEffectBlock()
 _3: Block = TestFailBlock()
+_4: Block = TestSuspendBlock()
 
 
 # Registration happens unconditionally at import time (R18 says these nodes "register only when
@@ -167,6 +214,21 @@ register_node(
         config_model=TestFailConfig,
         output_model=TestFailOutput,
         example={"retryable": False},
+        internal=True,
+    )
+)
+register_node(
+    NodeSpec(
+        type="_test_suspend",
+        kind="block",
+        version=1,
+        category="human",
+        display_name="Test suspend",
+        description="Test-only: suspends once, returns the signal payload once resumed.",
+        side_effects="waits_for_human",
+        config_model=TestSuspendConfig,
+        output_model=TestSuspendOutput,
+        example={"kind": "test", "ref": "test_ref", "timeout": 600},
         internal=True,
     )
 )

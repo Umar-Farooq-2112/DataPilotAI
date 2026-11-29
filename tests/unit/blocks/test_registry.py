@@ -15,12 +15,18 @@ def test_eleven_nodes_registered_two_triggers_nine_blocks() -> None:
     assert sum(1 for n in nodes if n.kind == "block") == 9
 
 
-def test_three_internal_test_only_nodes_also_registered() -> None:
-    """SPEC-007 R18: `_test_sleep`/`_test_effect`/`_test_fail` are always registered (see the
-    implementation note in SPEC-007 on why gating this at import time on APP_ENV is fragile under
-    pytest), but `internal=True` keeps them out of the 11 user-visible nodes above."""
+def test_four_internal_test_only_nodes_also_registered() -> None:
+    """SPEC-007 R18 (+1 flagged deviation, `_test_suspend`, needed for AC8): `_test_sleep`/
+    `_test_effect`/`_test_fail`/`_test_suspend` are always registered (see the implementation note
+    in SPEC-007 on why gating this at import time on APP_ENV is fragile under pytest), but
+    `internal=True` keeps them out of the 11 user-visible nodes above."""
     internal = [n for n in list_nodes() if n.internal]
-    assert {n.type for n in internal} == {"_test_sleep", "_test_effect", "_test_fail"}
+    assert {n.type for n in internal} == {
+        "_test_sleep",
+        "_test_effect",
+        "_test_fail",
+        "_test_suspend",
+    }
 
 
 def test_every_node_example_validates_against_its_own_config_model() -> None:

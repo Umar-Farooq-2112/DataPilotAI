@@ -39,6 +39,7 @@ from core.engine.graph import GraphError, build_graph
 from core.engine.llmcontext import EngineLlmContext
 from core.engine.models import Run, Step, StepAttempt, StepQueueEntry
 from core.observability.logging import get_logger, log_context
+from core.observability.tracing import run_span, step_span
 from core.workflows.models import Agent
 
 logger = get_logger("datapilot.engine.runner")
@@ -252,7 +253,11 @@ async def execute_claimed_step(
         )
 
         try:
-            result: StepResult = await block.run(ctx, config, ancestor_context)
+            with (
+                run_span(run.id, kind=run.kind, mode=run.mode),
+                step_span(step.id, node_type=step.node_type, attempt=step.attempt),
+            ):
+                result: StepResult = await block.run(ctx, config, ancestor_context)
         except StepSuspended as exc:
             # `ctx.db` may have committed an inline schema snapshot (R14) during the attempt;
             # persist that regardless of how the attempt ended.

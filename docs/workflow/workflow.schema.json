@@ -810,6 +810,140 @@
       "title": "ScheduleOutput",
       "type": "object"
     },
+    "TestEffectV1Config": {
+      "$id": "#/$defs/TestEffectV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "fingerprint": {
+          "minLength": 1,
+          "title": "Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint"
+      ],
+      "title": "TestEffectConfig",
+      "type": "object"
+    },
+    "TestEffectV1Output": {
+      "$id": "#/$defs/TestEffectV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "ran": {
+          "title": "Ran",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ran"
+      ],
+      "title": "TestEffectOutput",
+      "type": "object"
+    },
+    "TestFailV1Config": {
+      "$id": "#/$defs/TestFailV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        },
+        "times": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Times",
+          "type": "integer"
+        }
+      },
+      "title": "TestFailConfig",
+      "type": "object"
+    },
+    "TestFailV1Output": {
+      "$id": "#/$defs/TestFailV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "title": "Failed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "failed"
+      ],
+      "title": "TestFailOutput",
+      "type": "object"
+    },
+    "TestSleepV1Config": {
+      "$id": "#/$defs/TestSleepV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "seconds": {
+          "default": 0.0,
+          "maximum": 120,
+          "minimum": 0,
+          "title": "Seconds",
+          "type": "number"
+        }
+      },
+      "title": "TestSleepConfig",
+      "type": "object"
+    },
+    "TestSleepV1Output": {
+      "$id": "#/$defs/TestSleepV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "slept_seconds": {
+          "title": "Slept Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "slept_seconds"
+      ],
+      "title": "TestSleepOutput",
+      "type": "object"
+    },
+    "TestSuspendV1Config": {
+      "$id": "#/$defs/TestSuspendV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "default": "test",
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref": {
+          "default": "test_ref",
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "timeout": {
+          "default": 600,
+          "minimum": 1,
+          "title": "Timeout",
+          "type": "integer"
+        }
+      },
+      "title": "TestSuspendConfig",
+      "type": "object"
+    },
+    "TestSuspendV1Output": {
+      "$id": "#/$defs/TestSuspendV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "signal": {
+          "additionalProperties": true,
+          "title": "Signal",
+          "type": "object"
+        }
+      },
+      "title": "TestSuspendOutput",
+      "type": "object"
+    },
     "TransformV1Config": {
       "$defs": {
         "CountOp": {
@@ -1074,6 +1208,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "nodeCatalog": {
+    "_test_effect": {
+      "config": "#/$defs/TestEffectV1Config",
+      "kind": "block",
+      "output": "#/$defs/TestEffectV1Output",
+      "version": 1
+    },
+    "_test_fail": {
+      "config": "#/$defs/TestFailV1Config",
+      "kind": "block",
+      "output": "#/$defs/TestFailV1Output",
+      "version": 1
+    },
+    "_test_sleep": {
+      "config": "#/$defs/TestSleepV1Config",
+      "kind": "block",
+      "output": "#/$defs/TestSleepV1Output",
+      "version": 1
+    },
+    "_test_suspend": {
+      "config": "#/$defs/TestSuspendV1Config",
+      "kind": "block",
+      "output": "#/$defs/TestSuspendV1Output",
+      "version": 1
+    },
     "ai_step": {
       "config": "#/$defs/AiStepV1Config",
       "kind": "block",
