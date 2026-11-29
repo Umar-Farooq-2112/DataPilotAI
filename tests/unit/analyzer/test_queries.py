@@ -4,31 +4,7 @@ logic, no database needed."""
 import pytest
 
 from core.analyzer.queries import plan_table_sampling, select_from
-from core.common.settings import Settings
-
-
-def _settings(**overrides: object) -> Settings:
-    base = dict(
-        app_env="test",
-        log_level="INFO",
-        database_url="postgresql+psycopg://x/x",
-        redis_url="redis://x",
-        s3_endpoint_url="http://x",
-        s3_access_key="x",
-        s3_secret_key="x",
-        s3_bucket="x",
-        secrets_backend="local_file",
-        secrets_file="/tmp/x",
-        secrets_master_key="x" * 32,
-        smtp_host="x",
-        smtp_port=25,
-        sample_db_host="x",
-        sample_db_port=5432,
-        dp_reader_password="x",
-        dp_writer_password="x",
-    )
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+from tests.unit.analyzer.conftest import make_settings as _settings
 
 
 def test_small_table_is_not_sampled() -> None:
