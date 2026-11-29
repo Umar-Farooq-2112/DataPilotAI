@@ -12,10 +12,17 @@ purpose: The test types in this repo and how to run each one.
 | Integration | `tests/integration/` | Real Postgres/Redis started per-test via [testcontainers](https://testcontainers.com/) (requires Docker) | `make test-int` |
 | Web smoke | `apps/web/tests/` | A production build of `apps/web`, started by Playwright | `cd apps/web && pnpm run test` |
 | Docs checks | `tools/docs_check/` | The repo's own docs and generated OpenAPI spec | `make docs-check` |
-| Chaos, evals, LLM contract | `tests/chaos/`, `tests/evals/`, `tests/llm_contract/` | Reserved for later specs (engine, builder, LLM gateway); empty in SPEC-001 | — |
+| Chaos | `tests/chaos/` | Real `apps.worker.main` processes `SIGKILL`ed at random, against testcontainers Postgres/Redis (SPEC-007 R17) | `make test-chaos` |
+| Perf | `tests/perf/` | Engine overhead per step, against testcontainers Postgres (SPEC-007 R17) | `make test-perf` |
+| Evals, LLM contract | `tests/evals/`, `tests/llm_contract/` | Reserved for later specs (builder, LLM gateway); empty in SPEC-001 | — |
 
 `make check` runs lint + types + test (`test-unit` and `test-int`) + docs-check — everything CI
-runs, in the same order.
+runs, in the same order. `make test-chaos`/`make test-perf` are **not** part of `make check` or the
+default CI pipeline (they're slow, and chaos is deliberately disruptive): their defaults
+(`CHAOS_RUN_COUNT=20`, `PERF_P95_MS_BOUND=25`ms) make them runnable as a quick manual smoke check;
+wiring a nightly job that sets `CHAOS_RUN_COUNT=1000` and `PERF_P95_MS_BOUND=10` (R17's actual
+targets) is tracked as follow-up, not done by this spec. Both are POSIX-only (real `SIGKILL`/
+process semantics): skipped on Windows, like `tests/integration/test_worker.py`.
 
 ## Notes
 - Integration tests spin up real containers and take noticeably longer than unit tests; they
