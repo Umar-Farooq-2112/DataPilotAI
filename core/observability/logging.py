@@ -35,12 +35,14 @@ tenant_id_var: ContextVar[str | None] = ContextVar("tenant_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)
 step_id_var: ContextVar[str | None] = ContextVar("step_id", default=None)
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+user_id_var: ContextVar[str | None] = ContextVar("user_id", default=None)  # SPEC-003 R4
 
 _CONTEXT_VARS: dict[str, ContextVar[str | None]] = {
     "tenant_id": tenant_id_var,
     "run_id": run_id_var,
     "step_id": step_id_var,
     "request_id": request_id_var,
+    "user_id": user_id_var,
 }
 
 

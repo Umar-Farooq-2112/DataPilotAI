@@ -10,8 +10,13 @@ purpose: API conventions and the planned v1 endpoint index; each spec writes the
 - JSON only. `Content-Type: application/json`.
 - IDs are prefixed ULIDs: `conn_`, `ki_` (knowledge item), `sug_`, `agt_`, `wf_`, `run_`, `stp_`,
   `apr_`, `ntf_`, `req_`. Timestamps are ISO 8601 UTC.
-- **Auth (v1):** one admin session (cookie or bearer token from `POST /v1/auth/login`). The MCP
-  server uses separate scoped access tokens.
+- **Auth (v1):** one admin session cookie (`dp_session`, `HttpOnly`) from `POST /v1/auth/login`
+  (SPEC-003); the FastAPI dependency `require_admin` guards every `/v1` route except that one and
+  `GET /v1/system/info`, and also enforces the CSRF check below. The MCP server uses separate scoped
+  access tokens.
+- **CSRF (v1):** every `POST`, `PUT`, `PATCH` and `DELETE` except login must send `X-CSRF-Token`
+  equal to the session's token (returned by `/v1/auth/login` and `/v1/auth/me`); `GET` is exempt.
+  See [auth.md](endpoints/auth.md).
 - **Pagination:** cursor based. `GET /v1/runs?limit=50&cursor=...` returns
   `{"items": [...], "next_cursor": "..." | null}`. Default limit 50, max 200.
 - **Idempotency:** every `POST` accepts an `Idempotency-Key` header; the same key with the same
@@ -32,9 +37,11 @@ purpose: API conventions and the planned v1 endpoint index; each spec writes the
   }
 }
 ```
-Common codes: `validation_failed` (400), `unauthenticated` (401), `forbidden` (403),
-`not_found` (404), `conflict` / `idempotency_conflict` (409), `policy_blocked` (422),
-`rate_limited` (429), `upstream_unavailable` (502), `internal_error` (500).
+Common codes: `validation_failed` (400), `unauthenticated` (401), `invalid_credentials` (401,
+SPEC-003: wrong password or unknown email at login — the two are never distinguishable), `forbidden`
+(403), `csrf_failed` (403, SPEC-003: missing or wrong `X-CSRF-Token`), `not_found` (404), `conflict` /
+`idempotency_conflict` (409), `policy_blocked` (422), `rate_limited` (429, may carry `Retry-After`),
+`upstream_unavailable` (502), `internal_error` (500).
 
 ## Endpoint doc format
 Every endpoint gets a section in `docs/api/endpoints/<resource>.md` **before** it is coded:
