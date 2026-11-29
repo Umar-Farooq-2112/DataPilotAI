@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/llm_gateway
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 purpose: Implement the unified LLM interface, the gateway pipeline, seven provider adapters, the cost ledger and the provider settings UI.
 ---
 # SPEC-004: LLM gateway
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-001, SPEC-002 (implemented), SPEC-003 (for the settings UI and `require_admin`)
 **Modules touched:** `core/llm_gateway`, `core/common` (settings, secrets use), `apps/api`, `apps/web`, `config/`, `tests/llm_contract`
 
@@ -178,3 +178,75 @@ settings page), `docs/runbooks/local-dev.md` (`make seed-llm`, keys), `docs/spec
 ## Open questions
 Jev request format: confirm from official docs during implementation and record it (see R3). Everything else is
 decided.
+
+## Implemented
+- **R1 Contract:** `core/llm_gateway/types.py`, `errors.py`, `provider.py` (tests:
+  `tests/unit/llm_gateway/test_config.py`, exercised throughout `tests/unit/llm_gateway/` and
+  `tests/llm_contract/`). `interface.md` updated to match (`cacheable`, `get_gateway()`/
+  `use_fake_gateway()`, the jev confirmed/unconfirmed split, the contract-suite note).
+- **R2 Registry and configuration:** `core/llm_gateway/config.py`, `registry.py` (dynamic
+  `importlib` provider loading so no static SDK edge exists outside `providers/`),
+  `sql_ports.py::SqlRouteSource` (30 s refresh, `invalidate()` on API write) (tests:
+  `tests/unit/llm_gateway/test_config.py`, `tests/integration/llm_gateway/test_api_llm.py`).
+- **R3 Adapters:** `core/llm_gateway/providers/{openai,azure_openai,anthropic,gemini,
+  openai_compatible,jev,fake}.py` (+ `_openai_shared.py`); one doc per kind in
+  `docs/llm/providers/*.md` with doc URLs, date checked, request/response mapping, the error
+  table and quirks. `jev`'s `gateway: vercel` path is confirmed from Vercel's current AI Gateway
+  docs; `gateway: cloudflare` is explicitly refused as unconfirmed (tests:
+  `tests/llm_contract/test_*.py`, 35 passing + 1 deliberate `xfail`).
+- **R4 Pipeline:** `core/llm_gateway/gateway.py` (retry/fallback/circuit breaker per the error
+  table, structured-output repair, cache, budget), `circuit_breaker.py`, `cache.py`,
+  `structured_output.py`, `budget.py` (tests: `tests/unit/llm_gateway/test_gateway_*.py`,
+  `test_circuit_breaker.py`, `test_structured_output.py`).
+- **R5 Cost ledger:** `core/llm_gateway/cost.py` (every attempt, success or error, gets one row -
+  a documented resolution of an ambiguity in exactly which attempts are "billed", see the
+  implementation commit), `reconcile.py` (tests: `tests/unit/llm_gateway/test_cost_compute.py`,
+  `test_gateway_cache.py`'s cache-hit `usd=0` assertion, `tests/integration/llm_gateway/
+  test_api_llm.py::test_reconcile_sums_match_ledger_rows`).
+- **R6 Seeding:** `core/llm_gateway/seed.py`, `config/llm.example.yaml`, `make seed-llm`.
+  **Deviation:** parsed as JSON (a valid YAML subset, same trick as `openapi.yaml`), not with
+  `pyyaml`, because adding that dependency was denied by the permission system (documented in
+  `seed.py`'s module docstring) (tests: `tests/integration/llm_gateway/
+  test_api_llm.py::test_seed_llm_is_idempotent_and_refuses_placeholders`).
+- **R7 API:** `apps/api/routes/llm.py` (+ `apps/api/deps.py`'s placeholder `require_admin`/
+  `current_tenant_id`, wired in `apps/api/app.py`); doc: `docs/api/endpoints/llm.md`; migration
+  `migrations/versions/0003_llm_provider_health.py` adds the three columns `POST .../health`
+  needs (tests: `tests/integration/llm_gateway/test_api_llm.py`).
+- **R8 UI:** `apps/web/app/settings/models/page.tsx` (+ `apps/web/lib/api-client/client.ts`'s
+  `llm` object). Built as a standalone route with no shared nav/layout/auth guard, since SPEC-003
+  (building those in parallel) had not landed in this worktree's history; a follow-up pass should
+  fold it into SPEC-003's shell. `next build`/`tsc --noEmit`/`eslint` pass; no Playwright test
+  (would need a live API + Postgres, unavailable in this sandbox - see Known limitations).
+- **R9 Wiring:** `core/llm_gateway/__init__.py`'s `get_gateway()`,
+  `core/llm_gateway/testing.py`'s `use_fake_gateway()` (tests: used throughout
+  `tests/unit/llm_gateway/`, which is the point - every later spec builds its gateway this way).
+- **R10 Observability:** structured log line per attempt in
+  `gateway.py::LLMGateway._execute_with_retries` (ids, provider, model, latency, tokens, usd,
+  outcome, route position); OpenTelemetry spans are SPEC-014 per this spec's own text. Secret
+  redaction verified end to end in `tests/llm_contract/test_openai.py::
+  test_no_secrets_in_the_mapped_error_message`.
+- **R11 Settings:** `core/common/settings.py` (`llm_cache_ttl_s`, `llm_run_budget_usd`,
+  `llm_budget_enforce`, `llm_live_tests`), `.env.example`.
+
+**Test counts:** 64 unit tests (`tests/unit/llm_gateway/`), 36 contract tests (35 passed, 1
+`xfail`, `tests/llm_contract/`), 13 integration tests written against a migrated testcontainers
+Postgres+Redis (`tests/integration/llm_gateway/`) - **not run in this sandbox** (no Docker;
+verified the same is true of the pre-existing SPEC-002 integration tests, so this is an
+environment limitation, not a regression). Full repo `ruff check .`, `mypy` (strict, 135 files)
+and `lint-imports` all pass.
+
+**Known limitations / flagged decisions** (see the implementation commits for full detail):
+1. Jev's `choice`/`score` raw HTTP shapes are inferred, not confirmed from a literal example;
+   marked `xfail` with reason; `gateway: cloudflare` is refused outright as unconfirmed.
+2. The contract suite mocks the SDK client call directly instead of using an HTTP-level cassette
+   (`respx`/`pytest-recording`), because this environment's `openai`/`anthropic`/`google-genai`
+   SDK versions build their HTTP client on `httpx2`, which neither tool can intercept.
+3. The cost-ledger "every attempt, billed or not, gets a row" resolution of R5's ambiguity.
+4. The budget-estimate-to-dollars conversion in `budget.py` (R4) is a documented interpretation,
+   since the spec gives a token-estimate formula but not the exact USD conversion.
+5. `apps/web`'s Models page is not wired into any shared navigation shell (SPEC-003 territory).
+6. Integration tests require Docker, unavailable in this sandbox; verified via `ruff`/`mypy`
+   instead, and by exercising the FastAPI app's route table and OpenAPI generation directly.
+7. `docs/architecture/web-app.md` does not exist in this worktree's history (SPEC-003, built in
+   parallel) and was not created here; the Models settings page is undocumented at that layer
+   until SPEC-003 merges and that doc exists.
