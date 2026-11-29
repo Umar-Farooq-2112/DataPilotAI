@@ -331,13 +331,20 @@ def _block_instance(node_type: str) -> Any:
 
 
 async def _load_connection(session: AsyncSession, run: Run) -> Connection | None:
-    if run.agent_id is None:
-        return None
-    agent = await session.get(Agent, run.agent_id)
-    if agent is None:
+    # SPEC-008 R1: an analysis run has no agent, but is itself bound to a connection
+    # (subject_type="connection", subject_id=<connection id>) - kb_* nodes need ctx.db exactly
+    # like an agent-run's db_read/db_write nodes do, just resolved from the run's subject instead
+    # of an agent's connection_id.
+    connection_id = None
+    if run.subject_type == "connection" and run.subject_id is not None:
+        connection_id = run.subject_id
+    elif run.agent_id is not None:
+        agent = await session.get(Agent, run.agent_id)
+        connection_id = agent.connection_id if agent is not None else None
+    if connection_id is None:
         return None
     try:
-        return await get_connection(session, agent.connection_id)
+        return await get_connection(session, connection_id)
     except Exception:  # noqa: BLE001 - no connection available is not fatal to every node type
         return None
 
