@@ -1,0 +1,382 @@
+"""The SQL validator (SPEC-005 R6): pure functions, no I/O.
+
+Parses with `sqlglot` (dialect `postgres`) and returns a `ValidatedSQL` or raises `SqlRejected`.
+This is the second guardrail layer in `docs/architecture/security.md`: every statement that
+reaches a customer database through the read path has passed `validate_sql` first. Defense in
+depth (R6 acceptance #6) means even a bug here should not, by itself, let a statement through to
+anything but a `dp_reader`-equivalent role with no write privileges.
+
+`normalized_sql` is NOT the caller's original text: it is regenerated from the validated AST
+(`tree.sql(dialect="postgres")`), which also happens to convert `:name` placeholders to the
+`%(name)s` form psycopg expects for named parameters. Executing the regenerated text rather than
+the original closes a class of parser-mismatch attacks (what sqlglot accepted is exactly what
+runs, not a byte-identical copy of untrusted input).
+"""
+
+import re
+
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import ParseError
+
+from core.connectors.base import ValidatedSQL
+
+RejectionCode = str  # one of the codes below; kept as str so new codes don't need a type change
+
+MULTIPLE_STATEMENTS = "multiple_statements"
+NOT_SELECT = "not_select"
+FORBIDDEN_STATEMENT = "forbidden_statement"
+TABLE_NOT_ALLOWED = "table_not_allowed"
+FUNCTION_NOT_ALLOWED = "function_not_allowed"
+PARAMETER_MISMATCH = "parameter_mismatch"
+TOO_COMPLEX = "too_complex"
+
+MAX_STATEMENT_LENGTH = 20_000
+MAX_NESTING_DEPTH = 30
+
+# sqlglot's recursive-descent parser spends roughly 20 Python stack frames per nested
+# parenthesis; well below 30 levels of *raw* nesting it can already exhaust the default
+# recursion limit (observed failures from ~47 raw levels in isolation, lower under a deeper
+# caller stack such as pytest or the API). A cheap pre-parse scan rejects obviously deep
+# nesting before ever invoking the parser, so a crafted statement cannot turn "too complex"
+# into an uncaught `RecursionError` instead of a clean `SqlRejected`.
+MAX_RAW_PAREN_DEPTH = 20
+
+_SYSTEM_SCHEMAS = frozenset({"pg_catalog", "information_schema", "pg_toast"})
+
+# R6.5: denied function name patterns, matched against the unquoted, case-folded function name.
+_DENIED_FUNCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"^pg_sleep\w*$",
+        r"^pg_read_\w*$",
+        r"^pg_ls_\w*$",
+        r"^pg_stat_file$",
+        r"^lo_\w*$",
+        r"^dblink\w*$",
+        r"^pg_terminate_backend$",
+        r"^pg_cancel_backend$",
+        r"^pg_advisory_\w*$",
+        r"^pg_try_advisory_\w*$",
+        r"^set_config$",
+        r"^pg_reload_conf$",
+        r"^pg_rotate_logfile$",
+        r"^nextval$",
+        r"^setval$",
+        r"^currval$",
+        r"^query_to_xml\w*$",
+        r"^cursor_to_xml\w*$",
+        r"^database_to_xml\w*$",
+        r"^table_to_xml\w*$",
+        r"^schema_to_xml\w*$",
+        r"^xmlparse$",
+        r"^xmlquery$",
+        r"^xpath\w*$",
+        r"^pg_logical_\w*$",
+        r"^pg_replication_\w*$",
+        r"^txid_\w*$",
+    )
+)
+
+# R6.5: a small allow-list of ordinary functions permitted when schema-qualified as
+# `pg_catalog.<name>` (string, math, date/time, aggregate/window functions and friends).
+_ALLOWED_PG_CATALOG_PREFIXES = ("jsonb_", "array_")
+_ALLOWED_PG_CATALOG_FUNCTIONS = frozenset(
+    {
+        "lower",
+        "upper",
+        "initcap",
+        "length",
+        "char_length",
+        "octet_length",
+        "substr",
+        "substring",
+        "trim",
+        "ltrim",
+        "rtrim",
+        "btrim",
+        "replace",
+        "concat",
+        "concat_ws",
+        "split_part",
+        "left",
+        "right",
+        "lpad",
+        "rpad",
+        "format",
+        "now",
+        "current_date",
+        "current_time",
+        "current_timestamp",
+        "date_trunc",
+        "date_part",
+        "extract",
+        "age",
+        "to_char",
+        "to_date",
+        "to_timestamp",
+        "to_number",
+        "round",
+        "ceil",
+        "ceiling",
+        "floor",
+        "abs",
+        "power",
+        "sqrt",
+        "cbrt",
+        "mod",
+        "sign",
+        "exp",
+        "ln",
+        "log",
+        "trunc",
+        "coalesce",
+        "nullif",
+        "greatest",
+        "least",
+        "generate_series",
+        "unnest",
+        "count",
+        "sum",
+        "avg",
+        "min",
+        "max",
+        "row_number",
+        "rank",
+        "dense_rank",
+        "lag",
+        "lead",
+        "first_value",
+        "last_value",
+        "percentile_cont",
+        "percentile_disc",
+        "stddev",
+        "variance",
+        "string_agg",
+        "array_agg",
+    }
+)
+
+
+class SqlRejected(ValueError):
+    """Raised with a stable `code` (R6) naming why the statement was rejected."""
+
+    def __init__(self, code: RejectionCode, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+def validate_sql(
+    sql_text: str,
+    *,
+    allowed_tables: frozenset[str],
+    params: dict[str, object] | None = None,
+) -> ValidatedSQL:
+    """Validates `sql_text` against every rule in R6 and returns the accepted form, or raises
+    `SqlRejected`. `allowed_tables` holds `schema.table` strings (every table the read login can
+    see). `params` is the caller-supplied parameter dict, checked against the declared
+    placeholders (R6.6)."""
+    if len(sql_text) > MAX_STATEMENT_LENGTH:
+        raise SqlRejected(TOO_COMPLEX, f"statement longer than {MAX_STATEMENT_LENGTH} characters")
+    _reject_deep_raw_nesting(sql_text)
+
+    tree = _parse_single_statement(sql_text)
+    _reject_forbidden_shapes(tree)
+    _reject_disallowed_tables(tree, allowed_tables)
+    _reject_disallowed_functions(tree)
+    param_names = _reject_bad_parameters(tree, params)
+    _reject_too_complex(tree)
+
+    try:
+        normalized_sql = tree.sql(dialect="postgres")
+    except RecursionError:
+        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+    referenced_tables = _referenced_tables(tree)
+    return ValidatedSQL(
+        normalized_sql=normalized_sql,
+        statement_type="select",
+        param_names=param_names,
+        referenced_tables=referenced_tables,
+    )
+
+
+def _reject_deep_raw_nesting(sql_text: str) -> None:
+    """Fast, pre-parse guard (see `MAX_RAW_PAREN_DEPTH`): counts raw `(`/`)` nesting without
+    parsing. Over-counting inside string literals only makes this stricter, never weaker."""
+    depth = 0
+    for char in sql_text:
+        if char == "(":
+            depth += 1
+            if depth > MAX_RAW_PAREN_DEPTH:
+                raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels")
+        elif char == ")":
+            depth = max(0, depth - 1)
+
+
+def _parse_single_statement(sql_text: str) -> exp.Expression:
+    try:
+        statements = sqlglot.parse(sql_text, dialect="postgres")
+    except ParseError as exc:
+        raise SqlRejected(NOT_SELECT, f"the statement does not parse as SQL: {exc}") from None
+    except RecursionError:
+        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+
+    # R6.1: a bare `;` (leading/trailing/duplicated) produces an empty placeholder entry
+    # (`None` or a content-free `Semicolon` node); comments attached to it don't count as a
+    # second statement either. Only statements with real content are counted.
+    real_statements = [
+        stmt
+        for stmt in statements
+        if stmt is not None and not isinstance(stmt, exp.Semicolon)
+    ]
+    if len(real_statements) == 0:
+        raise SqlRejected(NOT_SELECT, "no SQL statement found")
+    if len(real_statements) > 1:
+        raise SqlRejected(
+            MULTIPLE_STATEMENTS, "only one SQL statement is allowed per request"
+        )
+
+    tree = real_statements[0]
+    if not isinstance(tree, exp.Query):
+        raise SqlRejected(NOT_SELECT, "only SELECT statements are allowed")
+    return tree
+
+
+def _reject_forbidden_shapes(tree: exp.Expression) -> None:
+    for select in tree.find_all(exp.Select):
+        if select.args.get("into") is not None:
+            raise SqlRejected(NOT_SELECT, "SELECT INTO is not allowed")
+        if select.args.get("locks"):
+            raise SqlRejected(FORBIDDEN_STATEMENT, "locking clauses (FOR UPDATE/SHARE) are not allowed")
+
+    for cte in tree.find_all(exp.CTE):
+        if not isinstance(cte.this, (exp.Select, exp.Union, exp.Intersect, exp.Except)):
+            raise SqlRejected(
+                FORBIDDEN_STATEMENT, f"data-modifying CTE ({type(cte.this).__name__}) is not allowed"
+            )
+
+
+def _fold_identifier(identifier: exp.Identifier | None, default: str = "") -> str:
+    if identifier is None:
+        return default
+    value = identifier.this
+    return value if identifier.quoted else value.lower()
+
+
+def _is_real_table(table: exp.Table) -> bool:
+    """False for a table-valued function call in a FROM clause (`generate_series(...)`,
+    `dblink(...)`, `unnest(...)`): sqlglot models these as `Table(this=<Func>)`, not a real
+    table reference. Those function calls are checked by `_reject_disallowed_functions`
+    instead; they have no `schema.table` identity to check against `allowed_tables`."""
+    return isinstance(table.this, exp.Identifier)
+
+
+def _table_key(table: exp.Table) -> str:
+    schema = _fold_identifier(table.args.get("db"), "public")
+    name = _fold_identifier(table.this)
+    return f"{schema}.{name}"
+
+
+def _referenced_tables(tree: exp.Expression) -> frozenset[str]:
+    return frozenset(_table_key(table) for table in tree.find_all(exp.Table) if _is_real_table(table))
+
+
+def _reject_disallowed_tables(tree: exp.Expression, allowed_tables: frozenset[str]) -> None:
+    cte_names = {cte.alias.lower() for cte in tree.find_all(exp.CTE) if cte.alias}
+    for table in tree.find_all(exp.Table):
+        if not _is_real_table(table):
+            continue
+        schema = _fold_identifier(table.args.get("db"), "public")
+        name = _fold_identifier(table.this)
+        if schema.lower() in _SYSTEM_SCHEMAS:
+            raise SqlRejected(
+                TABLE_NOT_ALLOWED, f"system catalog {schema}.{name} is not allowed in user SQL"
+            )
+        if table.args.get("db") is None and name.lower() in cte_names:
+            continue  # an unqualified reference to one of this query's own CTEs
+        key = f"{schema}.{name}"
+        if key not in allowed_tables:
+            raise SqlRejected(TABLE_NOT_ALLOWED, f"table {key} is not allowed for this connection")
+
+
+def _function_schema_and_name(func: exp.Expression) -> tuple[str | None, str]:
+    name = func.name.lower() if isinstance(func.name, str) else str(func.this).lower()
+    parent = func.parent
+    if isinstance(parent, exp.Dot) and parent.expression is func:
+        left = parent.this
+        schema = left.name.lower() if isinstance(left, exp.Identifier) else str(left).lower()
+        return schema, name
+    return None, name
+
+
+def _reject_disallowed_functions(tree: exp.Expression) -> None:
+    for func in tree.find_all(exp.Func):
+        schema, name = _function_schema_and_name(func)
+
+        if name == "current_setting":
+            first_arg = func.expressions[0] if getattr(func, "expressions", None) else None
+            if (
+                isinstance(first_arg, exp.Literal)
+                and first_arg.is_string
+                and first_arg.this.lower().startswith("datapilot")
+            ):
+                raise SqlRejected(
+                    FUNCTION_NOT_ALLOWED, "current_setting of a datapilot-internal key is not allowed"
+                )
+            continue
+
+        for pattern in _DENIED_FUNCTION_PATTERNS:
+            if pattern.match(name):
+                raise SqlRejected(FUNCTION_NOT_ALLOWED, f"function {name}() is not allowed")
+
+        if schema == "pg_catalog":
+            allowed = name in _ALLOWED_PG_CATALOG_FUNCTIONS or any(
+                name.startswith(prefix) for prefix in _ALLOWED_PG_CATALOG_PREFIXES
+            )
+            if not allowed:
+                raise SqlRejected(
+                    FUNCTION_NOT_ALLOWED, f"pg_catalog.{name}() is not on the allow-list"
+                )
+
+
+def _reject_bad_parameters(
+    tree: exp.Expression, params: dict[str, object] | None
+) -> frozenset[str]:
+    declared = {
+        placeholder.this
+        for placeholder in tree.find_all(exp.Placeholder)
+        if isinstance(placeholder.this, str)
+    }
+    supplied = frozenset((params or {}).keys())
+    if declared != supplied:
+        missing = declared - supplied
+        extra = supplied - declared
+        detail = []
+        if missing:
+            detail.append(f"missing: {sorted(missing)}")
+        if extra:
+            detail.append(f"unexpected: {sorted(extra)}")
+        raise SqlRejected(PARAMETER_MISMATCH, "parameters do not match: " + "; ".join(detail))
+    return frozenset(declared)
+
+
+def _tree_depth(node: exp.Expression) -> int:
+    children: list[exp.Expression] = []
+    for value in node.args.values():
+        if isinstance(value, exp.Expression):
+            children.append(value)
+        elif isinstance(value, list):
+            children.extend(item for item in value if isinstance(item, exp.Expression))
+    if not children:
+        return 1
+    return 1 + max(_tree_depth(child) for child in children)
+
+
+def _reject_too_complex(tree: exp.Expression) -> None:
+    try:
+        depth = _tree_depth(tree)
+    except RecursionError:
+        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels") from None
+    if depth > MAX_NESTING_DEPTH:
+        raise SqlRejected(TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels")

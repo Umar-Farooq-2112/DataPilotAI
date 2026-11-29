@@ -1,0 +1,207 @@
+"""The `Connector` protocol (SPEC-005 R1), exactly as declared in `docs/architecture/overview.md`,
+plus the shared data types its methods use.
+
+Only `core/connectors` and `core/common/db.py` import `psycopg` (`.importlinter` in
+`pyproject.toml`); every other module reaches a customer database only through a `Connector`,
+normally via `core/db_gateway`. `core/db_gateway/validator.py` builds the `ValidatedSQL` a
+`Connector.run_read` accepts; both modules import these types from here to avoid a layering cycle
+(db_gateway depends on connectors, never the reverse).
+"""
+
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict
+
+
+class NotImplementedYet(RuntimeError):
+    """Raised by a connector method whose behavior a later spec fills in (R1).
+
+    `preview_write` and `apply_write` raise `NotImplementedYet("SPEC-009")`;
+    `make_practice_copy` raises `NotImplementedYet("SPEC-012")`.
+    """
+
+    def __init__(self, spec: str, detail: str = "") -> None:
+        self.spec = spec
+        message = f"not implemented until {spec}" + (f": {detail}" if detail else "")
+        super().__init__(message)
+
+
+# ---- Schema snapshot (R8) ----------------------------------------------------------------
+
+
+class ColumnSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    data_type: str
+    nullable: bool
+    has_default: bool
+    is_identity: bool
+    is_generated: bool
+    comment: str | None = None
+
+
+class PrimaryKeySnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    columns: tuple[str, ...]
+
+
+class ForeignKeySnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    columns: tuple[str, ...]
+    referenced_schema: str
+    referenced_table: str
+    referenced_columns: tuple[str, ...]
+
+
+class UniqueConstraintSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    columns: tuple[str, ...]
+
+
+class IndexSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    columns: tuple[str, ...]
+    is_unique: bool
+
+
+class CheckConstraintSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    expression: str
+
+
+TableKind = Literal["table", "partitioned_table", "view", "materialized_view"]
+
+
+class TableSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    schema_name: str
+    name: str
+    kind: TableKind
+    columns: tuple[ColumnSnapshot, ...]
+    primary_key: PrimaryKeySnapshot | None = None
+    foreign_keys: tuple[ForeignKeySnapshot, ...] = ()
+    unique_constraints: tuple[UniqueConstraintSnapshot, ...] = ()
+    indexes: tuple[IndexSnapshot, ...] = ()
+    check_constraints: tuple[CheckConstraintSnapshot, ...] = ()
+    estimated_row_count: int | None = None
+    comment: str | None = None
+
+    @property
+    def qualified_name(self) -> str:
+        return f"{self.schema_name}.{self.name}"
+
+
+class EnumTypeSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    schema_name: str
+    name: str
+    labels: tuple[str, ...]
+
+
+class SchemaSnapshot(BaseModel):
+    """`Connector.introspect()`'s result (R8), version 1. Documented in
+    `docs/architecture/db-gateway.md`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    version: Literal[1] = 1
+    schemas: tuple[str, ...]
+    tables: tuple[TableSnapshot, ...]
+    enum_types: tuple[EnumTypeSnapshot, ...] = ()
+
+    @property
+    def allowed_tables(self) -> frozenset[str]:
+        """Every `schema.table` the read login can see (R6's validator argument)."""
+        return frozenset(table.qualified_name for table in self.tables)
+
+
+# ---- Validated SQL, produced by core.db_gateway.validator (R6) ----------------------------
+
+
+class ValidatedSQL(BaseModel):
+    """The validator's accepted output: normalized SQL text (named parameters already in the
+    driver's `%(name)s` form), the declared parameter names, and the tables it references."""
+
+    model_config = ConfigDict(frozen=True)
+
+    normalized_sql: str
+    statement_type: Literal["select"]
+    param_names: frozenset[str]
+    referenced_tables: frozenset[str]
+
+
+# ---- Execution limits and results (R7) -----------------------------------------------------
+
+
+class Limits(BaseModel):
+    """Caller-supplied execution limits for `run_read` (R7); `max_plan_cost`,
+    `max_plan_rows` and `statement_timeout_ms` normally come straight from settings."""
+
+    model_config = ConfigDict(frozen=True)
+
+    max_rows: int = 500
+    max_plan_cost: float
+    max_plan_rows: int
+    statement_timeout_ms: int
+
+
+class ColumnMeta(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    type: str
+    truncated: bool = False
+
+
+class ResultSet(BaseModel):
+    """`run_read`'s result (R7); values are already JSON-safe (see
+    `core/connectors/postgres/serialize.py`)."""
+
+    columns: tuple[ColumnMeta, ...]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    duration_ms: float
+    plan_cost: float | None = None
+
+
+class WritePreview(BaseModel):
+    """Stub (R1): the real shape is defined by SPEC-009 (write preview)."""
+
+    preview_id: str
+
+
+class WriteResult(BaseModel):
+    """Stub (R1): the real shape is defined by SPEC-009 (apply write)."""
+
+    rows_affected: int
+
+
+@runtime_checkable
+class Connector(Protocol):
+    """Exactly the protocol in `docs/architecture/overview.md`. All methods are async."""
+
+    kind: str  # "postgres" (v1), "mysql" (v2)
+
+    async def introspect(self) -> SchemaSnapshot: ...
+
+    async def run_read(self, sql: ValidatedSQL, limits: Limits) -> ResultSet: ...
+
+    async def preview_write(self, sql: ValidatedSQL) -> WritePreview: ...  # SPEC-009
+
+    async def apply_write(self, preview_id: str, idem_key: str) -> WriteResult: ...  # SPEC-009
+
+    async def make_practice_copy(self) -> "Connector": ...  # SPEC-012
