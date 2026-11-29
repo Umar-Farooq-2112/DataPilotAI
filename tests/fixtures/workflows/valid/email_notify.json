@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "name": "Email two people",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "email",
+        "to": [
+          "a@example.com",
+          "b@example.com"
+        ],
+        "title": "Hi",
+        "message": "hello"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "tell"
+    }
+  ]
+}

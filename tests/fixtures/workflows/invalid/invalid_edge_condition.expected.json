@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "invalid_edge_condition",
+      "path": "/edges/0/when"
+    }
+  ]
+}

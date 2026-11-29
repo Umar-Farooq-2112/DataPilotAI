@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "name": "Third edge",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "gate",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "true"
+      }
+    },
+    {
+      "id": "a",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    },
+    {
+      "id": "b",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    },
+    {
+      "id": "c",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "gate",
+      "to": "a",
+      "when": "true"
+    },
+    {
+      "from": "gate",
+      "to": "b",
+      "when": "false"
+    },
+    {
+      "from": "gate",
+      "to": "c",
+      "when": "true"
+    }
+  ]
+}

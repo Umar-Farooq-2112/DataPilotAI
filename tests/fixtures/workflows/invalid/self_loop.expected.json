@@ -1,0 +1,12 @@
+{
+  "issues": [
+    {
+      "code": "cycle",
+      "path": "/nodes/0"
+    },
+    {
+      "code": "no_start_node",
+      "path": ""
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "name": "Base",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    },
+    {
+      "from": "find",
+      "to": "tell"
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "name": "Follow up on stuck orders",
+  "trigger": {
+    "type": "schedule",
+    "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC"
+    }
+  },
+  "budget": {
+    "max_usd_per_run": 0.5
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT order_id, customer_id FROM orders WHERE status = 'pending' AND created_at < now() - interval '7 days'",
+        "max_rows": 500
+      }
+    },
+    {
+      "id": "any",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "find.row_count > 0"
+      }
+    },
+    {
+      "id": "each",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows",
+        "max_items": 500
+      }
+    },
+    {
+      "id": "draft",
+      "type": "ai_step",
+      "version": 1,
+      "config": {
+        "task": "Write a short, polite follow-up message for this order",
+        "tier": "small",
+        "inputs": {
+          "order": "each.item"
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "message"
+          ]
+        }
+      }
+    },
+    {
+      "id": "mark",
+      "type": "db_write",
+      "version": 1,
+      "config": {
+        "sql": "UPDATE orders SET status = 'followed_up' WHERE order_id = :order_id",
+        "params": {
+          "order_id": {
+            "path": "each.item.order_id"
+          }
+        },
+        "approval": "auto_if_rows_under:100"
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Follow-ups sent",
+        "message": "Followed up on {{ find.row_count }} orders"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "any"
+    },
+    {
+      "from": "any",
+      "to": "each",
+      "when": "true"
+    },
+    {
+      "from": "each",
+      "to": "draft",
+      "when": "each"
+    },
+    {
+      "from": "draft",
+      "to": "mark"
+    },
+    {
+      "from": "each",
+      "to": "tell",
+      "when": "done"
+    }
+  ]
+}

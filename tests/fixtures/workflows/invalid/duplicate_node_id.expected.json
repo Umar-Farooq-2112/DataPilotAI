@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "duplicate_node_id",
+      "path": "/nodes/2/id"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "unsupported_version",
+      "path": "/nodes/0/version"
+    }
+  ]
+}

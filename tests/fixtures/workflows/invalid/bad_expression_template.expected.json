@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "bad_expression",
+      "path": "/nodes/1/config/message"
+    }
+  ]
+}

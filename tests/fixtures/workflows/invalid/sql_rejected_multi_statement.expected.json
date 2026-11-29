@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "sql_rejected",
+      "path": "/nodes/0/config/sql"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "Bad loop when",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT 1 AS one"
+      }
+    },
+    {
+      "id": "each",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows"
+      }
+    },
+    {
+      "id": "a",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "each"
+    },
+    {
+      "from": "each",
+      "to": "a",
+      "when": "loop"
+    }
+  ]
+}

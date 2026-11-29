@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "name": "Exercise every node type",
+  "trigger": {
+    "type": "schedule",
+    "config": {
+      "cron": "0 9 * * *",
+      "timezone": "UTC"
+    }
+  },
+  "budget": {
+    "max_usd_per_run": 1.0
+  },
+  "nodes": [
+    {
+      "id": "find",
+      "type": "db_read",
+      "version": 1,
+      "config": {
+        "sql": "SELECT order_id, customer_id FROM orders WHERE status = 'pending'",
+        "max_rows": 500
+      }
+    },
+    {
+      "id": "shaped",
+      "type": "transform",
+      "version": 1,
+      "config": {
+        "source": "find.rows",
+        "operations": [
+          {
+            "op": "select",
+            "fields": [
+              "order_id",
+              "customer_id"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "gate",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "find.row_count > 0"
+      }
+    },
+    {
+      "id": "each",
+      "type": "for_each",
+      "version": 1,
+      "config": {
+        "items": "find.rows",
+        "max_items": 100
+      }
+    },
+    {
+      "id": "draft",
+      "type": "ai_step",
+      "version": 1,
+      "config": {
+        "task": "Summarize this order",
+        "tier": "small",
+        "inputs": {
+          "order": "each.item"
+        }
+      }
+    },
+    {
+      "id": "ask",
+      "type": "decide",
+      "version": 1,
+      "config": {
+        "input": "each.item",
+        "questions": [
+          {
+            "id": "risky",
+            "prompt": "Is this risky?",
+            "kind": "boolean"
+          }
+        ]
+      }
+    },
+    {
+      "id": "approve",
+      "type": "approval",
+      "version": 1,
+      "config": {
+        "message": "Approve update for order {{ each.item.order_id }}?"
+      }
+    },
+    {
+      "id": "write",
+      "type": "db_write",
+      "version": 1,
+      "config": {
+        "sql": "UPDATE orders SET status = 'done' WHERE order_id = :order_id",
+        "params": {
+          "order_id": {
+            "path": "each.item.order_id"
+          }
+        },
+        "approval": "always"
+      }
+    },
+    {
+      "id": "notify_a",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Updated",
+        "message": "Updated order {{ each.item.order_id }}"
+      }
+    },
+    {
+      "id": "notify_b",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "All done",
+        "message": "Processed {{ find.row_count }} orders"
+      }
+    },
+    {
+      "id": "notify_c",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "Nothing to do",
+        "message": "No pending orders"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "find",
+      "to": "shaped"
+    },
+    {
+      "from": "shaped",
+      "to": "gate"
+    },
+    {
+      "from": "gate",
+      "to": "each",
+      "when": "true"
+    },
+    {
+      "from": "gate",
+      "to": "notify_c",
+      "when": "false"
+    },
+    {
+      "from": "each",
+      "to": "draft",
+      "when": "each"
+    },
+    {
+      "from": "draft",
+      "to": "ask"
+    },
+    {
+      "from": "ask",
+      "to": "approve"
+    },
+    {
+      "from": "approve",
+      "to": "write"
+    },
+    {
+      "from": "write",
+      "to": "notify_a"
+    },
+    {
+      "from": "each",
+      "to": "notify_b",
+      "when": "done"
+    }
+  ]
+}

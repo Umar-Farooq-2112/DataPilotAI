@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "scope_violation",
+      "path": "/nodes/3/config/message"
+    }
+  ]
+}

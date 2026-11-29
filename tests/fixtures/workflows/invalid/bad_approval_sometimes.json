@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "name": "Base",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "write",
+      "type": "db_write",
+      "version": 1,
+      "config": {
+        "sql": "UPDATE orders SET x=1 WHERE id = :id",
+        "params": {
+          "id": 1
+        },
+        "approval": "sometimes"
+      }
+    },
+    {
+      "id": "tell",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "write",
+      "to": "tell"
+    }
+  ]
+}

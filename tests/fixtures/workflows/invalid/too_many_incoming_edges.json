@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "name": "Converge",
+  "trigger": {
+    "type": "manual",
+    "config": {}
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "condition",
+      "version": 1,
+      "config": {
+        "expr": "true"
+      }
+    },
+    {
+      "id": "a",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    },
+    {
+      "id": "b",
+      "type": "notify",
+      "version": 1,
+      "config": {
+        "channel": "in_app",
+        "title": "t",
+        "message": "m"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "start",
+      "to": "a",
+      "when": "true"
+    },
+    {
+      "from": "a",
+      "to": "b"
+    },
+    {
+      "from": "start",
+      "to": "b",
+      "when": "false"
+    }
+  ]
+}

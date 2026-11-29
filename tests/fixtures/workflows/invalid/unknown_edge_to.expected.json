@@ -1,0 +1,8 @@
+{
+  "issues": [
+    {
+      "code": "unknown_edge_target",
+      "path": "/edges/0/to"
+    }
+  ]
+}
