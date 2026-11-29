@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     dp_reader_password: SecretStr
     dp_writer_password: SecretStr
 
+    # core/db_gateway, core/connectors/postgres (SPEC-005 R12)
+    db_pool_max: int = 5
+    db_statement_timeout_ms: int = 30_000
+    db_max_plan_cost: float = 1_000_000
+    db_max_plan_rows: int = 10_000_000
+    allow_private_hosts: bool = False
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)
