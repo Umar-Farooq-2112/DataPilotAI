@@ -13,7 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.common.secrets import SecretsStore
 from core.common.settings import Settings
-from core.connectors.base import Limits, PoolTimeout, QueryTimeout, QueryTooExpensive, ResultSet
+from core.connectors.base import (
+    Limits,
+    PoolTimeout,
+    QueryTimeout,
+    QueryTooExpensive,
+    ResultSet,
+    SchemaSnapshot,
+)
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
 from core.db_gateway.validator import SqlRejected, validate_sql
@@ -59,6 +66,13 @@ class EngineDbContext:
             raise PolicyBlocked(str(exc), code="query_timeout") from exc
         except PoolTimeout as exc:
             raise RetryableError(str(exc), code="upstream_unavailable") from exc
+
+    async def get_schema_snapshot(self) -> tuple[str, str, SchemaSnapshot]:
+        """SPEC-008 R1's `kb_snapshot` node: introspects (reusing the latest row if the content
+        hash is unchanged, same as the connections API's schema-snapshot endpoint) and returns
+        `(snapshot_id, content_hash, parsed_snapshot)`."""
+        row = await db_gateway.create_schema_snapshot(self.session, self.secrets, self.connection)
+        return row.id, row.content_hash, SchemaSnapshot.model_validate(row.snapshot)
 
 
 __all__ = ["EngineDbContext"]
