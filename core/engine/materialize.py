@@ -29,9 +29,7 @@ from core.workflows import expressions
 
 
 async def _delete_queue_row(session: AsyncSession, step_id: str) -> None:
-    await session.execute(
-        sa_delete(StepQueueEntry).where(StepQueueEntry.step_id == step_id)
-    )
+    await session.execute(sa_delete(StepQueueEntry).where(StepQueueEntry.step_id == step_id))
 
 
 async def store_payload(
