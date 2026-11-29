@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/db_gateway
-last_reviewed: 2026-11-28
+last_reviewed: 2026-11-29
 purpose: Connect PostgreSQL databases safely: connections API, the Postgres connector, SQL validation and limits, schema introspection and the connection UI.
 ---
 # SPEC-005: Connections and DB gateway
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-001, SPEC-002 (implemented), SPEC-003 (UI and `require_admin`)
 **Modules touched:** `core/connectors`, `core/db_gateway`, `core/common` (settings), `apps/api`, `apps/web`, `tests/`
 
@@ -206,4 +206,65 @@ and a write role in Postgres, with SQL), `docs/architecture/web-app.md` (connect
 `docs/architecture/security.md` (reference the validator), `docs/specs/BACKLOG.md`, this spec (`implemented`, links).
 
 ## Open questions
-None.
+None at spec-approval time. Two decisions made during implementation, recorded below.
+
+## Implemented
+- **R1 Connector interface and Postgres implementation:** `core/connectors/base.py` (`Connector`
+  protocol, `ValidatedSQL`, `Limits`, `ResultSet`, `SchemaSnapshot` and nested types,
+  `NotImplementedYet`, `QueryTooExpensive`, `QueryTimeout`, `PoolTimeout`); `core/connectors/postgres/`
+  (`connector.py`, `pool.py`, `network.py`, `introspection.py`, `checks.py`, `serialize.py`).
+  `preview_write`/`apply_write` raise `NotImplementedYet("SPEC-009")`; `make_practice_copy` raises
+  `NotImplementedYet("SPEC-012")` (tests: `tests/integration/test_postgres_connector.py`).
+- **R2 Connection storage:** `core/db_gateway/gateway.py` (`create_connection`,
+  `list_connections`, `get_connection`, `delete_connection`); secrets under
+  `secret://connections/<id>/{read,write,ssl_root_cert}`. **Decision:** the `connections` table
+  (SPEC-002) has no `read_user`/`write_user` columns, only secret refs, and this spec's contract
+  says "no migration expected" — so each secret value stores `{"username", "password"}` JSON
+  (`core/db_gateway/gateway.py`'s `_encode_login`/`_decode_login`) instead of the password alone.
+- **R3 Network safety:** `core/connectors/postgres/network.py` (tests:
+  `tests/unit/connectors/test_network.py`, including a DNS-rebinding simulation).
+- **R4 Connection test:** `core/connectors/postgres/checks.py`,
+  `core/db_gateway/gateway.py`'s `test_connection` (tests: `tests/integration/test_postgres_connector.py`).
+- **R5 Pooling and session safety:** `core/connectors/postgres/pool.py` (tests:
+  `tests/integration/test_postgres_connector.py::test_pool_max_is_enforced` and the
+  timeout-then-pool-still-healthy case).
+- **R6 SQL validator:** `core/db_gateway/validator.py`; corpus
+  `tests/fixtures/sql/{allowed,rejected}.json` (41 allowed / 80 rejected); tests:
+  `tests/unit/db_gateway/test_validator.py` (127 cases, including Hypothesis property tests).
+- **R7 Execution limits:** `PostgresConnector.run_read`/`_check_plan`/`_execute`/`_fetch_rows` in
+  `core/connectors/postgres/connector.py`; JSON-safe serialization in
+  `core/connectors/postgres/serialize.py` (tests: `tests/unit/connectors/test_serialize.py`,
+  `tests/integration/test_postgres_connector.py`).
+- **R8 Introspection:** `core/connectors/postgres/introspection.py`;
+  `core/db_gateway/gateway.py`'s `create_schema_snapshot`/`get_latest_schema_snapshot`/
+  `compute_content_hash`; endpoints in `apps/api/routes/connections.py` (tests:
+  `tests/integration/test_postgres_connector.py::test_introspect_returns_expected_schema` and
+  `test_introspect_hides_tables_without_select`).
+- **R9 Read-only query endpoint:** `core/db_gateway/gateway.py`'s `run_query`,
+  `POST /v1/connections/{id}/query` in `apps/api/routes/connections.py`.
+- **R10 Logging and audit:** every `core/db_gateway/gateway.py` mutation calls
+  `core.common.audit.record_audit`; the query path logs `sql_hash`/length/tables/duration/rows/
+  truncated/outcome, never parameter values or raw SQL text.
+- **R11 UI:** `apps/web/app/connections/page.tsx` (list, add/edit form, delete with confirm),
+  `apps/web/app/connections/[id]/page.tsx` (Test results with fix hints and a copy-ready safe-role
+  snippet, Schema with search, Query console with rejection codes);
+  `apps/web/lib/api-client/connections.ts`. **Decision/gap:** SPEC-003 (web app shell: layout,
+  nav, auth guard, shared components, `require_admin`) is being built in parallel and is not
+  merged into this wave, so these are plain standalone pages with no shared chrome and no session
+  auth; `apps/api/deps.py`'s `tenant_db_session` is a temporary stand-in that resolves v1's single
+  tenant directly. Follow-up once SPEC-003 merges: wire these pages into its layout/nav and gate
+  the API routes with `require_admin`. No Playwright coverage yet for the same reason.
+- **R12 Settings:** `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_MS`, `DB_MAX_PLAN_COST`,
+  `DB_MAX_PLAN_ROWS`, `ALLOW_PRIVATE_HOSTS` in `core/common/settings.py` and `.env.example`.
+- **API routes:** `apps/api/routes/connections.py`, `apps/api/deps.py`; typed error codes via
+  `apps/api/errors.py`'s `ApiError` (registered in `apps/api/app.py`).
+- **Import boundaries:** `pyproject.toml`'s `.importlinter` psycopg contract gained three
+  documented `ignore_imports` entries for the one legitimate path
+  (`apps.api.routes.connections -> core.db_gateway.gateway -> core.connectors.postgres.*`);
+  `tests/unit/test_import_linter_contracts.py` passes with all four contracts kept.
+- **Not run this session:** `tests/integration/test_postgres_connector.py` and the
+  Docker-dependent part of `make docs-check` (`migration_heads`) need Docker/testcontainers; the
+  Docker daemon in this sandbox stopped answering its named pipe partway through the session
+  (confirmed reachable earlier via `docker version`, then `docker ps` failing the same way from
+  both the CLI and docker-py). The test file collects cleanly and passed static review; it should
+  run in CI (Linux, Docker always available) or any environment with a live Docker daemon.
