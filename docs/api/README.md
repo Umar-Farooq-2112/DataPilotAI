@@ -62,8 +62,8 @@ but must update this index.
 | LLM settings | `GET /v1/llm/providers`, `PUT /v1/llm/providers/{name}`, `POST /v1/llm/providers/{name}/health`, `GET /v1/llm/routes`, `PUT /v1/llm/routes` | 004 |
 | Connections | `POST /v1/connections`, `GET /v1/connections`, `GET /v1/connections/{id}`, `DELETE /v1/connections/{id}`, `POST /v1/connections/{id}/test` | 005 |
 | Workflows | `GET /v1/nodes` (node catalog), `POST /v1/workflows/validate` | 006 |
-| Runs | `GET /v1/runs`, `GET /v1/runs/{id}`, `POST /v1/runs/{id}/cancel` | 007 |
-| Agents | `POST /v1/agents`, `GET /v1/agents`, `GET /v1/agents/{id}`, `PUT /v1/agents/{id}/workflow`, `POST /v1/agents/{id}/run`, `POST /v1/agents/{id}/publish`, `POST /v1/agents/{id}/pause` | 007, 011 |
+| Runs | `GET /v1/runs`, `GET /v1/runs/{id}`, `GET /v1/steps/{id}/payload/{kind}`, `POST /v1/runs/{id}/cancel` | 007 |
+| Agents | `POST /v1/agents`, `GET /v1/agents`, `GET /v1/agents/{id}`, `PUT /v1/agents/{id}/workflow`, `POST /v1/agents/{id}/run`, `POST /v1/agents/{id}/publish`, `POST /v1/agents/{id}/pause`, `POST /v1/agents/{id}/resume`, `GET /v1/agents/{id}/versions` | 007, 011 |
 | Knowledge map | `POST /v1/connections/{id}/analyze`, `GET /v1/connections/{id}/knowledge-map`, `GET /v1/knowledge-items`, `PATCH /v1/knowledge-items/{id}` | 008 |
 | Approvals and undo | `GET /v1/approvals`, `POST /v1/approvals/{id}/decide`, `POST /v1/steps/{id}/undo` | 009 |
 | Notifications | `GET /v1/notification-channels`, `POST /v1/notification-channels`, `GET /v1/notifications`, `POST /v1/notifications/{id}/read` | 010 |

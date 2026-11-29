@@ -64,10 +64,16 @@ SPEC-006 produces it, plus one doc per node in `docs/workflow/nodes/`.
   `when: "false"` edge (at least one of the two required). `for_each` has exactly one `when: "each"`
   edge (the per-item chain, run once per item up to `max_items`) and at most one `when: "done"` edge
   (run once after all items); the nodes reachable through `each` are the loop body and must not
-  connect back to nodes outside it.
+  connect back to nodes outside it. **Nested `for_each` is rejected** (`nested_for_each`, SPEC-007
+  R4/engine v1 limitation): a `for_each` node cannot itself be inside another `for_each`'s `each`
+  body.
 - A path may only reference `trigger`, an ancestor node in the tree, or (inside a loop body only)
   that loop's `item`/`index`; only the first field after the node id is checked against the node's
   declared outputs, deeper segments (`rows[0].anything`) are not.
+- `transform`'s `filter`/`map` operations have their **own**, separate `item` (SPEC-007 R4): it is
+  the current row of the list being transformed, scoped only to that operation's own expression —
+  unrelated to a `for_each` node's loop-body `item`/`index` above, and not a path root a node's
+  other config fields can reference.
 - Every node has `type` + `version`; a workflow has `schema_version`. Old versions are migrated by
   code in `core/workflows/migrations/`, never by hand.
 - Published workflow versions are immutable; editing creates a new draft version.
