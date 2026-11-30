@@ -232,6 +232,7 @@ async def execute_claimed_step(
             session_factory=session_factory,
             run_id=run.id,
             step_id=step.id,
+            agent_id=run.agent_id,
         )
         llm_ctx = EngineLlmContext(
             gateway=llm_gateway, tenant_id=step.tenant_id, run_id=run.id, step_id=step.id

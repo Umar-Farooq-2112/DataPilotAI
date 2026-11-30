@@ -76,6 +76,7 @@ class EngineDbContext:
     session_factory: async_sessionmaker[Any]
     run_id: str
     step_id: str
+    agent_id: str | None = None
 
     async def run_select(
         self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
@@ -400,6 +401,46 @@ class EngineDbContext:
                 waited += XACT_STATUS_POLL_SECONDS
                 continue
             return Unknown()  # NULL (too old) or still "in progress" after the wait budget
+
+    async def send_notification(
+        self,
+        *,
+        channel_type: str,
+        channel_id: str | None,
+        to: list[str] | None,
+        title: str,
+        message: str,
+        idem_key: str,
+    ) -> dict[str, Any]:
+        """The `notify` node's one path to a notification channel (SPEC-010 R5): called from
+        inside `ctx.side_effect`'s `fn`, exactly like `apply_write` is for `db_write`."""
+        from core.notifications.service import send_and_record
+
+        return await send_and_record(
+            self.session_factory,
+            tenant_id=get_tenant_id(),
+            secrets=self.secrets,
+            settings=self.settings,
+            channel_type=channel_type,
+            channel_id=channel_id,
+            to=to,
+            title=title,
+            message=message,
+            run_id=self.run_id,
+            agent_id=self.agent_id,
+            idem_key=idem_key,
+        )
+
+    async def reconcile_notify(self, side_effect: SideEffect) -> ReconcileResult:
+        """SPEC-010 R5's reconciler: look up the `notifications` row by `idem_key` (the same
+        fingerprint `ctx.side_effect` was called with); present and `sent`/`unread` -> `Done`,
+        absent -> `NotDone` (`fn` genuinely never ran)."""
+        from core.notifications.service import reconcile_notify as _reconcile
+
+        result = await _reconcile(self.session_factory, idem_key=side_effect.idem_key)
+        if result is None:
+            return NotDone()
+        return Done(result)
 
 
 __all__ = ["EngineDbContext", "WriteProposal"]

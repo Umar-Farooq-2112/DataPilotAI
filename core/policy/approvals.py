@@ -14,10 +14,13 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.common import events
 from core.common.audit import record_audit
 from core.common.ids import new_id
-from core.common.tenancy import tenant_select
+from core.common.tenancy import get_tenant_id, tenant_select
+from core.engine.models import Run
 from core.policy.models import Approval
+from core.workflows.models import Agent
 
 Decision = Literal["approve", "reject"]
 
@@ -52,7 +55,43 @@ async def create_approval(
     )
     session.add(approval)
     await session.flush()
+    await _publish_approval_created(session, approval)
     return approval
+
+
+async def _publish_approval_created(session: AsyncSession, approval: Approval) -> None:
+    """SPEC-010 R8: "Approval needed: <agent>, <n> rows in <table>" (db_write approvals) or a
+    generic message (manual approvals), with a link to `/approvals/{id}`. Best-effort: a run or
+    agent lookup failure never blocks approval creation itself (R9's "the publisher is
+    unaffected" extends to the lookups that build the event, not only to subscriber errors)."""
+    try:
+        run = await session.get(Run, approval.run_id)
+        agent_name = None
+        if run is not None and run.agent_id is not None:
+            agent = await session.get(Agent, run.agent_id)
+            agent_name = agent.name if agent is not None else None
+        action = approval.action
+        table = action.get("table")
+        affected_count = (approval.preview or {}).get("affected_count")
+        who = agent_name or "an agent"
+        if table is not None and affected_count is not None:
+            title = f"Approval needed: {who}, {affected_count} rows in {table}"
+        else:
+            title = f"Approval needed: {who}"
+        message = action.get("message") or title
+        await events.publish(
+            "approval.created",
+            {
+                "tenant_id": get_tenant_id(),
+                "approval_id": approval.id,
+                "run_id": approval.run_id,
+                "title": title,
+                "message": message,
+                "link": f"/approvals/{approval.id}",
+            },
+        )
+    except Exception:  # noqa: BLE001 - never let the notification side-channel block an approval
+        pass
 
 
 async def get_approval(session: AsyncSession, approval_id: str) -> Approval:
