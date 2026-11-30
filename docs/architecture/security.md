@@ -18,6 +18,12 @@ code-enforced checks, and every check **fails closed**.
   checks and how to create safe roles). Before connecting, the gateway also validates the host
   against blocked network ranges (link-local, cloud metadata, and private ranges in `prod`) and
   connects to the pre-validated address so DNS cannot change it afterward (R3).
+- **Shared SSRF guard** (`core/common/netguard.py`, SPEC-010 R3): the same host-validation rules
+  above, factored out of the Postgres connector so the `webhook` notification channel reuses them
+  rather than reimplementing them. A webhook send resolves the URL's host, validates every
+  returned address the same way, then pins the actual HTTP request to that one validated IP
+  (original hostname kept only for the `Host` header and TLS SNI) — the same DNS-rebinding
+  protection the DB connector has, applied to outbound webhook calls.
 - Secrets never appear in prompts, logs, error messages or test fixtures.
 
 ## Guardrail layers (v1)

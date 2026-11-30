@@ -55,6 +55,14 @@ healthy (SPEC-003).
 
 `worker` has no exposed port; its health is checked via a heartbeat file inside the container.
 
+## Checking email notifications (SPEC-010)
+A `notify` step with `channel: email` and no stored channel uses the default SMTP settings
+(`SMTP_HOST`/`SMTP_PORT`, in Compose Mailpit's `1025`), so nothing needs to be configured to test
+it locally. Open Mailpit's web UI at http://localhost:8025 to see every message it caught, or hit
+its API directly: `curl http://localhost:8025/api/v1/messages`. A retried `notify` step reuses the
+same deterministic `Message-ID` (`<{idem_key}@datapilot.local>`), so Mailpit still only ever shows
+one message for it.
+
 ## Analyzing a connection (SPEC-008)
 There is no `/knowledge-map` page yet (R11 is not built); drive it through the API once a
 connection to `datapilot_store` exists (`POST /v1/connections`, then `POST /v1/connections/{id}/test`):
