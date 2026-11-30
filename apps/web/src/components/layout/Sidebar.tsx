@@ -5,10 +5,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { listApprovals } from "@/lib/api-client/approvals";
+import { unreadCount } from "@/lib/api-client/notifications";
 import { cn } from "@/src/lib/cn";
 import { NAV_ITEMS } from "@/src/lib/nav";
 
 const PENDING_APPROVALS_POLL_MS = 15_000;
+const UNREAD_NOTIFICATIONS_POLL_MS = 15_000;
 
 function usePendingApprovalsCount(): number {
   const [count, setCount] = useState(0);
@@ -32,9 +34,32 @@ function usePendingApprovalsCount(): number {
   return count;
 }
 
+function useUnreadNotificationsCount(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    async function poll() {
+      try {
+        const n = await unreadCount();
+        if (!cancelled) setCount(n);
+      } catch {
+        // the sidebar badge is a convenience, never worth surfacing an error for
+      }
+    }
+    poll();
+    const interval = setInterval(poll, UNREAD_NOTIFICATIONS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+  return count;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const pendingApprovals = usePendingApprovalsCount();
+  const unreadNotifications = useUnreadNotificationsCount();
 
   return (
     <nav
@@ -67,6 +92,11 @@ export function Sidebar() {
                 {item.href === "/approvals" && pendingApprovals > 0 && (
                   <span className="ml-2 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
                     {pendingApprovals}
+                  </span>
+                )}
+                {item.href === "/notifications" && unreadNotifications > 0 && (
+                  <span className="ml-2 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
+                    {unreadNotifications}
                   </span>
                 )}
               </Link>
