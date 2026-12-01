@@ -180,6 +180,18 @@ and JSON (with live validation, save-draft, versions, restore) already give full
 coverage of the same workflow; adding the two libraries and wiring them to the existing state is
 the next increment, not a redesign.
 
+## MCP endpoints (SPEC-013)
+
+**Known gap:** `/mcp` (the endpoints list, create wizard, and endpoint detail with the **Try it**
+panel, calls log, rotate-token and disable/delete actions from R10) was not built in this change.
+The backend (`apps/api/routes/mcp_endpoints.py`, `docs/api/endpoints/mcp.md`) and the MCP server
+itself (`apps/mcp`, `docs/architecture/mcp.md`) are fully implemented and usable today from
+`curl`/the generated OpenAPI doc/an MCP client — same reason as SPEC-012's Practice tab above:
+`apps/web` has no `node_modules` installed in the environment this change was built in, so no page
+could be written and verified against a running dev server, and `make client`/Playwright coverage
+could not be regenerated either. Building `/mcp` against the generated client is the next
+increment's remaining R10/AC11 work.
+
 ## Theming
 Light/dark via CSS variables on `:root`, redefined under `@media (prefers-color-scheme: dark)` and
 again under `:root[data-theme="dark"]` for an explicit override (`app/globals.css`). A small inline
@@ -206,3 +218,5 @@ the agent page's **Practice** tab (R11) or regenerate the TS client/Playwright c
 change — `apps/web` has no node_modules installed in the environment this was built in. The
 backend is fully usable from `curl`/the generated OpenAPI doc today; the UI page and `make client`
 are tracked as the remaining R11/AC14 work for a follow-up change.
+
+SPEC-013 (MCP channel) is in the same position: see "MCP endpoints (SPEC-013)" above.

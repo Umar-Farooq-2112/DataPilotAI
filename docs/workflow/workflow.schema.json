@@ -1019,6 +1019,67 @@
       "title": "ManualOutput",
       "type": "object"
     },
+    "McpWriteV1Config": {
+      "$id": "#/$defs/McpWriteV1Config",
+      "additionalProperties": false,
+      "properties": {
+        "allowed_tables": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Tables",
+          "type": "array"
+        },
+        "approval": {
+          "default": "always",
+          "pattern": "^(always|auto_if_rows_under:\\d+)$",
+          "title": "Approval",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "sql": {
+          "minLength": 1,
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "McpWriteConfig",
+      "type": "object"
+    },
+    "McpWriteV1Output": {
+      "$id": "#/$defs/McpWriteV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "affected_rows": {
+          "title": "Affected Rows",
+          "type": "integer"
+        },
+        "undo_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Undo Ref"
+        }
+      },
+      "required": [
+        "affected_rows"
+      ],
+      "title": "McpWriteOutput",
+      "type": "object"
+    },
     "NodeEntry": {
       "additionalProperties": false,
       "properties": {
@@ -1906,6 +1967,12 @@
       "config": "#/$defs/ManualV1Config",
       "kind": "trigger",
       "output": "#/$defs/ManualV1Output",
+      "version": 1
+    },
+    "mcp_write": {
+      "config": "#/$defs/McpWriteV1Config",
+      "kind": "block",
+      "output": "#/$defs/McpWriteV1Output",
       "version": 1
     },
     "notify": {

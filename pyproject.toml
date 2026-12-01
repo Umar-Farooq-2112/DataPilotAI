@@ -25,6 +25,7 @@ dependencies = [
     "httpx>=0.29.0",
     "jsonschema>=4.26.0",
     "aiosmtplib>=3.0.2",
+    "mcp>=1.9.0",
 ]
 
 [dependency-groups]

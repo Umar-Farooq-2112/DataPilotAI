@@ -53,6 +53,7 @@ import core.blocks.db_read as _db_read  # noqa: E402,F401
 import core.blocks.db_write as _db_write  # noqa: E402,F401
 import core.blocks.decide as _decide  # noqa: E402,F401
 import core.blocks.for_each as _for_each  # noqa: E402,F401
+import core.blocks.mcp_write as _mcp_write  # noqa: E402,F401
 import core.blocks.notify as _notify  # noqa: E402,F401
 
 # SPEC-007 R18: registers `_test_sleep`/`_test_effect`/`_test_fail` only when `APP_ENV=test` (the

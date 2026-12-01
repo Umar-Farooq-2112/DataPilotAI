@@ -50,6 +50,7 @@ format. Prefixes (single source of truth: the `IdKind` literal in `core/common/i
 | `runs` | `run` | | `channel_endpoints` | `ep` |
 | `steps` | `stp` | | `audit_log` | `aud` |
 | `step_attempts` | `att` | | `test_effects` | `se` (shares `side_effects`' prefix) |
+| `practice_reports` | `prep` | | `mcp_calls` | `mcp` |
 
 ## Identity
 | Table | Columns | Constraints |
@@ -104,13 +105,14 @@ DEFERRED`, so a transaction can insert either row first.
 | `notification_channels` | project_id, type `text not null`, name `text not null`, config `jsonb not null default '{}'` | `type CHECK IN ('email','webhook')`; unique `(project_id, name)` |
 | `notifications` | run_id (nullable), channel_type `text not null`, kind `text not null`, title `text not null`, body `text` (nullable), payload `jsonb not null default '{}'`, status `text not null default 'unread'` | `channel_type CHECK IN ('email','webhook','in_app')`; `status CHECK IN ('unread','read','sent','failed')`; index `(tenant_id, status, created_at DESC)` |
 | `channel_endpoints` | project_id, connection_id, type `text not null`, scope `jsonb not null default '{}'`, token_hash `text not null` (hash only, never the token), enabled `boolean not null default true` | `type CHECK IN ('mcp')` |
+| `mcp_calls` | endpoint_id, tool `text not null`, source `text not null`, status `text not null`, duration_ms `integer not null`, row_count `integer` (nullable), error_code `text` (nullable), args_hash `text not null` (arguments themselves are never stored, SPEC-013 R9) | `source CHECK IN ('mcp','ui')`; `status CHECK IN ('ok','error','blocked','rate_limited','pending_approval')`; index `(endpoint_id, created_at DESC)`; append-only: no `updated_at`; 30-day retention via a scheduler cleanup job |
 | `audit_log` | actor `text not null`, action `text not null`, subject_type `text not null`, subject_id `text not null`, details `jsonb not null default '{}'` | index `(subject_type, subject_id)`; index `(tenant_id, created_at DESC)`; append-only: no `updated_at` |
 
 ## Foreign key rules
 | On delete | Foreign keys |
 | --- | --- |
 | **RESTRICT** (history and ownership are never silently removed) | every table's `tenant_id` → `tenants.id` (the blanket rule; `projects.tenant_id` is the one R4 calls out explicitly, but it applies uniformly); `connections.project_id`, `agents.project_id`, `agents.connection_id`, `runs.agent_id`, `runs.workflow_id`, `undo_log.step_id`, `undo_log.connection_id`; `notification_channels.project_id`, `channel_endpoints.project_id` (not explicitly listed in SPEC-002 R5, defaulted to RESTRICT for the same ownership reason) |
-| **CASCADE** | `schema_snapshots.connection_id`, `knowledge_items.connection_id`, `suggestions.connection_id`, `workflows.agent_id`, `triggers.agent_id`, `steps.run_id`, `steps.parent_step_id` (self FK, SPEC-007 R1), `step_queue.step_id`, `step_attempts.step_id` (SPEC-007 R1), `side_effects.step_id`, `approvals.run_id`, `approvals.step_id`, `channel_endpoints.connection_id` |
+| **CASCADE** | `schema_snapshots.connection_id`, `knowledge_items.connection_id`, `suggestions.connection_id`, `workflows.agent_id`, `triggers.agent_id`, `steps.run_id`, `steps.parent_step_id` (self FK, SPEC-007 R1), `step_queue.step_id`, `step_attempts.step_id` (SPEC-007 R1), `side_effects.step_id`, `approvals.run_id`, `approvals.step_id`, `channel_endpoints.connection_id`, `mcp_calls.endpoint_id` |
 | **SET NULL** (the cost ledger and notifications must outlive runs) | `knowledge_items.snapshot_id`, `suggestions.built_agent_id`, `agents.current_workflow_id` (also deferrable), `cost_entries.run_id`, `cost_entries.step_id`, `notifications.run_id` |
 
 ## Indexes that matter

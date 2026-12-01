@@ -19,6 +19,7 @@ from apps.api.routes import (
     connections,
     knowledge_map,
     llm,
+    mcp_endpoints,
     notification_channels,
     notifications,
     practice,
@@ -60,4 +61,5 @@ def create_app() -> FastAPI:
     app.include_router(notification_channels.router)
     app.include_router(notifications.router)
     app.include_router(practice.router)
+    app.include_router(mcp_endpoints.router)
     return app

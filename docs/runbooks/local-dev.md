@@ -77,6 +77,27 @@ curl http://localhost:8000/v1/connections/<id>/knowledge-map      # summary once
 curl "http://localhost:8000/v1/knowledge-items?connection_id=<id>&kind=rule"
 ```
 
+## Connecting an MCP client (SPEC-013)
+There is no `/mcp` page yet (R10 is not built); create an endpoint through the API, then point an
+MCP client at it. The token is shown **only** in the create response.
+```bash
+curl -X POST http://localhost:8000/v1/mcp-endpoints \
+  -H "Content-Type: application/json" -H "X-CSRF-Token: <token>" --cookie "dp_session=<...>" \
+  -d '{"connection_id": "conn_...", "name": "Local test", "tables": ["public.customer"]}'
+# -> 201 {"id": "ep_...", "url": "http://localhost:8001/mcp/ep_...", "token": "dp_mcp_...", "tools": [...]}
+```
+Any MCP client that supports Streamable HTTP can connect with that `url` and an
+`Authorization: Bearer <token>` header - a generic config block, as a template:
+```json
+{"mcpServers": {"datapilot": {"url": "http://localhost:8001/mcp/ep_...",
+                               "headers": {"Authorization": "Bearer dp_mcp_..."}}}}
+```
+This is a template, not a guarantee: confirm the exact client configuration (this JSON shape, a
+different one, or a CLI flag) in your specific client's current documentation - client
+configuration shapes change independently of this runbook, and so does the official Python SDK's
+own client construction API. Test a tool without any client at all through the admin API's
+`POST /v1/mcp-endpoints/{id}/test-call`, which runs the same code path.
+
 ## Resetting the environment
 ```bash
 make down                       # stop and remove containers

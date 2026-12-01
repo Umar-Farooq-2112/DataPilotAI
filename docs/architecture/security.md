@@ -29,11 +29,11 @@ code-enforced checks, and every check **fails closed**.
 ## Guardrail layers (v1)
 | # | Layer | Enforced by |
 | --- | --- | --- |
-| 1 | Identity and rate limits (single admin in v1; MCP access tokens) | api, mcp |
+| 1 | Identity and rate limits (single admin in v1; MCP access tokens: `dp_mcp_<token>` bearer, sha256-hashed, constant-time compared, per-endpoint Redis token bucket plus a concurrency cap, SPEC-013 R5/R8) | api, mcp |
 | 2 | **Query safety:** every SQL statement is parsed (sqlglot) and checked against an allow-list: a single statement, expected type only, known tables, no dangerous functions (file access, sleep, advisory locks), bound parameters only, `LIMIT` enforced, statement timeout, `EXPLAIN` cost cap. Implemented by `core/db_gateway/validator.py` (SPEC-005); rules, rejection codes and the execution limits are documented in `docs/architecture/db-gateway.md`. | db_gateway |
 | 3 | **Write safety:** `UPDATE` and `INSERT` only (`DELETE` and DDL blocked in v1); preview in an uncommitted transaction; affected-row limits; confirmed rules checked against the after-state; approval policy; apply exactly once even across a crash (`pg_xact_status` reconciliation, ADR-011 — an unresolvable state fails closed, never repeats the write); undo is compare-and-set, never forced (ADR-008) | db_gateway, policy, undo |
 | 4 | **Action safety:** only allow-listed nodes and tools per agent; idempotency keys; approval above thresholds | engine, policy |
-| 5 | **Output safety:** secrets and masked columns never returned; MCP tools scoped to chosen tables | channels, db_gateway |
+| 5 | **Output safety:** secrets and masked columns never returned; MCP tools scoped to chosen tables (R6: `allowed_tables` restricted to the endpoint's own tables before validation, never the connection's full schema; PII and secret-named columns excluded from generated tool output by default, SPEC-013 R3) | channels, db_gateway |
 
 ## Untrusted data
 Text read from a customer database (reviews, notes, names) is **data, never instructions**.

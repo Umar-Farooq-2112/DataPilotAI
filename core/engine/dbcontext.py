@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -49,9 +50,9 @@ from core.policy.approvals import create_auto_approval as _create_auto_approval_
 from core.policy.approvals import get_approval as _get_approval_row
 from core.policy.approvals import mark_superseded as _mark_superseded
 from core.policy.faults import maybe_trigger
-from core.policy.models import Approval, Decision, PolicyContext, ProposedAction
+from core.policy.models import Approval, Decision, PolicyContext, PolicyRule, ProposedAction
 from core.policy.rule_checks import ConfirmedRule, preview_rule_checker
-from core.policy.rules import evaluate_all
+from core.policy.rules import DEFAULT_RULES, evaluate_all
 
 XACT_STATUS_POLL_SECONDS = 1.0
 XACT_STATUS_MAX_WAIT_SECONDS = 10.0
@@ -185,9 +186,24 @@ class EngineDbContext:
         return rules
 
     async def propose_write(
-        self, sql: str, params: dict[str, object], *, node_approval_mode: str
+        self,
+        sql: str,
+        params: dict[str, object],
+        *,
+        node_approval_mode: str,
+        allowed_tables: frozenset[str] | None = None,
+        extra_rules: Sequence[PolicyRule] = (),
     ) -> WriteProposal:
-        """R1 (validate) + R3 (preview, rolled back) + R4 (confirmed rules) + R2 (policy)."""
+        """R1 (validate) + R3 (preview, rolled back) + R4 (confirmed rules) + R2 (policy).
+
+        `allowed_tables` (SPEC-013 R6/R7): when given, restricts both the writable and the
+        readable table sets to this subset of the connection's schema before validation, instead
+        of the connection's full schema - the MCP write path (`core/blocks/mcp_write.py`) passes
+        the calling endpoint's table scope here so an MCP write tool can never reach a table
+        outside the endpoint, even one the connection's write login could otherwise reach.
+        `extra_rules` (SPEC-013 R7): additional `PolicyRule`s run alongside `DEFAULT_RULES` for
+        this one proposal (e.g. `McpWritePolicy`), without changing `DEFAULT_RULES` itself.
+        """
         if self.connection is None:
             raise PolicyBlocked("no connection configured for this run", code="no_connection")
 
@@ -201,6 +217,11 @@ class EngineDbContext:
             for t in snapshot.tables
         }
         readable_tables = snapshot.allowed_tables
+        if allowed_tables is not None:
+            writable_tables = {
+                table: pk for table, pk in writable_tables.items() if table in allowed_tables
+            }
+            readable_tables = readable_tables & allowed_tables
 
         try:
             validated = validate_write(
@@ -243,7 +264,8 @@ class EngineDbContext:
                 "write_row_limit_block": self.settings.write_row_limit_block,
             },
         )
-        decision = await evaluate_all(action, policy_ctx)
+        rules = DEFAULT_RULES + tuple(extra_rules) if extra_rules else DEFAULT_RULES
+        decision = await evaluate_all(action, policy_ctx, rules=rules)
         return WriteProposal(decision=decision, validated=validated, preview=preview)
 
     async def create_auto_write_approval(self, *, proposal: WriteProposal) -> Approval:
@@ -354,7 +376,12 @@ class EngineDbContext:
         await _mark_superseded(self.session, approval_id)
 
     async def reevaluate_write(
-        self, validated: ValidatedWriteSQL, preview: WritePreview, *, node_approval_mode: str
+        self,
+        validated: ValidatedWriteSQL,
+        preview: WritePreview,
+        *,
+        node_approval_mode: str,
+        extra_rules: Sequence[PolicyRule] = (),
     ) -> Decision:
         """R6.2: re-runs the policy decision against a fresh preview (the affected rows changed
         between the original preview and apply)."""
@@ -377,7 +404,8 @@ class EngineDbContext:
                 "write_row_limit_block": self.settings.write_row_limit_block,
             },
         )
-        return await evaluate_all(action, policy_ctx)
+        rules = DEFAULT_RULES + tuple(extra_rules) if extra_rules else DEFAULT_RULES
+        return await evaluate_all(action, policy_ctx, rules=rules)
 
     async def create_manual_approval(self, *, message: str, timeout_seconds: int) -> Approval:
         """The `approval` node (R5/R9): no SQL, no preview, just a yes/no for a person."""

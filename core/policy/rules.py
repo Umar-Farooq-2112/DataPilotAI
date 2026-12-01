@@ -215,6 +215,35 @@ class NodeApprovalPolicy:
         return _allow()
 
 
+class McpWritePolicy:
+    """SPEC-013 R7: writes made through an MCP write tool are never auto-applied beyond
+    `write_row_limit_approve`, even though an ordinary agent write may be approved for up to
+    `write_row_limit_block` rows. Added only to the rule list `core.engine.dbcontext.
+    EngineDbContext.propose_write` uses for MCP-originated writes (`core/blocks/mcp_write.py`),
+    never to `DEFAULT_RULES`, so it has no effect on ordinary workflow `db_write` steps."""
+
+    name = "McpWritePolicy"
+
+    async def evaluate(self, action: ProposedAction, ctx: PolicyContext) -> Decision:
+        if action.kind != "db_write":
+            return _allow()
+        affected = action.details.get("affected_count", 0)
+        limit = ctx.settings.get("write_row_limit_approve", 1_000)
+        if affected > limit:
+            return Decision(
+                result="block",
+                reasons=(
+                    Reason(
+                        rule=self.name,
+                        code="mcp_row_limit",
+                        message=f"{affected} rows affected, over the MCP write cap of {limit}",
+                        details={"affected_count": affected, "limit": limit},
+                    ),
+                ),
+            )
+        return _allow()
+
+
 DEFAULT_RULES: tuple[PolicyRule, ...] = (
     ReadOnlyByDefault(),
     SqlAllowList(),
@@ -275,6 +304,7 @@ __all__ = [
     "RowLimit",
     "ConfirmedRules",
     "NodeApprovalPolicy",
+    "McpWritePolicy",
     "DEFAULT_RULES",
     "evaluate_all",
 ]

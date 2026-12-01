@@ -1,0 +1,557 @@
+"""MCP endpoint management API (SPEC-013 R4), under `require_admin`."""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from apps.api.deps import AuthenticatedUser, require_admin, tenant_db_session
+from apps.api.errors import ApiError
+from core.analyzer.models import KnowledgeItem
+from core.builder.knowledge_map import KnowledgeMap, build_knowledge_map
+from core.channels.mcp import execute as mcp_execute
+from core.channels.mcp import generator
+from core.channels.mcp.calls import CallStatus, record_call
+from core.channels.mcp.token import generate_token, hash_token
+from core.channels.mcp.tool_spec import ToolSpec
+from core.channels.models import ChannelEndpoint, McpCall
+from core.common.audit import record_audit
+from core.common.db import get_session_factory
+from core.common.secrets import get_secrets_store
+from core.common.settings import get_settings
+from core.common.tenancy import get_tenant_id, tenant_select
+from core.connectors.base import SchemaSnapshot
+from core.db_gateway import gateway
+from core.db_gateway.gateway import ConnectionNotFound
+from core.db_gateway.validator import SqlRejected, validate_write
+
+router = APIRouter(
+    prefix="/v1/mcp-endpoints", tags=["mcp-endpoints"], dependencies=[Depends(require_admin)]
+)
+
+SessionDep = Annotated[AsyncSession, Depends(tenant_db_session)]
+UserDep = Annotated[AuthenticatedUser, Depends(require_admin)]
+
+MAX_RATE_LIMIT_PER_MIN = 6_000
+
+
+class EndpointNotFound(LookupError):
+    pass
+
+
+# ---- Schemas --------------------------------------------------------------------------------
+
+
+class ToolIn(BaseModel):
+    """A hand-written or suggestion-derived write tool, as given to `POST /v1/mcp-endpoints`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    description: str
+    sql: str
+    params_schema: dict[str, Any] = Field(default_factory=dict)
+    columns: list[str] = Field(default_factory=list)
+    write_policy: str = "always"
+
+
+class McpEndpointCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: str
+    name: str = Field(min_length=1, max_length=100)
+    tables: list[str] = Field(min_length=1)
+    tools: list[ToolIn] = Field(default_factory=list)
+    include_query_tool: bool = False
+    acknowledge_write_tools: bool = False
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=MAX_RATE_LIMIT_PER_MIN)
+
+
+class ToolOut(BaseModel):
+    name: str
+    description: str
+    kind: str
+    tables: list[str]
+    max_rows: int
+    columns: list[str]
+    write_policy: str
+    enabled: bool
+    params_schema: dict[str, Any]
+    sql: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class McpEndpointOut(BaseModel):
+    id: str
+    connection_id: str
+    name: str
+    enabled: bool
+    url: str
+    rate_limit_per_min: int
+    read_tool_count: int
+    write_tool_count: int
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, endpoint: ChannelEndpoint, *, public_url: str) -> McpEndpointOut:
+        scope = endpoint.scope
+        tools = scope.get("tools", [])
+        return cls(
+            id=endpoint.id,
+            connection_id=endpoint.connection_id,
+            name=scope.get("name", ""),
+            enabled=endpoint.enabled,
+            url=f"{public_url}/mcp/{endpoint.id}",
+            rate_limit_per_min=scope.get(
+                "rate_limit_per_min", get_settings().mcp_rate_limit_per_min
+            ),
+            read_tool_count=sum(1 for t in tools if t.get("kind") == "read"),
+            write_tool_count=sum(1 for t in tools if t.get("kind") == "write"),
+            created_at=endpoint.created_at,
+        )
+
+
+class McpEndpointDetailOut(McpEndpointOut):
+    tools: list[ToolOut]
+
+
+class McpEndpointCreateResponse(McpEndpointDetailOut):
+    token: str
+
+
+class McpEndpointListOut(BaseModel):
+    endpoints: list[McpEndpointOut]
+
+
+class McpEndpointPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=MAX_RATE_LIMIT_PER_MIN)
+    tool_descriptions: dict[str, str] | None = None
+    tool_enabled: dict[str, bool] | None = None
+
+
+class RotateTokenResponse(BaseModel):
+    token: str
+
+
+class McpCallOut(BaseModel):
+    id: str
+    tool: str
+    source: str
+    status: str
+    duration_ms: int
+    row_count: int | None
+    error_code: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, call: McpCall) -> McpCallOut:
+        return cls(
+            id=call.id,
+            tool=call.tool,
+            source=call.source,
+            status=call.status,
+            duration_ms=call.duration_ms,
+            row_count=call.row_count,
+            error_code=call.error_code,
+            created_at=call.created_at,
+        )
+
+
+class McpCallListOut(BaseModel):
+    calls: list[McpCallOut]
+    next_before_id: str | None = None
+
+
+class TestCallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class TestCallResponse(BaseModel):
+    status: str
+    rows: list[list[Any]] | None = None
+    columns: list[str] | None = None
+    row_count: int | None = None
+    truncated: bool | None = None
+    run_id: str | None = None
+    approval_id: str | None = None
+    affected_rows: int | None = None
+    message: str | None = None
+    error_code: str | None = None
+    duration_ms: int = 0
+
+
+# ---- Helpers ---------------------------------------------------------------------------------
+
+
+async def _get_endpoint_or_404(session: AsyncSession, endpoint_id: str) -> ChannelEndpoint:
+    result = await session.execute(
+        tenant_select(ChannelEndpoint).where(ChannelEndpoint.id == endpoint_id)
+    )
+    endpoint = result.scalars().first()
+    if endpoint is None:
+        raise ApiError(404, "not_found", f"MCP endpoint {endpoint_id!r} not found")
+    return endpoint
+
+
+def _tool_specs_from_scope(endpoint: ChannelEndpoint) -> list[ToolSpec]:
+    return [ToolSpec.model_validate(t) for t in endpoint.scope.get("tools", [])]
+
+
+async def _load_knowledge_map(
+    session: AsyncSession, connection_id: str, snapshot_id: str | None
+) -> KnowledgeMap | None:
+    items_result = await session.execute(
+        tenant_select(KnowledgeItem).where(KnowledgeItem.connection_id == connection_id)
+    )
+    items = items_result.scalars().all()
+    if not items:
+        return None
+    return build_knowledge_map(connection_id, snapshot_id, items)
+
+
+# ---- Routes ----------------------------------------------------------------------------------
+
+
+@router.post(
+    "", response_model=McpEndpointCreateResponse, status_code=201, name="create_mcp_endpoint"
+)
+async def create_mcp_endpoint_route(
+    body: McpEndpointCreateRequest, session: SessionDep, user: UserDep
+) -> McpEndpointCreateResponse:
+    settings = get_settings()
+    secrets = get_secrets_store()
+    try:
+        connection = await gateway.get_connection(session, body.connection_id)
+    except ConnectionNotFound as exc:
+        raise ApiError(404, "not_found", f"connection {body.connection_id!r} not found") from exc
+
+    snapshot_row = await gateway.get_latest_schema_snapshot(session, connection.id)
+    if snapshot_row is None:
+        snapshot_row = await gateway.create_schema_snapshot(session, secrets, connection)
+    snapshot = SchemaSnapshot.model_validate(snapshot_row.snapshot)
+    tables_by_name = {t.qualified_name: t for t in snapshot.tables}
+
+    for table_name in body.tables:
+        if table_name not in tables_by_name:
+            raise ApiError(422, "unknown_table", f"table {table_name!r} is not in this connection")
+    allowed_tables = frozenset(body.tables)
+
+    knowledge_map = await _load_knowledge_map(session, connection.id, snapshot_row.id)
+
+    generated: list[ToolSpec] = []
+    warnings_by_tool: dict[str, tuple[str, ...]] = {}
+    for table_name in body.tables:
+        for generated_tool in generator.generate_tools_for_table(
+            tables_by_name[table_name], knowledge_map=knowledge_map
+        ):
+            generated.append(generated_tool.spec)
+            if generated_tool.warnings:
+                warnings_by_tool[generated_tool.spec.name] = generated_tool.warnings
+
+    if body.include_query_tool:
+        generated.append(generator.build_query_tool(tuple(body.tables)))
+
+    write_tools: list[ToolSpec] = []
+    if body.tools:
+        if not body.acknowledge_write_tools:
+            raise ApiError(
+                422, "acknowledgment_required", "set acknowledge_write_tools to add write tools"
+            )
+        if connection.write_secret_ref is None:
+            raise ApiError(422, "no_write_login", "this connection has no write login configured")
+        writable_tables = {
+            t.qualified_name: (t.primary_key.columns if t.primary_key else ())
+            for t in snapshot.tables
+            if t.qualified_name in allowed_tables
+        }
+        readable_tables = snapshot.allowed_tables & allowed_tables
+        for tool_in in body.tools:
+            try:
+                validate_write(
+                    tool_in.sql,
+                    writable_tables=writable_tables,
+                    readable_tables=readable_tables,
+                    params={k: None for k in tool_in.params_schema.get("properties", {})},
+                )
+            except SqlRejected as exc:
+                raise ApiError(422, exc.code, f"tool {tool_in.name!r}: {exc.message}") from exc
+            write_tools.append(
+                ToolSpec(
+                    name=tool_in.name,
+                    description=tool_in.description,
+                    kind="write",
+                    sql=tool_in.sql,
+                    params_schema=_normalize_params_schema(tool_in.params_schema),
+                    tables=tuple(allowed_tables),
+                    columns=tuple(tool_in.columns),
+                    write_policy=tool_in.write_policy,
+                )
+            )
+        write_tools.append(generator.build_write_status_tool())
+
+    all_tools = generated + write_tools
+    token = generate_token()
+    endpoint = ChannelEndpoint(
+        id=_new_endpoint_id(),
+        tenant_id=get_tenant_id(),
+        project_id=connection.project_id,
+        connection_id=connection.id,
+        type="mcp",
+        scope={
+            "name": body.name,
+            "tables": body.tables,
+            "tools": [
+                {**t.model_dump(mode="json"), "warnings": list(warnings_by_tool.get(t.name, ()))}
+                for t in all_tools
+            ],
+            "include_query_tool": body.include_query_tool,
+            "rate_limit_per_min": body.rate_limit_per_min or settings.mcp_rate_limit_per_min,
+        },
+        token_hash=hash_token(token),
+        enabled=True,
+    )
+    session.add(endpoint)
+    await session.flush()
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.create",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"connection_id": connection.id, "tables": body.tables},
+    )
+    out = McpEndpointOut.from_model(endpoint, public_url=settings.mcp_public_url)
+    return McpEndpointCreateResponse(
+        **out.model_dump(),
+        tools=[_tool_out(t, endpoint) for t in all_tools],
+        token=token,
+    )
+
+
+def _tool_out(tool: ToolSpec, endpoint: ChannelEndpoint) -> ToolOut:
+    stored: dict[str, Any] = next(
+        (t for t in endpoint.scope.get("tools", []) if t.get("name") == tool.name), {}
+    )
+    return ToolOut(
+        name=tool.name,
+        description=tool.description,
+        kind=tool.kind,
+        tables=list(tool.tables),
+        max_rows=tool.max_rows,
+        columns=list(tool.columns),
+        write_policy=tool.write_policy,
+        enabled=tool.enabled,
+        params_schema=tool.params_schema,
+        sql=tool.sql,
+        warnings=list(stored.get("warnings", [])),
+    )
+
+
+def _normalize_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Tightens a hand-written/suggestion-derived `params_schema` to R2's shape
+    (`additionalProperties: false`, typed/bounded properties) when it isn't already: an untyped
+    property (`{}`, as `status_update_tool`'s suggestion spec produces for an id column) becomes
+    a bounded string."""
+    properties = dict(schema.get("properties", {}))
+    for name, prop in list(properties.items()):
+        if not prop:
+            properties[name] = {"type": "string", "maxLength": 255}
+        elif prop.get("type") == "string" and "maxLength" not in prop:
+            properties[name] = {**prop, "maxLength": 255}
+        elif prop.get("type") in ("integer", "number") and not (
+            "minimum" in prop or "maximum" in prop
+        ):
+            properties[name] = {**prop, "minimum": -(2**63), "maximum": 2**63 - 1}
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": schema.get("required", list(properties)),
+        "additionalProperties": False,
+    }
+
+
+def _new_endpoint_id() -> str:
+    from core.common.ids import new_id
+
+    return new_id("ep")
+
+
+@router.get("", response_model=McpEndpointListOut)
+async def list_mcp_endpoints_route(session: SessionDep) -> McpEndpointListOut:
+    settings = get_settings()
+    result = await session.execute(
+        tenant_select(ChannelEndpoint).order_by(ChannelEndpoint.created_at.desc())
+    )
+    endpoints = result.scalars().all()
+    return McpEndpointListOut(
+        endpoints=[
+            McpEndpointOut.from_model(e, public_url=settings.mcp_public_url) for e in endpoints
+        ]
+    )
+
+
+@router.get("/{endpoint_id}", response_model=McpEndpointDetailOut)
+async def get_mcp_endpoint_route(endpoint_id: str, session: SessionDep) -> McpEndpointDetailOut:
+    settings = get_settings()
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    tools = _tool_specs_from_scope(endpoint)
+    out = McpEndpointOut.from_model(endpoint, public_url=settings.mcp_public_url)
+    return McpEndpointDetailOut(**out.model_dump(), tools=[_tool_out(t, endpoint) for t in tools])
+
+
+@router.patch("/{endpoint_id}", response_model=McpEndpointDetailOut)
+async def patch_mcp_endpoint_route(
+    endpoint_id: str, body: McpEndpointPatchRequest, session: SessionDep, user: UserDep
+) -> McpEndpointDetailOut:
+    settings = get_settings()
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    scope = dict(endpoint.scope)
+    tools = list(scope.get("tools", []))
+
+    if body.enabled is not None:
+        endpoint.enabled = body.enabled
+    if body.rate_limit_per_min is not None:
+        scope["rate_limit_per_min"] = body.rate_limit_per_min
+    if body.tool_descriptions:
+        for tool in tools:
+            if tool["name"] in body.tool_descriptions:
+                tool["description"] = body.tool_descriptions[tool["name"]]
+    if body.tool_enabled:
+        for tool in tools:
+            if tool["name"] in body.tool_enabled:
+                tool["enabled"] = body.tool_enabled[tool["name"]]
+    scope["tools"] = tools
+    endpoint.scope = scope
+    await session.flush()
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.update",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"changes": body.model_dump(exclude_none=True)},
+    )
+    out = McpEndpointOut.from_model(endpoint, public_url=settings.mcp_public_url)
+    return McpEndpointDetailOut(
+        **out.model_dump(),
+        tools=[_tool_out(t, endpoint) for t in _tool_specs_from_scope(endpoint)],
+    )
+
+
+@router.delete("/{endpoint_id}", status_code=204)
+async def delete_mcp_endpoint_route(endpoint_id: str, session: SessionDep, user: UserDep) -> None:
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    await session.delete(endpoint)
+    await session.flush()
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.delete",
+        subject_type="channel_endpoint",
+        subject_id=endpoint_id,
+        details={},
+    )
+
+
+@router.post("/{endpoint_id}/rotate-token", response_model=RotateTokenResponse)
+async def rotate_mcp_endpoint_token_route(
+    endpoint_id: str, session: SessionDep, user: UserDep
+) -> RotateTokenResponse:
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    token = generate_token()
+    endpoint.token_hash = hash_token(token)
+    await session.flush()
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.rotate_token",
+        subject_type="channel_endpoint",
+        subject_id=endpoint_id,
+        details={},
+    )
+    return RotateTokenResponse(token=token)
+
+
+@router.get("/{endpoint_id}/calls", response_model=McpCallListOut)
+async def list_mcp_calls_route(
+    endpoint_id: str, session: SessionDep, before_id: str | None = None, limit: int = 50
+) -> McpCallListOut:
+    await _get_endpoint_or_404(session, endpoint_id)
+    stmt = tenant_select(McpCall).where(McpCall.endpoint_id == endpoint_id)
+    if before_id is not None:
+        cursor = await session.get(McpCall, before_id)
+        if cursor is not None:
+            stmt = stmt.where(McpCall.created_at < cursor.created_at)
+    stmt = stmt.order_by(McpCall.created_at.desc(), McpCall.id.desc()).limit(limit)
+    calls = (await session.execute(stmt)).scalars().all()
+    next_before_id = calls[-1].id if len(calls) == limit else None
+    return McpCallListOut(
+        calls=[McpCallOut.from_model(c) for c in calls], next_before_id=next_before_id
+    )
+
+
+@router.post("/{endpoint_id}/test-call", response_model=TestCallResponse)
+async def test_call_mcp_endpoint_route(
+    endpoint_id: str, body: TestCallRequest, session: SessionDep, user: UserDep
+) -> TestCallResponse:
+    settings = get_settings()
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    tools = {t.name: t for t in _tool_specs_from_scope(endpoint)}
+    tool = tools.get(body.tool)
+    if tool is None or not tool.enabled:
+        raise ApiError(404, "not_found", f"tool {body.tool!r} not found on this endpoint")
+
+    connection = await gateway.get_connection(session, endpoint.connection_id)
+    secrets = get_secrets_store()
+    session_factory = get_session_factory()
+    started = time.monotonic()
+    outcome = await mcp_execute.dispatch_tool_call(
+        session,
+        session_factory,
+        secrets,
+        settings,
+        connection,
+        endpoint_id=endpoint_id,
+        tool=tool,
+        arguments=body.arguments,
+    )
+    duration_ms = int((time.monotonic() - started) * 1000)
+    call_status: CallStatus = "ok" if outcome.status == "processing" else outcome.status
+    await record_call(
+        session,
+        endpoint_id=endpoint_id,
+        tool=tool.name,
+        source="ui",
+        status=call_status,
+        duration_ms=duration_ms,
+        row_count=outcome.row_count,
+        error_code=outcome.error_code,
+        arguments=body.arguments,
+    )
+    return TestCallResponse(
+        status=outcome.status,
+        rows=outcome.rows,
+        columns=list(outcome.columns) if outcome.columns is not None else None,
+        row_count=outcome.row_count,
+        truncated=outcome.truncated,
+        run_id=outcome.run_id,
+        approval_id=outcome.approval_id,
+        affected_rows=outcome.affected_rows,
+        message=outcome.message,
+        error_code=outcome.error_code,
+        duration_ms=duration_ms,
+    )
+
+
+__all__ = ["router"]
