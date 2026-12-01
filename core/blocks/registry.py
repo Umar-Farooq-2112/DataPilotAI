@@ -59,6 +59,7 @@ import core.blocks.notify as _notify  # noqa: E402,F401
 # guard lives inside the module itself, not here, so this import is always safe to make).
 import core.blocks.testing as _testing  # noqa: E402,F401
 import core.blocks.transform as _transform  # noqa: E402,F401
+import core.builder.nodes as _builder_nodes  # noqa: E402,F401
 import core.triggers.manual as _manual  # noqa: E402,F401
 import core.triggers.schedule as _schedule  # noqa: E402,F401
 

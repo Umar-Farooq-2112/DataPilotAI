@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from apps.api.deps import require_admin
 from core.blocks.base import NodeCategory, NodeKind, SideEffect
 from core.blocks.registry import list_nodes
+from core.workflows.lint import lint_workflow
 from core.workflows.validate import validate
 
 router = APIRouter(dependencies=[Depends(require_admin)])
@@ -75,8 +76,16 @@ class ValidateResponse(BaseModel):
 )
 async def validate_workflow(request: ValidateRequest) -> ValidateResponse:
     report = await validate(request.definition)
+    warnings = [IssueModel(path=i.path, code=i.code, message=i.message) for i in report.warnings]
+    if report.valid:
+        # SPEC-011 R7.4/R9: lint only runs on a structurally valid workflow; it is its own
+        # pass (not part of `validate()` itself) since it is advisory, never blocking.
+        warnings.extend(
+            IssueModel(path=i.path, code=i.code, message=i.message)
+            for i in lint_workflow(request.definition)
+        )
     return ValidateResponse(
         valid=report.valid,
         errors=[IssueModel(path=i.path, code=i.code, message=i.message) for i in report.errors],
-        warnings=[IssueModel(path=i.path, code=i.code, message=i.message) for i in report.warnings],
+        warnings=warnings,
     )

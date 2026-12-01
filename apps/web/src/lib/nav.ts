@@ -8,6 +8,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { href: "/connections", label: "Connections", spec: "SPEC-005" },
   { href: "/knowledge-map", label: "Knowledge map", spec: "SPEC-008" },
+  { href: "/suggestions", label: "Suggestions", spec: "SPEC-011" },
   { href: "/agents", label: "Agents", spec: "SPEC-011" },
   { href: "/runs", label: "Runs", spec: "SPEC-007" },
   { href: "/approvals", label: "Approvals", spec: "SPEC-009" },

@@ -89,6 +89,11 @@ class Settings(BaseSettings):
     approval_default_timeout_seconds: int = 7 * 86_400
     undo_batch_size: int = 500
 
+    # core/builder (SPEC-011 R10)
+    suggest_llm_extras: bool = True
+    builder_max_repairs: int = 3
+    builder_max_tables: int = 15
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

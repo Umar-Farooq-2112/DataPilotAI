@@ -142,10 +142,12 @@ Details: [analysis](../knowledge-map/analysis.md).
 
 ### Suggest and build
 1. Builder reads the knowledge map and the node catalog and proposes suggestions (agent, MCP tool,
-   workflow), or takes a plain-English request.
-2. The model returns workflow JSON; `workflows` validates it against node schemas and policy
-   (invalid output is retried with the errors, max 3 tries).
+   workflow), ranked by evidence-backed impact x confidence x feasibility, or takes a plain-English
+   request.
+2. The model returns workflow JSON; `workflows` validates it against node schemas, the real
+   table-scoped SQL checker and policy (invalid output is retried with the errors, max 3 tries).
 3. User reviews the graph, edits JSON if needed, saves a draft version.
+Details: [suggestions and the builder](../knowledge-map/suggestions.md).
 
 ### Practice, publish, run
 1. Practice: engine runs the workflow against a practice copy; a report lists every row it would
