@@ -691,6 +691,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mcp-endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mcp Endpoints Route */
+        get: operations["list_mcp_endpoints_route_v1_mcp_endpoints_get"];
+        put?: never;
+        /** Create Mcp Endpoint */
+        post: operations["create_mcp_endpoint_v1_mcp_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/{endpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mcp Endpoint Route */
+        get: operations["get_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Mcp Endpoint Route */
+        delete: operations["delete_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Mcp Endpoint Route */
+        patch: operations["patch_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__patch"];
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/{endpoint_id}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mcp Calls Route */
+        get: operations["list_mcp_calls_route_v1_mcp_endpoints__endpoint_id__calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/{endpoint_id}/rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate Mcp Endpoint Token Route */
+        post: operations["rotate_mcp_endpoint_token_route_v1_mcp_endpoints__endpoint_id__rotate_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/{endpoint_id}/test-call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Call Mcp Endpoint Route */
+        post: operations["test_call_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__test_call_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nodes": {
         parameters: {
             query?: never;
@@ -1579,6 +1667,156 @@ export interface components {
             /** Marked */
             marked: number;
         };
+        /** McpCallListOut */
+        McpCallListOut: {
+            /** Calls */
+            calls: components["schemas"]["McpCallOut"][];
+            /** Next Before Id */
+            next_before_id?: string | null;
+        };
+        /** McpCallOut */
+        McpCallOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Error Code */
+            error_code: string | null;
+            /** Id */
+            id: string;
+            /** Row Count */
+            row_count: number | null;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Tool */
+            tool: string;
+        };
+        /** McpEndpointCreateRequest */
+        McpEndpointCreateRequest: {
+            /**
+             * Acknowledge Write Tools
+             * @default false
+             */
+            acknowledge_write_tools: boolean;
+            /** Connection Id */
+            connection_id: string;
+            /**
+             * Include Query Tool
+             * @default false
+             */
+            include_query_tool: boolean;
+            /** Name */
+            name: string;
+            /** Rate Limit Per Min */
+            rate_limit_per_min?: number | null;
+            /** Tables */
+            tables: string[];
+            /** Tools */
+            tools?: components["schemas"]["ToolIn"][];
+        };
+        /** McpEndpointCreateResponse */
+        McpEndpointCreateResponse: {
+            /** Connection Id */
+            connection_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rate Limit Per Min */
+            rate_limit_per_min: number;
+            /** Read Tool Count */
+            read_tool_count: number;
+            /** Token */
+            token: string;
+            /** Tools */
+            tools: components["schemas"]["ToolOut"][];
+            /** Url */
+            url: string;
+            /** Write Tool Count */
+            write_tool_count: number;
+        };
+        /** McpEndpointDetailOut */
+        McpEndpointDetailOut: {
+            /** Connection Id */
+            connection_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rate Limit Per Min */
+            rate_limit_per_min: number;
+            /** Read Tool Count */
+            read_tool_count: number;
+            /** Tools */
+            tools: components["schemas"]["ToolOut"][];
+            /** Url */
+            url: string;
+            /** Write Tool Count */
+            write_tool_count: number;
+        };
+        /** McpEndpointListOut */
+        McpEndpointListOut: {
+            /** Endpoints */
+            endpoints: components["schemas"]["McpEndpointOut"][];
+        };
+        /** McpEndpointOut */
+        McpEndpointOut: {
+            /** Connection Id */
+            connection_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rate Limit Per Min */
+            rate_limit_per_min: number;
+            /** Read Tool Count */
+            read_tool_count: number;
+            /** Url */
+            url: string;
+            /** Write Tool Count */
+            write_tool_count: number;
+        };
+        /** McpEndpointPatchRequest */
+        McpEndpointPatchRequest: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Rate Limit Per Min */
+            rate_limit_per_min?: number | null;
+            /** Tool Descriptions */
+            tool_descriptions?: {
+                [key: string]: string;
+            } | null;
+            /** Tool Enabled */
+            tool_enabled?: {
+                [key: string]: boolean;
+            } | null;
+        };
         /** MeResponse */
         MeResponse: {
             /** Csrf Token */
@@ -1821,6 +2059,11 @@ export interface components {
         RefreshRequest: {
             /** Connection Id */
             connection_id: string;
+        };
+        /** RotateTokenResponse */
+        RotateTokenResponse: {
+            /** Token */
+            token: string;
         };
         /** RouteEntry */
         RouteEntry: {
@@ -2071,6 +2314,43 @@ export interface components {
             /** Workers */
             workers: components["schemas"]["WorkerStatus"][];
         };
+        /** TestCallRequest */
+        TestCallRequest: {
+            /** Arguments */
+            arguments?: {
+                [key: string]: unknown;
+            };
+            /** Tool */
+            tool: string;
+        };
+        /** TestCallResponse */
+        TestCallResponse: {
+            /** Affected Rows */
+            affected_rows?: number | null;
+            /** Approval Id */
+            approval_id?: string | null;
+            /** Columns */
+            columns?: string[] | null;
+            /**
+             * Duration Ms
+             * @default 0
+             */
+            duration_ms: number;
+            /** Error Code */
+            error_code?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Row Count */
+            row_count?: number | null;
+            /** Rows */
+            rows?: unknown[][] | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Status */
+            status: string;
+            /** Truncated */
+            truncated?: boolean | null;
+        };
         /** TestChannelResponse */
         TestChannelResponse: {
             /** Detail */
@@ -2106,6 +2386,56 @@ export interface components {
             usage_output_tokens: number;
             /** Usd */
             usd: number;
+        };
+        /**
+         * ToolIn
+         * @description A hand-written or suggestion-derived write tool, as given to `POST /v1/mcp-endpoints`.
+         */
+        ToolIn: {
+            /** Columns */
+            columns?: string[];
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Params Schema */
+            params_schema?: {
+                [key: string]: unknown;
+            };
+            /** Sql */
+            sql: string;
+            /**
+             * Write Policy
+             * @default always
+             */
+            write_policy: string;
+        };
+        /** ToolOut */
+        ToolOut: {
+            /** Columns */
+            columns: string[];
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Kind */
+            kind: string;
+            /** Max Rows */
+            max_rows: number;
+            /** Name */
+            name: string;
+            /** Params Schema */
+            params_schema: {
+                [key: string]: unknown;
+            };
+            /** Sql */
+            sql: string;
+            /** Tables */
+            tables: string[];
+            /** Warnings */
+            warnings?: string[];
+            /** Write Policy */
+            write_policy: string;
         };
         /** TriggerSummaryOut */
         TriggerSummaryOut: {
@@ -3631,6 +3961,254 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mcp_endpoints_route_v1_mcp_endpoints_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointListOut"];
+                };
+            };
+        };
+    };
+    create_mcp_endpoint_v1_mcp_endpoints_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpEndpointCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpEndpointPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mcp_calls_route_v1_mcp_endpoints__endpoint_id__calls_get: {
+        parameters: {
+            query?: {
+                before_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpCallListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_mcp_endpoint_token_route_v1_mcp_endpoints__endpoint_id__rotate_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RotateTokenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_call_mcp_endpoint_route_v1_mcp_endpoints__endpoint_id__test_call_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestCallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCallResponse"];
                 };
             };
             /** @description Validation Error */
