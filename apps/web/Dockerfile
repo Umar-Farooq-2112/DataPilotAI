@@ -5,7 +5,10 @@ RUN corepack enable
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+# A longer network timeout and more retries than pnpm's defaults: several large tarballs (next,
+# @next/swc-*) time out on a slow connection otherwise.
+RUN pnpm config set fetch-timeout 300000 && pnpm config set fetch-retries 5 \
+    && pnpm install --frozen-lockfile
 
 FROM base AS builder
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000

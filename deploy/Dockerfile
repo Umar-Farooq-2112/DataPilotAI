@@ -7,7 +7,11 @@ WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.5.29 /uv /uvx /usr/local/bin/
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --no-dev --no-install-project
+# A longer timeout than uv's 30s default: several transitive wheels (e.g. rpds-py, pyasn1-modules)
+# are large enough to time out on a slow connection otherwise. The cache mount means a retry after
+# a corrupted download (a flaky network can truncate a gzip stream) only re-fetches that one wheel.
+ENV UV_HTTP_TIMEOUT=120
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --no-dev --no-install-project
 
 COPY core ./core
 COPY apps ./apps
