@@ -33,7 +33,7 @@ _RELKIND_TO_KIND: dict[str, TableKind] = {
 _SCHEMAS_SQL = """
     SELECT schema_name
     FROM information_schema.schemata
-    WHERE schema_name NOT IN %(system_schemas)s
+    WHERE NOT (schema_name = ANY(%(system_schemas)s))
       AND schema_name NOT LIKE 'pg\\_temp\\_%%'
       AND schema_name NOT LIKE 'pg\\_toast\\_temp\\_%%'
     ORDER BY schema_name
@@ -46,7 +46,7 @@ _TABLES_SQL = """
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind IN ('r', 'p', 'v', 'm')
-      AND n.nspname NOT IN %(system_schemas)s
+      AND NOT (n.nspname = ANY(%(system_schemas)s))
       AND n.nspname NOT LIKE 'pg\\_temp\\_%%'
       AND has_table_privilege(c.oid, 'SELECT')
     ORDER BY n.nspname, c.relname
@@ -99,7 +99,7 @@ _ENUM_TYPES_SQL = """
     FROM pg_type t
     JOIN pg_namespace n ON n.oid = t.typnamespace
     JOIN pg_enum e ON e.enumtypid = t.oid
-    WHERE n.nspname NOT IN %(system_schemas)s
+    WHERE NOT (n.nspname = ANY(%(system_schemas)s))
     ORDER BY n.nspname, t.typname, e.enumsortorder
 """
 
@@ -115,7 +115,9 @@ async def _fetch_all(
 async def introspect(conn: AsyncConnection) -> SchemaSnapshot:
     """Builds a version-1 `SchemaSnapshot` from `conn` (expected: a read-only connection using
     the connection's read login)."""
-    system_schemas = tuple(_SYSTEM_SCHEMAS)
+    # A list, not a tuple: psycopg3 adapts a list to a Postgres array (needed for `= ANY(...)`)
+    # but adapts a tuple as a SQL row expression instead.
+    system_schemas = list(_SYSTEM_SCHEMAS)
 
     schema_rows = await _fetch_all(conn, _SCHEMAS_SQL, {"system_schemas": system_schemas})
     schemas = tuple(row["schema_name"] for row in schema_rows)

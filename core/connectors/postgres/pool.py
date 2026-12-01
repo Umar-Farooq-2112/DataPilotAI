@@ -82,19 +82,25 @@ class PoolRegistry:
             read_only = params.read_only
 
             async def _configure(conn: AsyncConnection) -> None:
+                # Postgres's `SET` doesn't accept bind parameters at all (it's parsed, not
+                # planned); `set_config` is the parameterized equivalent and takes text, so the
+                # int settings are passed as their string form.
                 async with conn.cursor() as cur:
                     await cur.execute(
-                        "SET default_transaction_read_only = %s",
-                        (read_only,),
+                        "SELECT set_config('default_transaction_read_only', %s, false)",
+                        ("on" if read_only else "off",),
                     )
                     await cur.execute(
-                        "SET statement_timeout = %s",
-                        (settings.db_statement_timeout_ms,),
+                        "SELECT set_config('statement_timeout', %s, false)",
+                        (str(settings.db_statement_timeout_ms),),
                     )
                     await cur.execute(
-                        "SET idle_in_transaction_session_timeout = %s",
-                        (IDLE_IN_TRANSACTION_TIMEOUT_MS,),
+                        "SELECT set_config('idle_in_transaction_session_timeout', %s, false)",
+                        (str(IDLE_IN_TRANSACTION_TIMEOUT_MS),),
                     )
+                # The pool requires a connection it hands out to be idle, not mid-transaction;
+                # these `SELECT`s opened one (psycopg's default is not autocommit).
+                await conn.commit()
 
             pool = AsyncConnectionPool(
                 conninfo=build_conninfo(params),

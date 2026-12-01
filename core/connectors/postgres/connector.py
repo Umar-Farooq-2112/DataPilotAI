@@ -142,7 +142,10 @@ class PostgresConnector:
         timeout_s = (limits.statement_timeout_ms + CLIENT_TIMEOUT_SLACK_MS) / 1000
         try:
             rows, columns = await asyncio.wait_for(
-                self._fetch_rows(conn, sql, limits.max_rows), timeout=timeout_s
+                self._fetch_rows(
+                    conn, sql, limits.max_rows, statement_timeout_ms=limits.statement_timeout_ms
+                ),
+                timeout=timeout_s,
             )
         except (TimeoutError, psycopg.errors.QueryCanceled) as exc:
             raise QueryTimeout(
@@ -176,8 +179,21 @@ class PostgresConnector:
         )
 
     async def _fetch_rows(
-        self, conn: psycopg.AsyncConnection, sql: ValidatedSQL, max_rows: int
+        self,
+        conn: psycopg.AsyncConnection,
+        sql: ValidatedSQL,
+        max_rows: int,
+        *,
+        statement_timeout_ms: int,
     ) -> tuple[list[tuple[Any, ...]], list[tuple[str, str]]]:
+        async with conn.cursor() as timeout_cur:
+            # Server-side enforcement (not just the client-side asyncio.wait_for below, which is
+            # only a backstop for a connection that stops responding entirely): `SET` doesn't
+            # accept bind parameters, so `set_config(..., is_local=true)` scopes it to this query.
+            await timeout_cur.execute(
+                "SELECT set_config('statement_timeout', %s, true)",
+                (str(statement_timeout_ms),),
+            )
         async with conn.cursor(name="dp_read") as cur:
             await cur.execute(sql.normalized_sql, sql.params)
             rows = await cur.fetchmany(max_rows + 1)
@@ -200,7 +216,12 @@ class PostgresConnector:
         self, conn: psycopg.AsyncConnection, *, statement_timeout_ms: int
     ) -> None:
         async with conn.cursor() as cur:
-            await cur.execute("SET LOCAL statement_timeout = %s", (statement_timeout_ms,))
+            # `SET` doesn't accept bind parameters at all; `set_config(..., is_local=true)` is
+            # the parameterized equivalent of `SET LOCAL`.
+            await cur.execute(
+                "SELECT set_config('statement_timeout', %s, true)",
+                (str(statement_timeout_ms),),
+            )
             await cur.execute("SET LOCAL default_transaction_read_only = off")
 
     async def _fetch_before_images(

@@ -29,8 +29,12 @@ class CheckResult:
 
 
 async def _set_check_timeout(conn: AsyncConnection) -> None:
+    # `SET` doesn't accept bind parameters at all; `set_config` is the parameterized equivalent.
     async with conn.cursor() as cur:
-        await cur.execute("SET statement_timeout = %s", (CHECK_STATEMENT_TIMEOUT_MS,))
+        await cur.execute(
+            "SELECT set_config('statement_timeout', %s, false)",
+            (str(CHECK_STATEMENT_TIMEOUT_MS),),
+        )
 
 
 async def _role_flags(conn: AsyncConnection, role: str) -> dict[str, Any]:
