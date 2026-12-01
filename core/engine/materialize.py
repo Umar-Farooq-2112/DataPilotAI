@@ -26,9 +26,48 @@ from core.engine.errors import RunLimitExceeded, ValidationFailed, error_payload
 from core.engine.graph import WorkflowGraph
 from core.engine.models import Run, Step, StepQueueEntry
 from core.engine.storage import inline_byte_size, payload_key, put_payload
+from core.llm_gateway.models import CostEntry
+from core.observability import metrics
+from core.observability.logging import get_logger
 from core.practice.config import practice_limit_items
 from core.workflows import expressions
 from core.workflows.models import Agent
+
+logger = get_logger("datapilot.engine.materialize")
+
+
+async def _apply_step_cost_and_check_budget(session: AsyncSession, *, run: Run, step: Step) -> None:
+    """SPEC-014 R1/R2: `step.cost_usd`/`run.cost_usd` were never actually maintained before this
+    spec (the columns existed from SPEC-007 but nothing wrote them) -- recomputed here, once per
+    finished step, from the cost ledger itself (the source of truth every LLM call already wrote
+    to in its own committed transaction), so `GET /v1/costs/runs/{id}`'s per-step sums always equal
+    the run's `cost_usd` (AC3). Then checks the workflow's `budget.max_usd_per_run` (R2): exceeding
+    it sets `over_budget` and logs a `run.over_budget` event exactly once per run."""
+    step_total = (
+        await session.execute(
+            select(func.coalesce(func.sum(CostEntry.usd), 0)).where(CostEntry.step_id == step.id)
+        )
+    ).scalar_one()
+    step.cost_usd = step_total
+    run_total = (
+        await session.execute(
+            select(func.coalesce(func.sum(CostEntry.usd), 0)).where(CostEntry.run_id == run.id)
+        )
+    ).scalar_one()
+    run.cost_usd = run_total
+
+    budget_cfg = (run.definition or {}).get("budget") or {}
+    limit = budget_cfg.get("max_usd_per_run")
+    if limit is not None and float(run_total) > float(limit) and not run.over_budget:
+        run.over_budget = True
+        logger.info(f"run.over_budget run_id={run.id} cost_usd={float(run_total)} limit={limit}")
+
+
+def _record_run_finished_metric(run: Run) -> None:
+    metrics.runs_total.add(1, {"kind": run.kind, "mode": run.mode, "status": run.status})
+    if run.started_at is not None and run.ended_at is not None:
+        duration = (run.ended_at - run.started_at).total_seconds()
+        metrics.run_duration_seconds.record(duration, {"kind": run.kind, "mode": run.mode})
 
 
 async def _delete_queue_row(session: AsyncSession, step_id: str) -> None:
@@ -100,6 +139,7 @@ async def _finish_run(
     run.ended_at = datetime.now(UTC)
     run.error_code = error_code
     run.error = error
+    _record_run_finished_metric(run)
     # Drop any queue rows left behind for steps that will never run (defensive: normally none).
     pending_step_ids = select(Step.id).where(Step.run_id == run.id, Step.status == "pending")
     await session.execute(
@@ -178,6 +218,7 @@ async def materialize_success(
 ) -> None:
     """R3/R8: called with `step` already marked `succeeded` (and its output stored) in the same
     uncommitted transaction. Creates whatever comes next, or finishes the run."""
+    await _apply_step_cost_and_check_budget(session, run=run, step=step)
     await _delete_queue_row(session, step.id)
     inline, ref = await store_payload(
         run.id, step.id, "output", output, max_inline_bytes=max_inline_bytes
@@ -389,6 +430,7 @@ async def _maybe_finish_cancelled_run(session: AsyncSession, run: Run) -> None:
         run.status = "cancelled"
         run.ended_at = datetime.now(UTC)
         run.error_code = "cancelled"
+        _record_run_finished_metric(run)
         await _notify_run_finished(session, run)
 
 
@@ -424,6 +466,7 @@ async def materialize_failure(
     session: AsyncSession, *, run: Run, step: Step, exc: BaseException
 ) -> None:
     """A step failed with no attempts left (R3/R6): fail the run and drop its pending queue."""
+    await _apply_step_cost_and_check_budget(session, run=run, step=step)
     await _delete_queue_row(session, step.id)
     payload = error_payload(exc)
     step.error = payload["message"]

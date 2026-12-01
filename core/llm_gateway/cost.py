@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.common.ids import new_id
 from core.llm_gateway.models import CostEntry, ModelPrice
+from core.observability import metrics
 from core.observability.logging import get_logger
 
 logger = get_logger(__name__)
@@ -110,4 +111,17 @@ async def record_cost_entry(
             )
         )
         await session.commit()
+
+    # SPEC-014 R4: one choke point for every LLM call (including cache hits, via `usd_override`),
+    # so this is where every `dp_llm_*` metric is recorded, labeled by provider/model only (never
+    # by tenant/run/step -- those stay on span attributes).
+    labels = {"provider": provider_name, "model": model}
+    metrics.llm_calls_total.add(1, {**labels, "status": status})
+    metrics.llm_tokens_total.add(tokens_in, {**labels, "direction": "in"})
+    metrics.llm_tokens_total.add(tokens_out, {**labels, "direction": "out"})
+    metrics.llm_cost_usd_total.add(usd, labels)
+    if latency_ms is not None:
+        metrics.llm_latency_seconds.record(latency_ms / 1000, labels)
+    if purpose.endswith(".cache_hit"):
+        metrics.llm_cache_hits_total.add(1)
     return usd

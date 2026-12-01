@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 
+from core.observability import metrics
+from core.observability.tracing import policy_evaluate_span
 from core.policy.models import (
     Decision,
     DecisionResult,
@@ -235,35 +237,29 @@ async def evaluate_all(
     `block`/`rule_error` instead of being skipped (fail closed)."""
     result: DecisionResult = "allow"
     reasons: list[Reason] = []
-    for rule in rules:
-        try:
-            decision = await asyncio.wait_for(
-                rule.evaluate(action, ctx), timeout=RULE_TIMEOUT_SECONDS
-            )
-        except TimeoutError:
-            decision = Decision(
-                result="block",
-                reasons=(
-                    Reason(
-                        rule=getattr(rule, "name", type(rule).__name__),
-                        code="rule_error",
-                        message="rule timed out",
+    with policy_evaluate_span() as span:
+        for rule in rules:
+            rule_name = getattr(rule, "name", type(rule).__name__)
+            try:
+                decision = await asyncio.wait_for(
+                    rule.evaluate(action, ctx), timeout=RULE_TIMEOUT_SECONDS
+                )
+            except TimeoutError:
+                decision = Decision(
+                    result="block",
+                    reasons=(Reason(rule=rule_name, code="rule_error", message="rule timed out"),),
+                )
+            except Exception as exc:  # noqa: BLE001 - any rule bug fails closed, never crashes
+                decision = Decision(
+                    result="block",
+                    reasons=(
+                        Reason(rule=rule_name, code="rule_error", message=f"rule raised: {exc}"),
                     ),
-                ),
-            )
-        except Exception as exc:  # noqa: BLE001 - any rule bug fails closed, never crashes the write
-            decision = Decision(
-                result="block",
-                reasons=(
-                    Reason(
-                        rule=getattr(rule, "name", type(rule).__name__),
-                        code="rule_error",
-                        message=f"rule raised: {exc}",
-                    ),
-                ),
-            )
-        result = stricter(result, decision.result)
-        reasons.extend(decision.reasons)
+                )
+            metrics.policy_decisions_total.add(1, {"rule": rule_name, "result": decision.result})
+            result = stricter(result, decision.result)
+            reasons.extend(decision.reasons)
+        span.set_attribute("policy.result", result)
     return Decision(result=result, reasons=tuple(reasons))
 
 

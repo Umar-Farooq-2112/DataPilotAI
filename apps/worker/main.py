@@ -8,6 +8,7 @@ import os
 import signal
 import time
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,7 +25,9 @@ from core.engine.runner import (
     reap_expired_leases,
 )
 from core.llm_gateway import get_gateway
+from core.observability import metrics, otel_setup
 from core.observability.logging import configure_logging, get_logger
+from core.observability.system_status import write_scheduler_leader, write_worker_heartbeat
 
 HEARTBEAT_INTERVAL_SECONDS = 10
 HEARTBEAT_FILE = os.environ.get("WORKER_HEARTBEAT_FILE", "/tmp/datapilot-worker-heartbeat")
@@ -47,10 +50,24 @@ async def check_dependencies() -> None:
     await get_redis().ping()
 
 
-async def heartbeat_loop(stop_event: asyncio.Event) -> None:
+async def heartbeat_loop(
+    stop_event: asyncio.Event, *, worker_id: str, started_at: datetime, active_steps: set[str]
+) -> None:
+    settings = get_settings()
     while not stop_event.is_set():
         logger.info("heartbeat")
         write_heartbeat_file()
+        try:
+            await write_worker_heartbeat(
+                get_redis(),
+                worker_id,
+                started_at=started_at,
+                concurrency=settings.worker_concurrency,
+                current_steps=len(active_steps),
+            )
+            metrics.worker_heartbeat_timestamp.set(time.time(), {"worker": worker_id})
+        except Exception:  # noqa: BLE001 - Redis being unreachable must not kill the worker
+            logger.exception("worker_heartbeat_redis_error")
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=HEARTBEAT_INTERVAL_SECONDS)
         except TimeoutError:
@@ -72,7 +89,7 @@ async def reaper_loop(stop_event: asyncio.Event) -> None:
             continue
 
 
-async def scheduler_loop(stop_event: asyncio.Event) -> None:
+async def scheduler_loop(stop_event: asyncio.Event, *, worker_id: str) -> None:
     """R11: one dedicated connection holds the advisory lock for as long as this worker is the
     scheduler leader; losing the connection releases it automatically."""
     settings = get_settings()
@@ -93,6 +110,7 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
             else:
                 try:
                     await scheduler.tick(get_session_factory(), settings=settings)
+                    await write_scheduler_leader(get_redis(), worker_id)
                 except Exception:  # noqa: BLE001 - keep trying; never crash the worker
                     logger.exception("scheduler_tick_error")
             try:
@@ -104,14 +122,16 @@ async def scheduler_loop(stop_event: asyncio.Event) -> None:
             await conn.close()
 
 
-async def step_runner_loop(stop_event: asyncio.Event, worker_id: str) -> None:
+async def step_runner_loop(
+    stop_event: asyncio.Event, worker_id: str, *, active_steps: set[str]
+) -> None:
     settings = get_settings()
     session_factory = get_session_factory()
     llm_gateway = get_gateway()
     secrets_store = get_secrets_store()
 
     while not stop_event.is_set():
-        step_id: str | None = None
+        step_id = None
         try:
             async with session_factory() as session:
                 step_id = await claim_step(
@@ -127,6 +147,7 @@ async def step_runner_loop(stop_event: asyncio.Event, worker_id: str) -> None:
                 continue
             continue
 
+        active_steps.add(step_id)
         heartbeat_task = asyncio.create_task(
             _lease_heartbeat_loop(
                 session_factory, step_id=step_id, worker_id=worker_id, settings=settings
@@ -149,6 +170,7 @@ async def step_runner_loop(stop_event: asyncio.Event, worker_id: str) -> None:
                 await heartbeat_task
             except asyncio.CancelledError:
                 pass
+            active_steps.discard(step_id)
 
 
 async def _lease_heartbeat_loop(
@@ -179,14 +201,22 @@ async def run(stop_event: asyncio.Event) -> None:
     logger.info("worker started")
     settings = get_settings()
     worker_id = f"worker_{uuid.uuid4().hex[:12]}"
+    started_at = datetime.now(UTC)
+    active_steps: set[str] = set()
 
     tasks = [
-        asyncio.create_task(heartbeat_loop(stop_event)),
+        asyncio.create_task(
+            heartbeat_loop(
+                stop_event, worker_id=worker_id, started_at=started_at, active_steps=active_steps
+            )
+        ),
         asyncio.create_task(reaper_loop(stop_event)),
-        asyncio.create_task(scheduler_loop(stop_event)),
+        asyncio.create_task(scheduler_loop(stop_event, worker_id=worker_id)),
     ]
     tasks.extend(
-        asyncio.create_task(step_runner_loop(stop_event, f"{worker_id}_{i}"))
+        asyncio.create_task(
+            step_runner_loop(stop_event, f"{worker_id}_{i}", active_steps=active_steps)
+        )
         for i in range(settings.worker_concurrency)
     )
 
@@ -202,6 +232,7 @@ async def run(stop_event: asyncio.Event) -> None:
 
 def main() -> None:
     configure_logging(get_settings().log_level)
+    otel_setup.configure(get_settings())
     stop_event = asyncio.Event()
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)

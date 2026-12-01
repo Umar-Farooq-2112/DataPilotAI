@@ -308,6 +308,35 @@ async def unread_count(session: AsyncSession) -> int:
     return int(result.scalar_one())
 
 
+async def create_in_app_notification(
+    session_factory: Any,
+    *,
+    tenant_id: str,
+    run_id: str | None,
+    kind: str,
+    title: str,
+    body: str | None,
+    payload: dict[str, Any],
+    idem_key: str,
+) -> NotificationRow:
+    """SPEC-014 R2: budgets (and any future caller outside this module) get the same idempotent
+    in-app insert `handle_approval_created`/`handle_run_failed` use, without reaching into the
+    module-private `_insert_notification`."""
+    async with session_factory() as session:
+        return await _insert_notification(
+            session,
+            tenant_id=tenant_id,
+            run_id=run_id,
+            channel_type="in_app",
+            kind=kind,
+            title=title,
+            body=body,
+            payload=payload,
+            status="unread",
+            idem_key=idem_key,
+        )
+
+
 # ---- system-event subscribers (R8) -------------------------------------------------------------
 
 
@@ -358,4 +387,5 @@ __all__ = [
     "unread_count",
     "handle_approval_created",
     "handle_run_failed",
+    "create_in_app_notification",
 ]

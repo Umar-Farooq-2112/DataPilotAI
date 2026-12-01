@@ -6,9 +6,11 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from core.common.settings import get_settings
+from core.observability import otel_setup
 from core.observability.logging import configure_logging
 
 configure_logging(get_settings().log_level)
+otel_setup.configure(get_settings())
 
 
 class HealthResponse(BaseModel):

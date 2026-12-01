@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -44,6 +46,8 @@ from core.db_gateway.validator import SqlRejected, validate_sql, validate_write
 from core.engine.errors import PolicyBlocked, RetryableError
 from core.engine.models import Run, SideEffect
 from core.engine.sideeffects import Done, NotDone, ReconcileResult, Unknown
+from core.observability import metrics
+from core.observability.tracing import db_query_span
 from core.policy.approvals import create_approval as _create_approval_row
 from core.policy.approvals import create_auto_approval as _create_auto_approval_row
 from core.policy.approvals import get_approval as _get_approval_row
@@ -127,15 +131,23 @@ class EngineDbContext:
             max_plan_rows=self.settings.db_max_plan_rows,
             statement_timeout_ms=min(timeout_s * 1000, self.settings.db_statement_timeout_ms),
         )
-        try:
-            result: ResultSet = await connector.run_read(validated, limits)
+        sql_hash = hashlib.sha256(validated.normalized_sql.encode("utf-8")).hexdigest()
+        with db_query_span(sql_hash=sql_hash, tables=tuple(sorted(validated.referenced_tables))):
+            start = time.monotonic()
+            try:
+                result: ResultSet = await connector.run_read(validated, limits)
+            except QueryTooExpensive as exc:
+                metrics.db_queries_total.add(1, {"outcome": "blocked"})
+                raise PolicyBlocked(str(exc), code="query_too_expensive") from exc
+            except QueryTimeout as exc:
+                metrics.db_queries_total.add(1, {"outcome": "blocked"})
+                raise PolicyBlocked(str(exc), code="query_timeout") from exc
+            except PoolTimeout as exc:
+                metrics.db_queries_total.add(1, {"outcome": "error"})
+                raise RetryableError(str(exc), code="upstream_unavailable") from exc
+            metrics.db_queries_total.add(1, {"outcome": "ok"})
+            metrics.db_query_duration_seconds.record(time.monotonic() - start)
             return result
-        except QueryTooExpensive as exc:
-            raise PolicyBlocked(str(exc), code="query_too_expensive") from exc
-        except QueryTimeout as exc:
-            raise PolicyBlocked(str(exc), code="query_timeout") from exc
-        except PoolTimeout as exc:
-            raise RetryableError(str(exc), code="upstream_unavailable") from exc
 
     async def get_schema_snapshot(self) -> tuple[str, str, SchemaSnapshot]:
         """SPEC-008 R1's `kb_snapshot` node: introspects (reusing the latest row if the content
@@ -233,7 +245,8 @@ class EngineDbContext:
         policy_ctx = PolicyContext(
             connection_id=self.connection.id,
             has_write_login=(
-                True if self.practice_connector is not None
+                True
+                if self.practice_connector is not None
                 else self.connection.write_secret_ref is not None
             ),
             workflow_has_db_write=True,

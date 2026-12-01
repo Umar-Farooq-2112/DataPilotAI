@@ -55,7 +55,9 @@ from core.llm_gateway.types import (
     Tier,
     Usage,
 )
+from core.observability import metrics
 from core.observability.logging import get_logger
+from core.observability.tracing import llm_call_span
 
 logger = get_logger(__name__)
 
@@ -245,86 +247,93 @@ class LLMGateway:
         provider_error_retries = 0
         while True:
             start = self.clock.now()
-            try:
-                result = await attempt_fn()
-            except LLMError as exc:
-                latency_ms = int((self.clock.now() - start) * 1000)
-                self._breaker.record_failure(
-                    candidate.provider_name, countable=isinstance(exc, Unavailable | Timeout)
-                )
-                usd = await self.cost_ledger.record(
-                    tenant_id=tenant_id,
-                    provider_kind=provider_kind,
-                    provider_name=candidate.provider_name,
-                    model=candidate.model,
-                    purpose=purpose,
-                    tokens_in=0,
-                    tokens_out=0,
-                    cached_tokens=0,
-                    latency_ms=latency_ms,
-                    status="error",
-                    error_class=type(exc).__name__,
-                    run_id=run_id,
-                    step_id=step_id,
-                )
-                logger.info(
-                    f"llm_attempt provider={candidate.provider_name} model={candidate.model} "
-                    f"route_position={candidate.position} outcome=error "
-                    f"error_class={type(exc).__name__} latency_ms={latency_ms} usd={usd}"
-                )
-                if isinstance(exc, AuthError):
-                    logger.warning(
-                        f"configuration_alert provider={candidate.provider_name} reason=auth_error"
+            with llm_call_span(provider=candidate.provider_name, model=candidate.model) as span:
+                try:
+                    result = await attempt_fn()
+                except LLMError as exc:
+                    latency_ms = int((self.clock.now() - start) * 1000)
+                    self._breaker.record_failure(
+                        candidate.provider_name, countable=isinstance(exc, Unavailable | Timeout)
                     )
-                if isinstance(exc, RateLimited) and rate_limit_retries < RATE_LIMIT_MAX_RETRIES:
-                    rate_limit_retries += 1
-                    wait = min(exc.retry_after_s or 1.0, RATE_LIMIT_MAX_WAIT_S)
-                    await self.sleeper.sleep(wait)
-                    continue
-                if isinstance(exc, Timeout) and timeout_retries < 1:
-                    timeout_retries += 1
-                    continue
-                if isinstance(exc, Unavailable) and unavailable_retries < len(
-                    UNAVAILABLE_BACKOFFS_S
-                ):
-                    wait = UNAVAILABLE_BACKOFFS_S[unavailable_retries] + random.uniform(0, 0.25)
-                    unavailable_retries += 1
-                    await self.sleeper.sleep(wait)
-                    continue
-                if (
-                    isinstance(exc, ProviderError)
-                    and not isinstance(exc, RateLimited | Timeout | Unavailable)
-                    and provider_error_retries < 1
-                ):
-                    provider_error_retries += 1
-                    continue
-                raise
-            else:
-                latency_ms = int((self.clock.now() - start) * 1000)
-                self._breaker.record_success(candidate.provider_name)
-                usage = result.usage
-                usd = await self.cost_ledger.record(
-                    tenant_id=tenant_id,
-                    provider_kind=provider_kind,
-                    provider_name=candidate.provider_name,
-                    model=candidate.model,
-                    purpose=purpose,
-                    tokens_in=usage.input_tokens,
-                    tokens_out=usage.output_tokens,
-                    cached_tokens=usage.cached_input_tokens,
-                    latency_ms=latency_ms,
-                    status="ok",
-                    error_class=None,
-                    run_id=run_id,
-                    step_id=step_id,
-                )
-                logger.info(
-                    f"llm_attempt provider={candidate.provider_name} model={candidate.model} "
-                    f"route_position={candidate.position} outcome=ok "
-                    f"latency_ms={latency_ms} tokens_in={usage.input_tokens} "
-                    f"tokens_out={usage.output_tokens} usd={usd}"
-                )
-                return result
+                    usd = await self.cost_ledger.record(
+                        tenant_id=tenant_id,
+                        provider_kind=provider_kind,
+                        provider_name=candidate.provider_name,
+                        model=candidate.model,
+                        purpose=purpose,
+                        tokens_in=0,
+                        tokens_out=0,
+                        cached_tokens=0,
+                        latency_ms=latency_ms,
+                        status="error",
+                        error_class=type(exc).__name__,
+                        run_id=run_id,
+                        step_id=step_id,
+                    )
+                    span.set_attribute("usd", usd)
+                    span.record_exception(exc)
+                    logger.info(
+                        f"llm_attempt provider={candidate.provider_name} model={candidate.model} "
+                        f"route_position={candidate.position} outcome=error "
+                        f"error_class={type(exc).__name__} latency_ms={latency_ms} usd={usd}"
+                    )
+                    if isinstance(exc, AuthError):
+                        logger.warning(
+                            f"configuration_alert provider={candidate.provider_name} "
+                            "reason=auth_error"
+                        )
+                    if isinstance(exc, RateLimited) and rate_limit_retries < RATE_LIMIT_MAX_RETRIES:
+                        rate_limit_retries += 1
+                        wait = min(exc.retry_after_s or 1.0, RATE_LIMIT_MAX_WAIT_S)
+                        await self.sleeper.sleep(wait)
+                        continue
+                    if isinstance(exc, Timeout) and timeout_retries < 1:
+                        timeout_retries += 1
+                        continue
+                    if isinstance(exc, Unavailable) and unavailable_retries < len(
+                        UNAVAILABLE_BACKOFFS_S
+                    ):
+                        wait = UNAVAILABLE_BACKOFFS_S[unavailable_retries] + random.uniform(0, 0.25)
+                        unavailable_retries += 1
+                        await self.sleeper.sleep(wait)
+                        continue
+                    if (
+                        isinstance(exc, ProviderError)
+                        and not isinstance(exc, RateLimited | Timeout | Unavailable)
+                        and provider_error_retries < 1
+                    ):
+                        provider_error_retries += 1
+                        continue
+                    raise
+                else:
+                    latency_ms = int((self.clock.now() - start) * 1000)
+                    self._breaker.record_success(candidate.provider_name)
+                    usage = result.usage
+                    usd = await self.cost_ledger.record(
+                        tenant_id=tenant_id,
+                        provider_kind=provider_kind,
+                        provider_name=candidate.provider_name,
+                        model=candidate.model,
+                        purpose=purpose,
+                        tokens_in=usage.input_tokens,
+                        tokens_out=usage.output_tokens,
+                        cached_tokens=usage.cached_input_tokens,
+                        latency_ms=latency_ms,
+                        status="ok",
+                        error_class=None,
+                        run_id=run_id,
+                        step_id=step_id,
+                    )
+                    span.set_attribute("tokens_in", usage.input_tokens)
+                    span.set_attribute("tokens_out", usage.output_tokens)
+                    span.set_attribute("usd", usd)
+                    logger.info(
+                        f"llm_attempt provider={candidate.provider_name} model={candidate.model} "
+                        f"route_position={candidate.position} outcome=ok "
+                        f"latency_ms={latency_ms} tokens_in={usage.input_tokens} "
+                        f"tokens_out={usage.output_tokens} usd={usd}"
+                    )
+                    return result
 
     async def _validate_structured(
         self,
@@ -392,10 +401,20 @@ class LLMGateway:
 
         needs_schema = req.response_schema is not None
         last_error: LLMError | None = None
+        previous_provider: str | None = None
 
         for candidate in sorted(candidates, key=lambda c: c.position):
             if candidate.mode == "decide":
                 continue
+            if last_error is not None and previous_provider is not None:
+                # shortcut: counts every candidate reached after an earlier one failed as a
+                # fallback, even if this candidate is then skipped for an unrelated reason (schema/
+                # tool/context-length mismatch) rather than itself succeeding; upgrade to only
+                # counting on an actual provider.generate() attempt if this over-counts in practice.
+                metrics.llm_fallbacks_total.add(
+                    1, {"from_provider": previous_provider, "to_provider": candidate.provider_name}
+                )
+            previous_provider = candidate.provider_name
             provider = await self.route_source.provider(tenant_id, candidate.provider_name)
             if provider is None:
                 continue
