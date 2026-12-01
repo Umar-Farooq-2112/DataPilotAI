@@ -20,6 +20,7 @@ from apps.api.routes import (
     knowledge_map,
     llm,
     runs,
+    suggestions,
     system,
     undo,
     workflows,
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     app.include_router(agents.router)
     app.include_router(runs.router)
     app.include_router(knowledge_map.router)
+    app.include_router(suggestions.router)
     app.include_router(approvals.router)
     app.include_router(undo.router)
     return app
