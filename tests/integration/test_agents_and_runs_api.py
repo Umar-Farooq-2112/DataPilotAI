@@ -98,8 +98,12 @@ async def api_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Tes
 
             project_id = new_id("prj")
             db.add(Project(id=project_id, tenant_id=tenant.id, name="Default"))
+            # Secret refs only allow lowercase (core/common/secrets.py's `validate_ref`); the real
+            # gateway lowercases the connection id when building one (core/db_gateway/gateway.py's
+            # `_secret_ref`), so this fixture must match or a later read of this ref would 404.
+            read_secret_ref = f"secret://connections/{connection_id.lower()}/read"
             await secrets.put(
-                f"secret://connections/{connection_id}/read",
+                read_secret_ref,
                 '{"username": "dp_reader", "password": "x"}',
             )
             db.add(
@@ -112,7 +116,7 @@ async def api_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[Tes
                     host="localhost",
                     port=5432,
                     database="d",
-                    read_secret_ref=f"secret://connections/{connection_id}/read",
+                    read_secret_ref=read_secret_ref,
                     status="untested",
                 )
             )

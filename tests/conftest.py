@@ -18,7 +18,9 @@ DEFAULT_ENV: dict[str, str] = {
     "S3_BUCKET": "datapilot-test",
     "SECRETS_BACKEND": "local_file",
     "SECRETS_FILE": "/tmp/datapilot-secrets-test.json",
-    "SECRETS_MASTER_KEY": "test-master-key-0123456789abcdef",
+    # A real Fernet key (32 url-safe base64-encoded bytes), not just a 32+ character string --
+    # `cryptography.fernet.Fernet` rejects anything else, format included.
+    "SECRETS_MASTER_KEY": "TSD8C-YfoYTQy5gKON9nQSPOVKVVzVY-Sx_BwQ4VoDA=",
     "SMTP_HOST": "localhost",
     "SMTP_PORT": "1025",
     "SAMPLE_DB_HOST": "localhost",

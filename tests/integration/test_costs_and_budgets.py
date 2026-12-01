@@ -19,9 +19,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 
+# core.common.registry's whole job is importing every module's models.py so the shared Base sees
+# one complete schema; without it, this file's few direct model imports leave `Agent.connection_id`
+# unable to resolve its FK to `connections.id` at mapper-configuration time.
+import core.common.registry  # noqa: F401
 from core.common.ids import new_id
 from core.common.models import Project, Tenant
 from core.common.tenancy import tenant_context
+from core.connectors.models import Connection
 from core.engine.models import Run, Step
 from core.llm_gateway.models import CostEntry
 from core.observability.budgets import evaluate_budgets, period_spend
@@ -65,15 +70,35 @@ async def tenant_and_agent(
     async with session_factory() as session:
         tenant_id = new_id("ten")
         session.add(Tenant(id=tenant_id, name="Acme"))
+        # Flush before adding Project: SQLAlchemy's flush-order sort doesn't always order a bare
+        # FK-column dependency (no declared `relationship()`) ahead of the row that needs it in
+        # one batch; `core/common/bootstrap.py`'s `ensure_defaults()` does the same for this exact
+        # reason.
+        await session.flush()
         project_id = new_id("prj")
         session.add(Project(id=project_id, tenant_id=tenant_id, name="Default"))
+        connection_id = new_id("conn")
+        session.add(
+            Connection(
+                id=connection_id,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                name="c1",
+                engine="postgres",
+                host="localhost",
+                port=5432,
+                database="d",
+                read_secret_ref=f"secret://connections/{connection_id.lower()}/read",
+            )
+        )
+        await session.flush()
         agent_id = new_id("agt")
         session.add(
             Agent(
                 id=agent_id,
                 tenant_id=tenant_id,
                 project_id=project_id,
-                connection_id=None,
+                connection_id=connection_id,
                 name="agent-1",
                 status="live",
             )
@@ -412,7 +437,6 @@ async def test_period_spend_scopes_to_agent_when_agent_budget(
 ) -> None:
     tenant_id, agent_id = tenant_and_agent
     run_id = await _make_run(session_factory, tenant_id=tenant_id, agent_id=agent_id)
-    now = datetime.now(UTC)
     with tenant_context(tenant_id):
         await _add_cost_entry(
             session_factory,
@@ -433,6 +457,10 @@ async def test_period_spend_scopes_to_agent_when_agent_budget(
             model="gpt-5",
             usd=5.0,
         )
+        # Captured after both entries are inserted: their `created_at` is the database's own
+        # `now()`, which can land a few milliseconds after a `now` captured beforehand, causing
+        # `period_spend`'s `created_at <= now` to wrongly exclude them.
+        now = datetime.now(UTC)
         async with session_factory() as session:
             budget = Budget(
                 id=new_id("bud"),

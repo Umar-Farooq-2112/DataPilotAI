@@ -41,8 +41,11 @@ TABLES_WITH_UPDATED_AT = [
     "notification_channels",
     "notifications",
     "channel_endpoints",
+    "step_attempts",
+    "test_effects",
+    "budgets",
 ]
-ALL_TABLES = [*TABLES_WITH_UPDATED_AT, "audit_log"]
+ALL_TABLES = [*TABLES_WITH_UPDATED_AT, "audit_log", "mcp_calls", "practice_reports"]
 
 
 @pytest.fixture(scope="module")
@@ -145,7 +148,7 @@ def seeded(migrated_engine: Engine) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
-def test_migration_creates_all_24_tables(migrated_engine: Engine) -> None:
+def test_migration_creates_all_tables(migrated_engine: Engine) -> None:
     with migrated_engine.connect() as conn:
         names = (
             conn.execute(
@@ -158,7 +161,7 @@ def test_migration_creates_all_24_tables(migrated_engine: Engine) -> None:
             .all()
         )
     assert set(names) == set(ALL_TABLES)
-    assert len(names) == 24
+    assert len(names) == len(ALL_TABLES)
 
 
 def test_downgrade_removes_everything(migrated_engine: Engine) -> None:

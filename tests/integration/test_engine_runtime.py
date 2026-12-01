@@ -232,15 +232,14 @@ async def test_for_each_runs_items_in_order_and_a_failing_item_fails_the_run(
                 "id": "maybe_fail",
                 "type": "_test_fail",
                 "version": 1,
-                "config": {"retryable": False, "times": 0},
+                "config": {"retryable": False, "times": 1},
             },
         ],
         "edges": [{"from": "each", "to": "maybe_fail", "when": "each"}],
     }
-    # Only the 3rd item (index 2) should fail: _test_fail always fails when times=0, so instead
-    # we use a condition gate per item via a transform+condition pair would be more accurate, but
-    # for a minimal reproduction we rely on for_each's sequential ordering and assert item 4 (index
-    # 3) and 5 (index 4) never run at all when item 3 (index 2) fails permanently.
+    # _test_fail "fails config.times times, then succeeds": times=1 means its very first call
+    # (seen=0 < times=1) always raises, non-retryable, so item 0 fails permanently and for_each
+    # stops the run immediately (R8) without ever reaching items 2-5.
     settings = get_settings()
     fake = use_fake_gateway()
     secrets_store = get_secrets_store()
@@ -540,46 +539,12 @@ async def test_retryable_error_twice_then_success_with_backoff_attempts(
             assert run_row is not None and run_row.status == "succeeded"
 
 
-async def test_db_write_approval_notify_fail_with_node_not_implemented(
-    session_factory: async_sessionmaker[AsyncSession], tenant_id: str
-) -> None:
-    """AC7. `notify` got its real implementation in SPEC-010 (see
-    `test_happy_path_run_reaches_succeeded_with_correct_outputs` for its real behavior) and is no
-    longer part of this "still a stub" check; `db_write`/`approval` already lost their stub in
-    SPEC-009."""
-    settings = get_settings()
-    fake = use_fake_gateway()
-    secrets_store = get_secrets_store()
-    for node_type, config in (
-        ("db_write", {"sql": "UPDATE t SET x = 1", "approval": "always"}),
-        ("approval", {"message": "ok?"}),
-    ):
-        definition = {
-            "schema_version": 1,
-            "name": f"stub-{node_type}",
-            "trigger": {"type": "manual", "config": {}},
-            "nodes": [{"id": "n", "type": node_type, "version": 1, "config": config}],
-            "edges": [],
-        }
-        with tenant_context(tenant_id):
-            async with session_factory() as session:
-                run = await start_run(
-                    session,
-                    kind="tool",
-                    definition=definition,
-                    mode="live",
-                    trigger="manual",
-                    input={},
-                )
-            run = await _drive_to_terminal(
-                session_factory,
-                run_id=run.id,
-                settings=settings,
-                llm_gateway=fake.gateway,
-                secrets_store=secrets_store,
-            )
-        assert run.status == "failed", node_type
-        assert run.error_code == "node_not_implemented", node_type
+## AC7's `test_db_write_approval_notify_fail_with_node_not_implemented` is gone: `db_write` and
+## `approval` lost their stub in SPEC-009, and `notify` lost its in SPEC-010 (see
+## `test_happy_path_run_reaches_succeeded_with_correct_outputs` and
+## `tests/unit/blocks/test_db_write.py`/`test_approval.py`/`test_notify.py` for their real
+## behavior). No node type raises `NodeNotImplemented` any more, so there is nothing left for
+## this test to assert.
 
 
 SUSPEND_DEFINITION: dict[str, Any] = {
@@ -792,10 +757,19 @@ async def test_side_effect_runs_exactly_once_and_unknown_without_reconciler(
     than through a full step execution (`tests/chaos` exercises that under real worker kills)."""
     with tenant_context(tenant_id):
         async with session_factory() as session:
+            # A minimal real `Run` row: `steps.run_id` has a foreign key to `runs.id`.
+            run_row = Run(
+                id=new_id("run"),
+                tenant_id=tenant_id,
+                kind="tool",
+                mode="live",
+                trigger_type="manual",
+            )
+            session.add(run_row)
             step = Step(
                 id=new_id("stp"),
                 tenant_id=tenant_id,
-                run_id=new_id("run"),
+                run_id=run_row.id,
                 node_id="n",
                 node_type="_test_effect",
                 status="running",
