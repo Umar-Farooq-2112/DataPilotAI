@@ -45,6 +45,8 @@ Example request (JSON):
 `config` is never returned (write-only secrets, AC7): `password`/`secret` never appear in any
 response, log or audit row.
 
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
+
 ### Errors
 | HTTP | code | When | Client should |
 | --- | --- | --- | --- |
@@ -55,13 +57,36 @@ response, log or audit row.
 **Purpose:** list every channel for the tenant.
 **Auth:** admin session. **Side effects:** none.
 
+### Request
+None beyond the admin session.
+
 ### Response 200 (`ChannelOut[]`)
-Same shape as the create response, ordered by name.
+Same shape as the create response (`id`, `type`, `name`, `created_at`, `updated_at`), ordered by
+name.
+
+### Errors
+None beyond the standard `detail` envelope for malformed requests.
 
 ## GET /v1/notification-channels/{channel_id}
 
 **Purpose:** one channel's detail (no secrets).
 **Auth:** admin session. **Side effects:** none.
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | channel_id | string | yes | — | The channel to fetch. |
+
+### Response 200 (`ChannelOut`)
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| id | string | yes | `nch_...`. |
+| type | string | yes | `email` \| `webhook`. |
+| name | string | yes | — |
+| created_at | string (date-time) | yes | — |
+| updated_at | string (date-time) | yes | — |
+
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
 
 ### Errors
 | HTTP | code | When | Client should |
@@ -77,8 +102,20 @@ secret, is replaced — there is no partial secret update).
 ### Request
 | Where | Name | Type | Required | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
+| path | channel_id | string | yes | — | The channel to update. |
 | body | name | string | no | — | — |
 | body | config | object | no | Same shape as create | — |
+
+### Response 200 (`ChannelOut`)
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| id | string | yes | `nch_...`. |
+| type | string | yes | `email` \| `webhook`. |
+| name | string | yes | — |
+| created_at | string (date-time) | yes | — |
+| updated_at | string (date-time) | yes | — |
+
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
 
 ### Errors
 | HTTP | code | When | Client should |
@@ -91,6 +128,16 @@ secret, is replaced — there is no partial secret update).
 **Purpose:** delete a channel and its stored secret.
 **Auth:** admin session. **Side effects:** deletes the row and the secret; audits the change.
 
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | channel_id | string | yes | — | The channel to delete. |
+
+### Response 204
+No body.
+
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
+
 ### Errors
 | HTTP | code | When | Client should |
 | --- | --- | --- | --- |
@@ -102,6 +149,11 @@ secret, is replaced — there is no partial secret update).
 **Purpose:** send a test message over the channel and report the result.
 **Auth:** admin session. **Idempotency:** each call is a distinct test send. **Side effects:**
 sends a real message (email/webhook) and writes a `notifications` history row.
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | channel_id | string | yes | — | The channel to test. |
 
 ### Response 200 (`TestChannelResponse`)
 | Field | Type | Always present | Description |
@@ -141,21 +193,52 @@ sends a real message (email/webhook) and writes a `notifications` history row.
 | status | string | yes | `unread` \| `read` \| `sent` \| `failed`. |
 | created_at | string (date-time) | yes | — |
 
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
+
+### Errors
+None beyond the standard `detail` envelope for malformed requests.
+
 ## GET /v1/notifications/unread-count
 
 **Purpose:** the bell badge's count.
 **Auth:** admin session. **Side effects:** none.
+
+### Request
+None beyond the admin session.
 
 ### Response 200 (`UnreadCountOut`)
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | count | integer | yes | — |
 
+### Errors
+None beyond the standard `detail` envelope for malformed requests.
+
 ## POST /v1/notifications/{notification_id}/read
 
 **Purpose:** mark one notification read.
 **Auth:** admin session. **Idempotency:** marking an already-read notification read again is a
 no-op. **Side effects:** sets `status='read'`.
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | notification_id | string | yes | — | The notification to mark read. |
+
+### Response 200 (`NotificationOut`)
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| id | string | yes | `ntf_...`. |
+| run_id | string (nullable) | yes | — |
+| channel_type | string | yes | `email` \| `webhook` \| `in_app`. |
+| kind | string | yes | `workflow_notify` \| `approval_created` \| `run_failed`. |
+| title | string | yes | — |
+| body | string (nullable) | yes | — |
+| payload | object | yes | See `GET /v1/notifications`. |
+| status | string | yes | `read`. |
+| created_at | string (date-time) | yes | — |
+
+(A `422` from request validation, not shown here, uses the standard `detail` field.)
 
 ### Errors
 | HTTP | code | When | Client should |
@@ -167,10 +250,16 @@ no-op. **Side effects:** sets `status='read'`.
 **Purpose:** mark every unread notification read.
 **Auth:** admin session. **Side effects:** sets `status='read'` on every unread row.
 
+### Request
+None beyond the admin session.
+
 ### Response 200 (`MarkAllReadOut`)
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | marked | integer | yes | How many rows changed. |
+
+### Errors
+None beyond the standard `detail` envelope for malformed requests.
 
 ### Notes
 - The `notify` node's exactly-once delivery guarantees (R5) are documented in

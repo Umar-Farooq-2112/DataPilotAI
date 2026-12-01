@@ -122,7 +122,7 @@ None.
   `webhook.py`, `inapp.py`.
 - **R2 Email:** `core/notifications/email.py` (`EmailChannel`, `aiosmtplib`). Deterministic
   `Message-ID`, `X-Datapilot-Run` header, plain+HTML parts. Default SMTP settings resolved in
-  `core/notifications/service.py:_resolve_channel` from `SMTP_HOST`/`SMTP_PORT`/`SMTP_FROM`/
+  `core/notifications/service.py` (`_resolve_channel`) from `SMTP_HOST`/`SMTP_PORT`/`SMTP_FROM`/
   `SMTP_SECURITY` when the `notify` node's `email` variant carries no stored channel (it never
   does in v1 — see the `notify` node deviation below). Tests: `tests/unit/notifications/
   test_email.py`.
@@ -135,9 +135,9 @@ None.
   test_webhook.py` (signing, SSRF block, retry/backoff/4xx behavior via `respx`), `tests/unit/
   connectors/test_network.py` (unchanged — still exercises the same logic through the re-export).
 - **R4 In-app:** `core/notifications/inapp.py` (a no-op `send`; delivery *is* the idempotent insert
-  `core/notifications/service.py:_insert_notification` always does). Migration `0005_notifications_
-  idem_key.py` adds `notifications.idem_key` (unique, nullable); `core/notifications/models.py`
-  updated to match.
+  `core/notifications/service.py` (`_insert_notification`) always does). Migration
+  `0005_notifications_idem_key.py` adds `notifications.idem_key` (unique, nullable);
+  `core/notifications/models.py` updated to match.
 - **R5 `notify` node:** `core/blocks/notify.py` (stub removed). Fingerprint = `channel +
   recipient/channel_id + rendered title + sha256(rendered message)`, passed as both the
   `ctx.side_effect` fingerprint and the `notifications.idem_key` value. `ctx.db.send_notification`/
@@ -171,11 +171,11 @@ None.
   `POST /v1/notifications/read-all`, `GET /v1/notifications/unread-count`).
 - **R8 System events:** `core/common/events.py` (`subscribe`/`publish`, stdlib `logging` for
   subscriber failures since `core.common` cannot import `core.observability`). Publishers:
-  `core/policy/approvals.py:create_approval` (`approval.created`, after the approval row is
+  `core/policy/approvals.py` (`create_approval`) (`approval.created`, after the approval row is
   flushed — best-effort, wrapped so a lookup failure never blocks approval creation itself),
-  `core/engine/materialize.py:_finish_run` (`run.failed`, only when `run.agent_id` is set — an
-  internal platform run has no agent to name). Subscribers: `core/notifications/service.py:
-  handle_approval_created`/`handle_run_failed`, wired in `core/notifications/__init__.py`.
+  `core/engine/materialize.py` (`_finish_run`) (`run.failed`, only when `run.agent_id` is set — an
+  internal platform run has no agent to name). Subscribers: `core/notifications/service.py`
+  (`handle_approval_created`/`handle_run_failed`), wired in `core/notifications/__init__.py`.
   `NOTIFY_ON_RUN_FAILURE` checked inside the subscriber. Deviation: the approval/run-failed message
   text is built by the publisher (needs an `Agent`/`Run` lookup it already has `session` for), not
   by the subscriber, so the subscriber stays a pure "insert this row" operation with no further
