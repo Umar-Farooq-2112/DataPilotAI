@@ -73,6 +73,13 @@ class Run(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     subject_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     subject_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # SPEC-014 R3: the W3C `traceparent` carrier of the request (or scheduler tick) that created
+    # this run; every step attempt's span re-extracts this same carrier as its parent, so a worker
+    # restart mid-run still continues one trace (R3/AC8).
+    trace_context: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # SPEC-014 R2: set once `budget.max_usd_per_run` is exceeded; advisory only, never blocks.
+    over_budget: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+
 
 class Step(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
     __tablename__ = "steps"
