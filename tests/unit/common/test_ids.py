@@ -79,5 +79,6 @@ def test_every_table_prefix_from_r2_is_valid() -> None:
         "ntf",
         "ep",
         "aud",
+        "prep",  # SPEC-012 R7: practice_reports
     }
     assert VALID_PREFIXES == expected

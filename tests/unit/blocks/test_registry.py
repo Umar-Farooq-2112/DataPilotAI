@@ -34,6 +34,7 @@ def test_internal_test_only_and_analyzer_nodes_also_registered() -> None:
         "kb_rules",
         "kb_trends",
         "kb_persist",
+        "_practice_prepare",  # SPEC-012 R6
     }
 
 
@@ -71,11 +72,24 @@ def test_registering_a_duplicate_type_version_raises() -> None:
 
 
 async def test_still_stub_blocks_raise_node_not_implemented() -> None:
-    """SPEC-007 R14: `notify` stays a stub (SPEC-010 implements it); `db_write` and `approval`
-    got their real implementation in SPEC-009 and no longer raise `NotImplementedYet` (see
-    `tests/unit/blocks/test_db_write.py` and `test_approval.py` for their real behavior)."""
-    from core.blocks.notify import NotifyBlock
+    """SPEC-007 R14: `notify` stays a stub in a `live` run (SPEC-010 implements real delivery);
+    `db_write` and `approval` got their real implementation in SPEC-009 and no longer raise
+    `NotImplementedYet` (see `tests/unit/blocks/test_db_write.py` and `test_approval.py` for their
+    real behavior). SPEC-012 R6 adds a `practice`-mode capture branch instead of a raise (see
+    `tests/unit/blocks/test_notify.py`), so this now needs a `ctx.run.mode` to check."""
+    from dataclasses import dataclass
+
+    from core.blocks.notify import NotifyBlock, NotifyConfig
     from core.engine.errors import NodeNotImplemented
 
+    @dataclass
+    class _FakeRunInfo:
+        mode: str = "live"
+
+    @dataclass
+    class _FakeCtx:
+        run: _FakeRunInfo
+
+    config = NotifyConfig.model_validate({"channel": "in_app", "title": "x", "message": "y"})
     with pytest.raises(NodeNotImplemented):
-        await NotifyBlock().run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]
+        await NotifyBlock().run(_FakeCtx(run=_FakeRunInfo()), config, inputs={})

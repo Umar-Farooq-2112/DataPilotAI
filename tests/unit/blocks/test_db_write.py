@@ -118,12 +118,22 @@ class FakeWriteDb:
     async def mark_approval_superseded(self, approval_id: str) -> None:
         self.superseded.append(approval_id)
 
+    async def create_auto_write_approval(self, *, proposal: Any) -> FakeApproval:
+        return await self.create_write_approval(proposal=proposal, timeout_seconds=0)
+
+
+@dataclass
+class FakeRunInfo:
+    mode: str = "live"
+    run_id: str = "run_1"
+
 
 @dataclass
 class FakeCtx:
     db: Any
     signal: dict[str, Any] | None = None
     suspended: tuple[str, str, int] | None = None
+    run: FakeRunInfo = field(default_factory=FakeRunInfo)
 
     async def side_effect(
         self, kind: str, fingerprint: str, fn: Any, *, reconcile: Any = None
@@ -268,3 +278,20 @@ async def test_apply_conflict_then_approve_supersedes_old_approval_and_suspends(
         await DbWriteBlock().run(ctx, _config(), {})
     assert db.superseded == ["apr_old"]
     assert len(db.created_approvals) == 2  # the old one, plus the new one just created
+
+
+async def test_practice_mode_auto_grants_instead_of_suspending(base_env: None) -> None:
+    """SPEC-012 R6: a practice run never waits for a human; the write applies immediately and
+    an auto-approved `approvals` row is still recorded (for the report, R7)."""
+    decision = Decision(
+        result="approve", reasons=(Reason(rule="NodeApprovalPolicy", code="x", message="y"),)
+    )
+    db = FakeWriteDb(
+        proposal=_Proposal(decision=decision, validated=_validated(), preview=_preview()),
+        apply_result={"affected_rows": 1, "key_set_hash": "hash-1", "undo_step_id": "stp_1"},
+    )
+    ctx = FakeCtx(db=db, run=FakeRunInfo(mode="practice"))
+    result = await DbWriteBlock().run(ctx, _config(approval="always"), {})
+    assert result.output["affected_rows"] == 1
+    assert len(db.created_approvals) == 1
+    assert ctx.suspended is None
