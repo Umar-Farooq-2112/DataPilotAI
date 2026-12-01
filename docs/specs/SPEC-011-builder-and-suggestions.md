@@ -145,7 +145,7 @@ None.
 
 ## Implemented
 
-**R1 Schema additions.** `migrations/versions/0005_suggestions_builder.py` adds `template_id`,
+**R1 Schema additions.** `migrations/versions/0006_suggestions_builder.py` adds `template_id`,
 `score`, `evidence`, `spec`, `generated_by` to `suggestions`; `core/builder/models.py`'s `Suggestion`
 updated to match. `docs/architecture/data-model.md` updated.
 

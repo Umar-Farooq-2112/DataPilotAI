@@ -204,7 +204,7 @@ None.
   `tests/unit/blocks/test_approval.py::test_practice_mode_auto_grants_instead_of_suspending`,
   `tests/unit/blocks/test_notify.py`, `tests/unit/blocks/test_practice_prepare.py`,
   `tests/unit/practice/test_config.py`, `tests/unit/api/test_practice_routes.py`.)
-- **R7 Report:** `practice_reports` (migration `0005_practice_reports.py`; id prefix `prep` added
+- **R7 Report:** `practice_reports` (migration `0007_practice_reports.py`; id prefix `prep` added
   to `core/common/ids.py`), `core/practice/report.py`'s `build_report` (reads `steps`/`approvals`/
   `cost_entries`/`undo_log` — reusing SPEC-009's write-path `undo_log` rows for before/after
   diffs rather than re-deriving them, since they already exist per written row), written once by
@@ -298,7 +298,7 @@ reason the UI itself was not built. Every other docs-check checker (headers, lin
 freshness, endpoint coverage, field tables, node/provider doc coverage, table coverage, workflow-
 schema freshness) was run directly and passes clean; only `migration_heads` (starts a
 `PostgresContainer`) could not run — its upgrade/downgrade were written and reviewed by hand
-(`migrations/versions/0005_practice_reports.py`) following `0004_engine.py`'s exact pattern.
+(`migrations/versions/0007_practice_reports.py`) following `0004_engine.py`'s exact pattern.
 `make check`'s Python suite (`ruff check .`, `uv run mypy`, `uv run lint-imports`,
 `pytest tests/unit`) all pass (909 passed, 1 skipped); the web suite (`pnpm typecheck`/`lint`/
 `test:unit`) was not run (no `node_modules`, see "Not done").
