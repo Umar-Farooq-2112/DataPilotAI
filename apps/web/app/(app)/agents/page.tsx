@@ -11,6 +11,7 @@ import {
 } from "@/lib/api-client/agents";
 import { listConnections } from "@/lib/api-client/connections";
 import type { ConnectionOut } from "@/lib/api-client/connections";
+import { getCosts } from "@/lib/api-client/costs";
 
 const EXAMPLE_DEFINITION = {
   schema_version: 1,
@@ -44,6 +45,7 @@ function StatusBadge({ status }: { status: string }) {
 export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentOut[] | null>(null);
   const [connections, setConnections] = useState<ConnectionOut[]>([]);
+  const [costByAgent, setCostByAgent] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -74,6 +76,16 @@ export default function AgentsPage() {
       .then((data) => {
         setConnections(data);
         if (data.length > 0) setConnectionId((id) => id || data[0].id);
+      })
+      .catch(() => undefined);
+    // SPEC-014 R9: a cost badge next to each agent (last 7 days).
+    const since = new Date();
+    since.setDate(since.getDate() - 7);
+    getCosts({ group_by: "agent", from: since.toISOString() })
+      .then((data) => {
+        const byAgent: Record<string, number> = {};
+        for (const g of data.groups) byAgent[g.key] = g.usd;
+        setCostByAgent(byAgent);
       })
       .catch(() => undefined);
   }, []);
@@ -206,6 +218,7 @@ export default function AgentsPage() {
             <th className="py-2">Status</th>
             <th className="py-2">Trigger</th>
             <th className="py-2">Next run</th>
+            <th className="py-2 text-right">Cost (7d)</th>
           </tr>
         </thead>
         <tbody>
@@ -224,6 +237,9 @@ export default function AgentsPage() {
               </td>
               <td className="py-2">{a.trigger?.type ?? "—"}</td>
               <td className="py-2">{a.trigger?.next_fire_at ?? "—"}</td>
+              <td className="py-2 text-right text-xs text-zinc-500">
+                ${(costByAgent[a.id] ?? 0).toFixed(2)}
+              </td>
             </tr>
           ))}
         </tbody>
