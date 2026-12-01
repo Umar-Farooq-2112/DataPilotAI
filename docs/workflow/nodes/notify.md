@@ -1,7 +1,7 @@
 ---
-status: approved
+status: implemented
 owner: core/blocks
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Node doc for `notify` (version 1), generated tables plus hand-written behavior.
 ---
 # `notify` (version 1)
@@ -39,12 +39,22 @@ What it reads from earlier nodes, as `node_id.field` paths; see `docs/workflow/s
 <!-- /generated -->
 
 ## Behavior
-Renders `title`/`message` (template substitution, R6) and sends over the chosen `channel` through the matching `NotificationChannel` (SPEC-010), with an idempotency key so a retried step never double-sends.
+Renders `title`/`message` (template substitution, SPEC-006 R6; a missing path fails the step, `null` renders as
+`""`). Builds an idempotency key from the channel, recipient/`channel_id` and the rendered content, then sends
+through the matching `NotificationChannel` (`email`/`webhook`/`in_app`, SPEC-010 R1-R4) via `ctx.side_effect` —
+the node itself never calls a channel or the network directly, only `ctx.db` (SPEC-010 R5). A `notifications` row
+is always written for history, whatever the outcome. `email` with no `channel_id` uses the default SMTP settings
+(`SMTP_*`; Mailpit locally); `webhook` always requires a stored `channel_id` (`GET/POST /v1/notification-channels`).
+
+Delivery is **effectively once**: a crash between the send and the history-row commit may leave a receiver that
+ignores `Idempotency-Key` seeing one duplicate after recovery, but the `notifications` table itself never gets a
+second row for the same attempt (SPEC-010 R5; see `docs/engine/execution.md`'s delivery-guarantees section).
 
 ## Errors and retries
 | Error | Retryable | What the engine does |
 | --- | --- | --- |
-| delivery fails (SMTP/webhook error) | yes | retried by the notifications module; `delivery_status` ends `failed` after retries are exhausted (SPEC-010) |
+| a `{{ path }}` cannot be resolved | no | fails with `validation_failed` and a clear message naming the path |
+| delivery fails (SMTP error, or a webhook 5xx/timeout/connection error after its own 3 internal attempts) | no | the step fails with `notification_failed`; the `notifications` row already records `status=failed` (SPEC-010 R5) |
 
 ## Cost
 No model calls.

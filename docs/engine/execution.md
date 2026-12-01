@@ -52,18 +52,26 @@ retried. Model errors follow [the LLM error table](../llm/interface.md).
 The `started`→`done` transition is two separately committed transactions (not the step's own
 completion transaction, since `fn` may call out to something slow or external), which is exactly
 what makes the crash-between-them case real and why `reconcile` exists. SPEC-009 (`db_write`) and
-SPEC-010 (`notify`) supply the reconcilers; the engine itself ships no reconciler for them yet
-(R14), so a crash mid-effect on those nodes currently surfaces as `side_effect_unknown` until those
-specs land.
+SPEC-010 (`notify`) each supply a reconciler.
 
 What is guaranteed:
 - **Database writes:** exactly once. The write, its `undo_log` rows and the `done` side-effect row are
   committed in one customer-database transaction plus an idempotency check keyed by `idem_key`
   (a marker row in the customer transaction or a lookup before commit; SPEC-009 picks the mechanism
   and documents it in `docs/engine/policy-approvals-undo.md`).
-- **Notifications:** effectively once. Webhooks send `Idempotency-Key`; emails set a deterministic
-  `Message-ID`. A receiver that ignores keys may see a duplicate after a crash between send and
-  checkpoint; this is documented behavior.
+- **Notifications:** effectively once (SPEC-010 R5). `fn` sends over the channel, then writes the
+  `notifications` history row in its own committed transaction — durable the instant the send
+  succeeds, before `ctx.side_effect`'s own `started`→`done` transition happens. If the process dies
+  between the send and that row's commit, the retried attempt's `reconcile` looks the row up by
+  `idem_key` (the same fingerprint `ctx.side_effect` was called with): present and `sent`/`unread`
+  -> `Done` (the step resumes with the recorded outcome, nothing resent); absent -> `NotDone` (`fn`
+  genuinely never ran, safe to call again). The only real duplicate-delivery window is a crash
+  *during* the send itself, before that row could even be attempted: webhooks send
+  `Idempotency-Key` and a receiver that honors it sees no duplicate; emails set a deterministic
+  `Message-ID` for the same reason. A receiver that ignores both may see one duplicate after such a
+  crash — this is documented, accepted behavior (SPEC-010 R5's "effectively once" statement), not a
+  bug; the `notifications` table itself never ends up with a second row for the same attempt either
+  way (`idem_key` is a unique column).
 
 ## Scheduler
 - Runs inside the worker. Only one worker fires schedules at a time, using
@@ -92,11 +100,13 @@ come from node config. `budget.max_usd_per_run` is logged in v1.
 
 **Chaos test** (`tests/chaos/`): start `CHAOS_RUN_COUNT` runs (1,000 in the nightly job; 20 by
 default, for a quick smoke run) of a short, deterministic workflow (`transform` → `condition` →
-`_test_effect`, R18 — `db_write`/`notify` are still `node_not_implemented` stubs in this spec, so
-the originally sketched 6-step read/write/webhook/notify chain isn't reachable yet; SPEC-009/010
-extend this test once those nodes are real) across 4 real worker processes; `SIGKILL` a random
-worker every 2–5 seconds and restart it. Assert: every run reaches `succeeded`; `_test_effect`'s
-side effect happened exactly once per run (`test_effects` row count); no step is stuck past 60 s.
+`_test_effect`, R18) across 4 real worker processes; `SIGKILL` a random worker every 2–5 seconds and
+restart it. Assert: every run reaches `succeeded`; `_test_effect`'s side effect happened exactly
+once per run (`test_effects` row count); no step is stuck past 60 s. `db_write` and `notify` are
+real nodes now (SPEC-009, SPEC-010), each with its own reconciler as described above, but the
+originally sketched 6-step read/write/webhook/notify chaos chain itself is not yet in this test —
+extending `tests/chaos/` to exercise it (needs a running Postgres and a receiver to SIGKILL against)
+is left as follow-up work, not part of either spec's acceptance criteria.
 
 ## Implementation notes (SPEC-007)
 - **Polling only.** The `LISTEN`/`NOTIFY` wake-up this doc's design allowed for is not

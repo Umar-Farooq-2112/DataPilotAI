@@ -1,17 +1,22 @@
-"""The `notify` node (R4): sends a message over one channel, discriminated on `channel`. The
-notifications module (SPEC-010) implements delivery; this spec only defines the shape. Message and
-title are templates (`{{ path }}` substitution only, R6)."""
+"""The `notify` node (SPEC-010 R5): sends a message over one channel, discriminated on `channel`.
+Message and title are templates (`{{ path }}` substitution only, SPEC-006 R6). The idempotency key
+is built from the channel, recipient/channel id and rendered content (R5); the actual send and the
+history row both go through `ctx.db` (`core/engine/dbcontext.py`'s `send_notification`/
+`reconcile_notify`, which call into `core/notifications/service.py`) so this node never touches a
+channel or the network directly, matching every other node in this package."""
 
 from __future__ import annotations
 
 import builtins
+import hashlib
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
-from core.engine.errors import NodeNotImplemented
+from core.engine.errors import NonRetryableError, ValidationFailed
+from core.workflows import expressions, templates
 
 # A light syntax check, not a full RFC 5322 validator: `pydantic[email]` (the `email-validator`
 # package) would do this properly, but adding it as a new dependency was denied by the permission
@@ -82,13 +87,68 @@ NODE_SPEC = register_node(
 )
 
 
+def _fingerprint(*, channel: str, recipient_key: str, title: str, message: str) -> str:
+    """R5: `channel + recipient/channel id + rendered title + rendered message hash`."""
+    message_hash = hashlib.sha256(message.encode("utf-8")).hexdigest()
+    raw = "|".join([channel, recipient_key, title, message_hash])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 class NotifyBlock:
     type = "notify"
     version = 1
     config_schema: builtins.type[BaseModel] = NotifyConfig
 
     async def run(self, ctx: StepContext, config: BaseModel, inputs: dict[str, Any]) -> StepResult:
-        raise NodeNotImplemented("notify", "SPEC-010")
+        assert isinstance(config, NotifyConfig)
+        variant = config.root
+
+        try:
+            title = templates.render(variant.title, inputs)
+            message = templates.render(variant.message, inputs)
+        except (templates.TemplateError, expressions.ExpressionError) as exc:
+            raise ValidationFailed(f"notify template failed to render: {exc}") from exc
+
+        channel_id: str | None = None
+        to: list[str] | None = None
+        if isinstance(variant, EmailNotify):
+            recipient_key = ",".join(sorted(variant.to))
+            to = list(variant.to)
+        elif isinstance(variant, WebhookNotify):
+            recipient_key = variant.channel_id
+            channel_id = variant.channel_id
+        else:
+            recipient_key = ""
+
+        fingerprint = _fingerprint(
+            channel=variant.channel, recipient_key=recipient_key, title=title, message=message
+        )
+
+        async def fn() -> Any:
+            return await ctx.db.send_notification(
+                channel_type=variant.channel,
+                channel_id=channel_id,
+                to=to,
+                title=title,
+                message=message,
+                idem_key=fingerprint,
+            )
+
+        async def reconcile(side_effect: Any) -> Any:
+            return await ctx.db.reconcile_notify(side_effect)
+
+        result = await ctx.side_effect("notify", fingerprint, fn, reconcile=reconcile)
+
+        if not result.get("ok", True):
+            raise NonRetryableError(
+                str(result.get("detail") or "notification delivery failed"),
+                code="notification_failed",
+            )
+
+        output = NotifyOutput(
+            delivery_status=result["delivery_status"], notification_id=result.get("notification_id")
+        )
+        return StepResult(output=output.model_dump())
 
 
 _: Block = NotifyBlock()

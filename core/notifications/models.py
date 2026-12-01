@@ -43,6 +43,7 @@ class Notification(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
             "status",
             desc("created_at"),
         ),
+        UniqueConstraint("idem_key", name="uq_notifications_idem_key"),
         CheckConstraint(
             "channel_type IN ('email', 'webhook', 'in_app')", name="channel_type_valid"
         ),
@@ -60,3 +61,7 @@ class Notification(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'unread'"))
+    # R4/R5: the same fingerprint passed to `ctx.side_effect` (notify node) or `idem_key = event
+    # type + subject id` (R8 system events); a unique, nullable index so a repeated send with the
+    # same key never creates a second row.
+    idem_key: Mapped[str | None] = mapped_column(Text, nullable=True)

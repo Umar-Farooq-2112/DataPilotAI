@@ -19,6 +19,7 @@ from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.common import events
 from core.common.ids import new_id
 from core.common.tenancy import get_tenant_id
 from core.engine.errors import RunLimitExceeded, ValidationFailed, error_payload
@@ -26,6 +27,7 @@ from core.engine.graph import WorkflowGraph
 from core.engine.models import Run, Step, StepQueueEntry
 from core.engine.storage import inline_byte_size, payload_key, put_payload
 from core.workflows import expressions
+from core.workflows.models import Agent
 
 
 async def _delete_queue_row(session: AsyncSession, step_id: str) -> None:
@@ -102,6 +104,31 @@ async def _finish_run(
     await session.execute(
         sa_delete(StepQueueEntry).where(StepQueueEntry.step_id.in_(pending_step_ids))
     )
+    if status == "failed":
+        await _publish_run_failed(session, run, error_code=error_code)
+
+
+async def _publish_run_failed(session: AsyncSession, run: Run, *, error_code: str | None) -> None:
+    """SPEC-010 R8: "Run failed: <agent> (<error code>)" with a link to the run; only for agent
+    runs (internal platform runs — analysis/build/suggest/tool — have no agent to name). Never
+    raises: a notification-side failure must never affect the run's own completion."""
+    if run.agent_id is None:
+        return
+    try:
+        agent = await session.get(Agent, run.agent_id)
+        agent_name = agent.name if agent is not None else run.agent_id
+        await events.publish(
+            "run.failed",
+            {
+                "tenant_id": get_tenant_id(),
+                "run_id": run.id,
+                "title": f"Run failed: {agent_name} ({error_code or 'internal_error'})",
+                "message": f"Run {run.id} failed with {error_code or 'internal_error'}",
+                "link": f"/runs/{run.id}",
+            },
+        )
+    except Exception:  # noqa: BLE001 - never let the notification side-channel fail a run
+        pass
 
 
 async def _remaining_steps(session: AsyncSession, run_id: str) -> int:

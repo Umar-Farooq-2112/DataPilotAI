@@ -22,7 +22,7 @@ next two specs while the current one is being built.
 | 007 | [Durable engine](SPEC-007-durable-engine.md) | 004, 005, 006 | implemented |
 | 008 | [Knowledge map](SPEC-008-knowledge-map.md) | 004, 005 | implemented |
 | 009 | [Policy, approvals and undo](SPEC-009-policy-approvals-undo.md) | 005, 007, 008 | implemented |
-| 010 | Notifications | 007 | backlog |
+| 010 | [Notifications](SPEC-010-notifications.md) | 007 | implemented |
 | 011 | Builder and suggestions | 004, 006, 008 | backlog |
 | 012 | Practice runs | 007, 009 | backlog |
 | 013 | MCP channel | 005, 008, 009 | backlog |

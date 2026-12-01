@@ -150,9 +150,8 @@ MANUAL_DEFINITION: dict[str, Any] = {
 async def test_happy_path_run_reaches_succeeded_with_correct_outputs(
     session_factory: async_sessionmaker[AsyncSession], tenant_id: str
 ) -> None:
-    """AC2 (trimmed to the nodes this spec implements: `notify` still raises
-    `node_not_implemented`, so the chain stops at `cond`'s true branch rather than reaching
-    `notify`; this still proves read -> transform -> condition materializes correctly)."""
+    """AC2: read -> transform -> condition -> notify, all the way to `succeeded` (`notify` got its
+    real implementation in SPEC-010; it no longer stops the chain with `node_not_implemented`)."""
     settings = get_settings()
     fake = use_fake_gateway()
     secrets_store = get_secrets_store()
@@ -175,8 +174,7 @@ async def test_happy_path_run_reaches_succeeded_with_correct_outputs(
             secrets_store=secrets_store,
         )
 
-    assert run.status == "failed"
-    assert run.error_code == "node_not_implemented"
+    assert run.status == "succeeded"
 
     async with session_factory() as session:
         steps = (await session.execute(select(Step).where(Step.run_id == run.id))).scalars().all()
@@ -185,7 +183,9 @@ async def test_happy_path_run_reaches_succeeded_with_correct_outputs(
     assert by_node["xform"].output == {"result": 3}
     assert by_node["cond"].status == "succeeded"
     assert by_node["cond"].branch == "true"
-    assert by_node["notify_ok"].status == "failed"
+    assert by_node["notify_ok"].status == "succeeded"
+    assert by_node["notify_ok"].output["delivery_status"] == "sent"
+    assert by_node["notify_ok"].output["notification_id"] is not None
 
 
 FOR_EACH_DEFINITION: dict[str, Any] = {
@@ -543,14 +543,16 @@ async def test_retryable_error_twice_then_success_with_backoff_attempts(
 async def test_db_write_approval_notify_fail_with_node_not_implemented(
     session_factory: async_sessionmaker[AsyncSession], tenant_id: str
 ) -> None:
-    """AC7."""
+    """AC7. `notify` got its real implementation in SPEC-010 (see
+    `test_happy_path_run_reaches_succeeded_with_correct_outputs` for its real behavior) and is no
+    longer part of this "still a stub" check; `db_write`/`approval` already lost their stub in
+    SPEC-009."""
     settings = get_settings()
     fake = use_fake_gateway()
     secrets_store = get_secrets_store()
     for node_type, config in (
         ("db_write", {"sql": "UPDATE t SET x = 1", "approval": "always"}),
         ("approval", {"message": "ok?"}),
-        ("notify", {"channel": "in_app", "title": "t", "message": "m"}),
     ):
         definition = {
             "schema_version": 1,
@@ -661,7 +663,7 @@ async def test_suspend_releases_the_lease_and_signal_resumes_it(
             llm_gateway=fake.gateway,
             secrets_store=secrets_store,
         )
-        assert other_run.status == "failed"  # reaches notify's stub, as in the happy-path test
+        assert other_run.status == "succeeded"  # as in the happy-path test
 
         # Now resume the suspended step.
         async with session_factory() as session:

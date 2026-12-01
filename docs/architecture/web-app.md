@@ -108,13 +108,18 @@ Components consume these hooks and render `Spinner`/`Skeleton` while `isLoading`
 `error.message`, and a "Try again" wired to `refetch`) on `isError`, and `EmptyState` for an empty
 result — never a bespoke loading/error UI per page.
 
-### Sidebar badge polling (SPEC-009)
+### Sidebar badge polling (SPEC-009, SPEC-010)
 A nav item that needs a live count (the approvals inbox's pending count) polls its own count on a
 plain `setInterval` inside the `Sidebar` component itself (15s, matching the inbox page's own poll),
 rather than lifting that state into a shared store — the badge is a convenience, so a failed poll is
-swallowed rather than surfaced as a page-level error. The next count-badge nav item (SPEC-010's
-notifications) should follow the same shape: one small hook colocated with `Sidebar.tsx`, not a new
-global polling layer.
+swallowed rather than surfaced as a page-level error. SPEC-010's notifications nav badge follows the
+same shape: `usePendingApprovalsCount`-style hook colocated with `Sidebar.tsx`, polling
+`GET /v1/notifications/unread-count` on the same 15s interval, not a new global polling layer.
+
+The top-bar bell (`TopBar.tsx`) polls the same `unread-count` endpoint independently (it is a
+different component, so it keeps its own `setInterval` rather than sharing the sidebar's), and its
+dropdown fetches `GET /v1/notifications?status=unread&limit=10` only when opened, not on every
+poll tick — a poll only ever needs the count, not the list.
 
 ### CSRF token lifetime (R7)
 The token is **only** ever in memory (`src/api/csrf.ts`'s module-level variable) — never

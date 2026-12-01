@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/notifications
-last_reviewed: 2026-11-29
+last_reviewed: 2026-11-30
 purpose: Implement the notify node with email, webhook and in-app channels, channel management, the notifications inbox and system event notifications.
 ---
 # SPEC-010: Notifications
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-007, SPEC-009 (implemented)
 **Modules touched:** `core/notifications`, `core/common` (netguard, events), `core/blocks` (`notify`), `core/policy` and `core/engine` (publish events only), `apps/api`, `apps/web`, `migrations/`
 
@@ -112,3 +112,102 @@ events, API. Fault injection for the crash case. Web: Playwright.
 
 ## Open questions
 None.
+
+## Implemented
+- **R1 Channel interface:** `core/notifications/base.py` (`NotificationChannel`, `Notification`,
+  `SendResult`, registry by `type`). Deviation from the architecture sketch: `send(msg, idem_key)`
+  takes no `config` parameter (matching `docs/architecture/overview.md`'s protocol exactly); each
+  implementation's `__init__` takes its already-resolved config instead, so `send` itself never
+  touches the secrets store. `email`/`webhook`/`in_app`: `core/notifications/email.py`,
+  `webhook.py`, `inapp.py`.
+- **R2 Email:** `core/notifications/email.py` (`EmailChannel`, `aiosmtplib`). Deterministic
+  `Message-ID`, `X-Datapilot-Run` header, plain+HTML parts. Default SMTP settings resolved in
+  `core/notifications/service.py:_resolve_channel` from `SMTP_HOST`/`SMTP_PORT`/`SMTP_FROM`/
+  `SMTP_SECURITY` when the `notify` node's `email` variant carries no stored channel (it never
+  does in v1 — see the `notify` node deviation below). Tests: `tests/unit/notifications/
+  test_email.py`.
+- **R3 Webhook:** `core/notifications/webhook.py` (`WebhookChannel`), `core/notifications/
+  formatters.py` (`GenericFormatter`, the only `WebhookFormatter` in v1), `core/common/netguard.py`
+  (moved from `core/connectors/postgres/network.py`, which now re-exports the same names so
+  SPEC-005's callers are unaffected). HMAC-SHA256 signing, 3-attempt retry with 1s/2s/4s backoff on
+  timeouts/connection errors/5xx, no retry on 4xx, no redirects, request pinned to the validated IP
+  with the original host kept for the `Host` header and TLS SNI. Tests: `tests/unit/notifications/
+  test_webhook.py` (signing, SSRF block, retry/backoff/4xx behavior via `respx`), `tests/unit/
+  connectors/test_network.py` (unchanged — still exercises the same logic through the re-export).
+- **R4 In-app:** `core/notifications/inapp.py` (a no-op `send`; delivery *is* the idempotent insert
+  `core/notifications/service.py:_insert_notification` always does). Migration `0005_notifications_
+  idem_key.py` adds `notifications.idem_key` (unique, nullable); `core/notifications/models.py`
+  updated to match.
+- **R5 `notify` node:** `core/blocks/notify.py` (stub removed). Fingerprint = `channel +
+  recipient/channel_id + rendered title + sha256(rendered message)`, passed as both the
+  `ctx.side_effect` fingerprint and the `notifications.idem_key` value. `ctx.db.send_notification`/
+  `ctx.db.reconcile_notify` (`core/engine/dbcontext.py`, delegating to `core/notifications/
+  service.py`) are the node's only path to a channel — it never imports `core/notifications`
+  itself, matching every other node's use of `ctx.db` only. A delivery failure raises
+  `NonRetryableError(code="notification_failed")` *after* `ctx.side_effect` returns (the failure
+  itself is recorded exactly once, same pattern as `db_write`'s conflict handling). Tests:
+  `tests/unit/blocks/test_notify.py` (template rendering, AC6's missing-path/null cases,
+  fingerprint stability, the `notification_failed` outcome, all three channel variants).
+  Deviation: `EmailNotify`'s config has no `channel_id` field (only `to`) — there is no way in v1
+  for a `notify` step to pick a *stored* email channel, only the compose-wide SMTP default; adding
+  one was out of scope for what the acceptance criteria actually require (AC1 only exercises the
+  default-Mailpit path) and is left for a future spec if multiple outgoing SMTP identities are ever
+  needed.
+- **R6 Channel management API:** `core/notifications/channels.py` (CRUD, write-only secrets via
+  `EmailChannelWriteConfig`/`WebhookChannelWriteConfig`, audit rows), `apps/api/routes/
+  notification_channels.py` (`POST/GET/PUT/DELETE /v1/notification-channels[/{id}]`,
+  `POST /v1/notification-channels/{id}/test`). Deviation: the create body is `{type, name, config}`
+  with no `project_id` (exactly as R6 specifies); `create_channel` resolves the tenant's one project
+  itself (`_default_project_id`, v1 is single-project-per-tenant per `docs/product/scope-v1.md`).
+  `_channel_in_use` (the 409 check) does a substring search over a published workflow's
+  `definition` JSONB cast to text, rather than parsing every node — cheap and correct since
+  `channel_id` only ever appears as a `webhook` notify node's config value. Tests: `tests/unit/
+  notifications/test_channels_config.py` (write-config validation and secret-reference storage;
+  the CRUD functions themselves need a real Postgres session and are integration-test territory,
+  untested here — see "Not verified" below).
+- **R7 Notifications API:** `core/notifications/service.py` (`list_notifications`,
+  `get_notification`, `mark_read`, `mark_all_read`, `unread_count`), `apps/api/routes/
+  notifications.py` (`GET /v1/notifications`, `POST /v1/notifications/{id}/read`,
+  `POST /v1/notifications/read-all`, `GET /v1/notifications/unread-count`).
+- **R8 System events:** `core/common/events.py` (`subscribe`/`publish`, stdlib `logging` for
+  subscriber failures since `core.common` cannot import `core.observability`). Publishers:
+  `core/policy/approvals.py:create_approval` (`approval.created`, after the approval row is
+  flushed — best-effort, wrapped so a lookup failure never blocks approval creation itself),
+  `core/engine/materialize.py:_finish_run` (`run.failed`, only when `run.agent_id` is set — an
+  internal platform run has no agent to name). Subscribers: `core/notifications/service.py:
+  handle_approval_created`/`handle_run_failed`, wired in `core/notifications/__init__.py`.
+  `NOTIFY_ON_RUN_FAILURE` checked inside the subscriber. Deviation: the approval/run-failed message
+  text is built by the publisher (needs an `Agent`/`Run` lookup it already has `session` for), not
+  by the subscriber, so the subscriber stays a pure "insert this row" operation with no further
+  joins. Tests: `tests/unit/common/test_events.py` (subscribe/publish, R9's "a raising subscriber
+  never reaches the publisher", multiple subscribers for one event type).
+- **R9 UI:** `apps/web/src/components/layout/TopBar.tsx` (bell, 15s-polled unread badge, dropdown
+  of the latest 10 with mark-read and "view all"), `Sidebar.tsx` (nav badge, same pattern as the
+  approvals count per `docs/architecture/web-app.md`), `apps/web/app/(app)/notifications/page.tsx`
+  (inbox: filters, mark-all-read), `apps/web/app/(app)/settings/notifications/page.tsx` (channel
+  table, create/edit forms per type, "Send test", recent deliveries). `apps/web/lib/api-client/
+  notifications.ts` hand-writes its response types rather than reading `src/api/schema.d.ts`
+  (`pnpm run generate-client` needs `node_modules`, not installed in this environment) — the
+  pnpm-based `tsc --noEmit`/Playwright checks this spec's acceptance criteria call for were not run
+  (see "Not verified").
+- **R10 Settings:** `core/common/settings.py` adds `smtp_from`, `smtp_security`, `public_base_url`,
+  `notify_on_run_failure`, `webhook_timeout_s` (all with defaults, so no `.env` change is required).
+- **Contracts:** `docs/api/endpoints/notifications.md` (new); migration `0005` (only
+  `notifications.idem_key`, as specified); `NotificationChannel`/`WebhookFormatter`/events/
+  `netguard` per above.
+
+### Not verified (no Docker in this environment)
+Every acceptance criterion that needs Mailpit, a live HTTP receiver, Postgres/testcontainers or
+Playwright (AC1, AC2 partially — the signature/retry/4xx *logic* is unit-tested, but not a real
+webhook receiver —, AC3's DNS-rebinding case, AC4/AC5's actual Postgres unique-constraint and
+crash-recovery behavior, AC7's channel CRUD against a real session, AC8/AC9 end-to-end, AC10's
+Playwright, AC12's `make check`) was not run. `tests/integration/test_engine_runtime.py` was
+updated to match `notify`'s new real behavior (it previously asserted `node_not_implemented`) but
+not re-run for the same reason. `uv run ruff check .`, `uv run mypy` and `uv run lint-imports` all
+pass; `uv run pytest tests/unit tools/docs_check/tests` passes except one pre-existing failure
+unrelated to this spec (`test_ai_step_builds_prompt_with_data_fenced_separately`, a `get_settings()`
+cache-isolation issue present on the SPEC-009 baseline before this change, confirmed via `git
+stash`). `make openapi` and `make docs-nodes`/`make schemas` ran successfully (`docs/api/
+openapi.yaml` updated with the new routes; the workflow schema and node-doc tables were unchanged,
+since no node config model changed). `make docs-check` itself needs Docker (it spins up a
+`PostgresContainer` to test migration upgrade/downgrade) and was not run.

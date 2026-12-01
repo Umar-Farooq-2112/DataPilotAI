@@ -32,6 +32,12 @@ class Settings(BaseSettings):
 
     smtp_host: str
     smtp_port: int
+    # core/notifications (SPEC-010 R10)
+    smtp_from: str = "datapilot@localhost"
+    smtp_security: Literal["none", "starttls", "tls"] = "none"
+    public_base_url: str = "http://localhost:3000"
+    notify_on_run_failure: bool = True
+    webhook_timeout_s: float = 10
 
     sample_db_host: str
     sample_db_port: int

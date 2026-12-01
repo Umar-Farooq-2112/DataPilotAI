@@ -19,6 +19,8 @@ from apps.api.routes import (
     connections,
     knowledge_map,
     llm,
+    notification_channels,
+    notifications,
     runs,
     system,
     undo,
@@ -52,4 +54,6 @@ def create_app() -> FastAPI:
     app.include_router(knowledge_map.router)
     app.include_router(approvals.router)
     app.include_router(undo.router)
+    app.include_router(notification_channels.router)
+    app.include_router(notifications.router)
     return app

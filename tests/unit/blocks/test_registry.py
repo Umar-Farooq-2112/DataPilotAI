@@ -70,12 +70,8 @@ def test_registering_a_duplicate_type_version_raises() -> None:
         )
 
 
-async def test_still_stub_blocks_raise_node_not_implemented() -> None:
-    """SPEC-007 R14: `notify` stays a stub (SPEC-010 implements it); `db_write` and `approval`
-    got their real implementation in SPEC-009 and no longer raise `NotImplementedYet` (see
-    `tests/unit/blocks/test_db_write.py` and `test_approval.py` for their real behavior)."""
-    from core.blocks.notify import NotifyBlock
-    from core.engine.errors import NodeNotImplemented
-
-    with pytest.raises(NodeNotImplemented):
-        await NotifyBlock().run(ctx=None, config=None, inputs={})  # type: ignore[arg-type]
+## SPEC-007 R14's `test_still_stub_blocks_raise_node_not_implemented` is gone: `notify`, the last
+## of the three stub nodes it covered, got its real implementation in SPEC-010 (see
+## `tests/unit/blocks/test_notify.py`); `db_write` and `approval` already lost their stub in
+## SPEC-009's `test_db_write.py`/`test_approval.py`. No node type raises `NodeNotImplemented` any
+## more, so there is nothing left for this test to assert.
