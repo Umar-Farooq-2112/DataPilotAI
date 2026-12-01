@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from core.common.ids import new_id
+from core.common.secrets import validate_ref
 from core.connectors.base import SchemaSnapshot, TableSnapshot
 from core.db_gateway.gateway import (
     _decode_login,
@@ -23,6 +25,16 @@ def test_encode_decode_login_round_trips() -> None:
 def test_secret_ref_format() -> None:
     assert _secret_ref("conn_123", "read") == "secret://connections/conn_123/read"
     assert _secret_ref("conn_123", "write") == "secret://connections/conn_123/write"
+
+
+def test_secret_ref_is_valid_for_a_real_ulid_connection_id() -> None:
+    """A real connection id is a ULID (Crockford base32, uppercase) -- `validate_ref` only
+    allows lowercase, so without lowercasing, every real connection's secret ref would be
+    rejected (caught by actually running the stack, not by the test above's hand-picked
+    all-lowercase fake id)."""
+    connection_id = new_id("conn")
+    ref = _secret_ref(connection_id, "read")
+    assert validate_ref(ref) == ref
 
 
 def _sample_snapshot() -> SchemaSnapshot:

@@ -41,7 +41,10 @@ class NoDefaultProject(RuntimeError):
 
 
 def _secret_ref(channel_id: str, kind: str) -> str:
-    return f"secret://notification_channels/{channel_id}/{kind}"
+    # IDs are ULIDs (Crockford base32, uppercase); secret refs only allow `[a-z0-9_-]` (R8), so
+    # the id is lowercased here -- every call site goes through this one function, so writes and
+    # reads always agree on the same ref.
+    return f"secret://notification_channels/{channel_id.lower()}/{kind}"
 
 
 async def _default_project_id(session: AsyncSession) -> str:

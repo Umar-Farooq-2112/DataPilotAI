@@ -45,7 +45,10 @@ class ConnectionHasAgents(RuntimeError):
 
 
 def _secret_ref(connection_id: str, kind: str) -> str:
-    return f"secret://connections/{connection_id}/{kind}"
+    # IDs are ULIDs (Crockford base32, uppercase); secret refs only allow `[a-z0-9_-]` (R8), so
+    # the id is lowercased here -- every call site goes through this one function, so writes and
+    # reads always agree on the same ref.
+    return f"secret://connections/{connection_id.lower()}/{kind}"
 
 
 def _encode_login(username: str, password: str) -> str:

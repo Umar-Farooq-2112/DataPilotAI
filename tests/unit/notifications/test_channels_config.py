@@ -6,10 +6,13 @@ from __future__ import annotations
 
 import pytest
 
+from core.common.ids import new_id
+from core.common.secrets import validate_ref
 from core.notifications.channels import (
     EmailChannelWriteConfig,
     UnknownChannelType,
     WebhookChannelWriteConfig,
+    _secret_ref,
     _store_config,
     validate_write_config,
 )
@@ -76,6 +79,16 @@ async def test_webhook_write_config_stores_a_secret_reference_not_the_secret() -
     assert parsed.secret_ref.startswith("secret://notification_channels/nch_test2/")
     assert secrets.values[parsed.secret_ref] == "supersecret"
     assert "secret" not in stored
+
+
+def test_secret_ref_is_valid_for_a_real_ulid_channel_id() -> None:
+    """A real channel id is a ULID (Crockford base32, uppercase) -- `validate_ref` only allows
+    lowercase, so without lowercasing, every real channel's secret ref would be rejected
+    (caught by actually running the stack, not by the fakes above's hand-picked all-lowercase
+    test ids like "nch_test1")."""
+    channel_id = new_id("nch")
+    ref = _secret_ref(channel_id, "password")
+    assert validate_ref(ref) == ref
 
 
 async def test_email_without_password_leaves_password_ref_none() -> None:
