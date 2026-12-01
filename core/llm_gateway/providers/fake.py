@@ -89,7 +89,9 @@ class FakeProvider:
             if isinstance(queued.item, LLMError):
                 raise queued.item
             return queued.item
-        return _deterministic_generate(req, latency_ms=int((time.monotonic() - start) * 1000))
+        return _deterministic_generate(
+            req, latency_ms=int((time.monotonic() - start) * 1000), provider=self.name
+        )
 
     async def decide(self, req: DecideRequest) -> DecideResponse:
         self.call_log.append(CallLogEntry("decide", req))
@@ -101,7 +103,9 @@ class FakeProvider:
             if isinstance(queued.item, LLMError):
                 raise queued.item
             return queued.item
-        return _deterministic_decide(req, latency_ms=int((time.monotonic() - start) * 1000))
+        return _deterministic_decide(
+            req, latency_ms=int((time.monotonic() - start) * 1000), provider=self.name
+        )
 
     async def health(self) -> ProviderHealth:
         self.call_log.append(CallLogEntry("health", None))
@@ -128,7 +132,9 @@ def _last_user_text(req: GenerateRequest) -> str:
     return ""
 
 
-def _deterministic_generate(req: GenerateRequest, *, latency_ms: int) -> GenerateResponse:
+def _deterministic_generate(
+    req: GenerateRequest, *, latency_ms: int, provider: str = "fake"
+) -> GenerateResponse:
     text = _last_user_text(req)
     digest = hashlib.sha256(f"{req.model}:{text}".encode()).hexdigest()[:12]
     if req.response_schema is not None:
@@ -148,7 +154,7 @@ def _deterministic_generate(req: GenerateRequest, *, latency_ms: int) -> Generat
             cached_input_tokens=0,
             reasoning_tokens=0,
         ),
-        provider="fake",
+        provider=provider,
         model=req.model,
         latency_ms=latency_ms,
         provider_request_id=f"fake_{digest}",
@@ -171,7 +177,9 @@ def _fill_schema_stub(schema: dict[str, object]) -> dict[str, object]:
     return result
 
 
-def _deterministic_decide(req: DecideRequest, *, latency_ms: int) -> DecideResponse:
+def _deterministic_decide(
+    req: DecideRequest, *, latency_ms: int, provider: str = "fake"
+) -> DecideResponse:
     decisions: list[Decision] = []
     for question in req.questions:
         if question.kind == "choice":
@@ -184,7 +192,13 @@ def _deterministic_decide(req: DecideRequest, *, latency_ms: int) -> DecideRespo
     return DecideResponse(
         decisions=decisions,
         usage=Usage(input_tokens=1, output_tokens=1),
-        provider="fake",
+        provider=provider,
         model=req.model,
         latency_ms=latency_ms,
     )
+
+
+def build(name: str, config: object, api_key: str | None) -> FakeProvider:
+    """No config or API key needed (it never calls the network); `config`/`api_key` only exist
+    to match every other provider module's `build(name, config, api_key)` signature (R3)."""
+    return FakeProvider(name=name)

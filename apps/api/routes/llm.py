@@ -145,7 +145,7 @@ async def put_provider(
             subject_id=name,
             details={"kind": body.kind, "enabled": body.enabled},
         )
-        await session.flush()
+        await session.commit()
         out = _provider_out(row)
     get_gateway().invalidate_routes(tenant_id)
     return out
@@ -187,7 +187,7 @@ async def check_provider_health(
             subject_id=name,
             details={"ok": result.ok},
         )
-        await session.flush()
+        await session.commit()
     return HealthOut(ok=result.ok, checked_at=checked_at, detail=result.detail)
 
 
@@ -288,6 +288,7 @@ async def put_routes(
             subject_id=tenant_id,
             details={"tiers": list(body.keys())},
         )
+        await session.commit()
     get_gateway().invalidate_routes(tenant_id)
     return await get_routes(tenant_id)
 
@@ -381,6 +382,7 @@ async def put_prices(
             subject_id=tenant_id,
             details={"count": len(body)},
         )
+        await session.commit()
     return await list_prices(tenant_id)
 
 
