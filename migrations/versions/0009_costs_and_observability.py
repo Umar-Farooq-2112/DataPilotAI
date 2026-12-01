@@ -64,6 +64,11 @@ def upgrade() -> None:
         "CREATE UNIQUE INDEX uq_budgets_scope_agent_period ON budgets "
         "(tenant_id, scope, agent_id, period) NULLS NOT DISTINCT"
     )
+    op.execute(
+        "CREATE TRIGGER trg_budgets_set_updated_at "
+        "BEFORE UPDATE ON budgets "
+        "FOR EACH ROW EXECUTE FUNCTION set_updated_at();"
+    )
 
     op.add_column(
         "runs",
