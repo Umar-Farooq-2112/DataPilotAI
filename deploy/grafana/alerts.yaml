@@ -1,0 +1,133 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: datapilot-platform
+    folder: Datapilot AI
+    interval: 1m
+    rules:
+      - uid: dp-alert-queue-depth
+        title: Queue depth growing
+        condition: C
+        for: 10m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: dp_queue_depth
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [100]}
+        annotations:
+          summary: "Queue depth above 100 for 10 minutes"
+        labels:
+          severity: warning
+
+      - uid: dp-alert-no-heartbeat
+        title: No worker heartbeat
+        condition: C
+        for: 1m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: time() - max(dp_worker_heartbeat_timestamp)
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [60]}
+        annotations:
+          summary: "No worker heartbeat for 60 seconds"
+        labels:
+          severity: critical
+
+      - uid: dp-alert-lease-expired
+        title: Lease expirations above threshold
+        condition: C
+        for: 5m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: sum(rate(dp_lease_expired_total[5m]))
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0.1]}
+        annotations:
+          summary: "Lease expirations above 0.1/s for 5 minutes"
+        labels:
+          severity: warning
+
+      - uid: dp-alert-model-error-rate
+        title: Model error rate above 20%
+        condition: C
+        for: 5m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: sum(rate(dp_llm_calls_total{status="error"}[5m])) / sum(rate(dp_llm_calls_total[5m]))
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0.2]}
+        annotations:
+          summary: "Model error rate above 20% for 5 minutes"
+        labels:
+          severity: critical
+
+      - uid: dp-alert-engine-overhead
+        title: Engine overhead p95 above 50ms
+        condition: C
+        for: 10m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: histogram_quantile(0.95, sum(rate(dp_engine_overhead_seconds_bucket[5m])) by (le))
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0.05]}
+        annotations:
+          summary: "Engine overhead p95 above 50ms for 10 minutes (SPEC-007's target metric)"
+        labels:
+          severity: warning
+
+      - uid: dp-alert-pending-approvals
+        title: Pending approvals older than 24 hours
+        condition: C
+        for: 1m
+        data:
+          - refId: A
+            datasourceUid: Prometheus
+            model:
+              expr: dp_approvals_pending
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        annotations:
+          summary: "Approvals pending -- see docs/runbooks/troubleshooting.md for the overdue-approval query (expires_at is the authoritative source; this alert is a coarse presence check)"
+        labels:
+          severity: info

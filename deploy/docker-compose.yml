@@ -98,6 +98,8 @@ services:
       dockerfile: deploy/Dockerfile
     command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     env_file: ../.env
+    environment:
+      OTEL_SERVICE_NAME: datapilot-api
     ports:
       - "8000:8000"
     depends_on:
@@ -124,6 +126,8 @@ services:
       dockerfile: deploy/Dockerfile
     command: ["python", "-m", "apps.worker.main"]
     env_file: ../.env
+    environment:
+      OTEL_SERVICE_NAME: datapilot-worker
     depends_on:
       postgres:
         condition: service_healthy
@@ -148,6 +152,8 @@ services:
       dockerfile: deploy/Dockerfile
     command: ["uvicorn", "apps.mcp.main:app", "--host", "0.0.0.0", "--port", "8001"]
     env_file: ../.env
+    environment:
+      OTEL_SERVICE_NAME: datapilot-mcp
     ports:
       - "8001:8001"
     depends_on:
@@ -186,9 +192,94 @@ services:
       retries: 20
       start_period: 15s
 
+  # SPEC-014 R5: `make up-observability` (`docker compose --profile observability up -d`).
+  # Off by default -- the base `make up` stack never starts these.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.116.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4318:4318" # OTLP/HTTP
+    depends_on:
+      - tempo
+      - prometheus
+      - loki
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - "3200:3200" # query API
+      - "4317:4317" # OTLP/gRPC (ingest)
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: ["observability"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+
+  loki:
+    image: grafana/loki:3.2.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+
+  alloy:
+    # Grafana Alloy (Promtail is deprecated; see docs/architecture/observability.md's "log
+    # agent" decision): tails the other services' container logs and ships them to Loki.
+    image: grafana/alloy:v1.5.1
+    profiles: ["observability"]
+    command:
+      [
+        "run",
+        "--server.http.listen-addr=0.0.0.0:12345",
+        "/etc/alloy/config.alloy",
+      ]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: ["observability"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./grafana/alerts.yaml:/etc/grafana/provisioning/alerting/alerts.yaml:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
   sample_db_data:
   practice_db_data:
+  tempo_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:

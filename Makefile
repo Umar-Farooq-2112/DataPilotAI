@@ -1,6 +1,6 @@
 .PHONY: help up down logs seed seed-large seed-store migrate bootstrap seed-llm openapi client \
-	create-admin fmt lint types test test-unit test-int test-chaos test-perf docs-check check \
-	schemas docs-nodes
+	create-admin fmt lint types test test-unit test-int test-chaos test-perf test-smoke docs-check \
+	check schemas docs-nodes up-observability down-observability reconcile-costs
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
@@ -12,6 +12,12 @@ up: ## start the full v1 stack
 
 down: ## stop the stack and remove containers
 	$(COMPOSE) down
+
+up-observability: ## SPEC-014 R5: start the observability profile (otel-collector, Tempo, Prometheus, Loki, Alloy, Grafana)
+	$(COMPOSE) --profile observability up -d --build
+
+down-observability: ## stop and remove the observability profile's containers
+	$(COMPOSE) --profile observability down
 
 logs: ## tail logs for every service
 	$(COMPOSE) logs -f
@@ -69,6 +75,12 @@ test-chaos: ## SPEC-007 R17/AC17: kill real worker processes at random and asser
 
 test-perf: ## SPEC-007 R17/AC18: engine-overhead-per-step p95 (nightly job; CI asserts a looser bound)
 	uv run pytest tests/perf -q -s
+
+test-smoke: ## SPEC-014 R5/AC11: observability-profile smoke test against `make up-observability` (nightly job)
+	uv run pytest tests/smoke -q -s
+
+reconcile-costs: ## SPEC-014 R8: print ledger totals per provider/model for a period (--from/--to/--csv)
+	uv run python -m tools.reconcile_costs
 
 docs-check: ## verify every doc against the code (R13)
 	uv run python -m tools.docs_check.cli

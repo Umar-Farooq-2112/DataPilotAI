@@ -1,0 +1,52 @@
+{
+  "title": "Database gateway and policy",
+  "uid": "dp-db-gateway-and-policy",
+  "schemaVersion": 39,
+  "tags": ["datapilot"],
+  "timezone": "utc",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Query rate by outcome",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (outcome) (rate(dp_db_queries_total[5m]))", "legendFormat": "{{outcome}}"}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Query duration (p50/p95/p99)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "histogram_quantile(0.5, sum(rate(dp_db_query_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(dp_db_query_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(dp_db_query_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Policy decisions by rule and result",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (rule, result) (rate(dp_policy_decisions_total[5m]))", "legendFormat": "{{rule}}: {{result}}"}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Pending approvals",
+      "type": "stat",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "dp_approvals_pending", "legendFormat": "pending"}
+      ]
+    }
+  ]
+}
