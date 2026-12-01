@@ -80,5 +80,6 @@ def test_every_table_prefix_from_r2_is_valid() -> None:
         "ep",
         "aud",
         "prep",  # SPEC-012 R7: practice_reports
+        "mcp",  # SPEC-013 R1: mcp_calls
     }
     assert VALID_PREFIXES == expected

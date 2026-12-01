@@ -102,6 +102,14 @@ class Settings(BaseSettings):
     practice_max_concurrent: int = 2
     practice_copy_ttl_hours: int = 24
 
+    # core/channels/mcp (SPEC-013 R11)
+    mcp_allowed_hosts: str = "localhost,127.0.0.1"
+    mcp_statement_timeout_ms: int = 10_000
+    mcp_write_wait_ms: int = 3_000
+    mcp_rate_limit_per_min: int = 60
+    mcp_auto_disable_on_abuse: bool = False
+    mcp_public_url: str = "http://localhost:8001"
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

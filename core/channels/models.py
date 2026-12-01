@@ -1,8 +1,8 @@
-"""`channel_endpoints` (R3/R4)."""
+"""`channel_endpoints` (R3/R4) and `mcp_calls` (SPEC-013 R1, R9)."""
 
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Text, text
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,3 +25,30 @@ class ChannelEndpoint(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin
     )
     token_hash: Mapped[str] = mapped_column(Text, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+
+
+class McpCall(Base, IdMixin, TenantMixin, CreatedAtMixin):
+    """One MCP tool call, read or write, from an MCP client or the admin UI's "Try it" panel
+    (SPEC-013 R1/R9). Append-only (no `UpdatedAtMixin`), 30-day retention via a scheduler cleanup
+    job (`core/channels/mcp/cleanup.py`). Arguments are never stored, only `args_hash`."""
+
+    __tablename__ = "mcp_calls"
+    __table_args__ = (
+        CheckConstraint("source IN ('mcp', 'ui')", name="source_valid"),
+        CheckConstraint(
+            "status IN ('ok', 'error', 'blocked', 'rate_limited', 'pending_approval')",
+            name="status_valid",
+        ),
+        Index("ix_mcp_calls_endpoint_id_created_at", "endpoint_id", text("created_at DESC")),
+    )
+
+    endpoint_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("channel_endpoints.id", ondelete="CASCADE"), nullable=False
+    )
+    tool: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    args_hash: Mapped[str] = mapped_column(Text, nullable=False)
