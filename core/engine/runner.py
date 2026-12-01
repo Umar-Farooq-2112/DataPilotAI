@@ -136,6 +136,25 @@ async def reap_expired_leases(session: AsyncSession, *, settings: Settings) -> l
                 attempt_row.ended_at = datetime.now(UTC)
                 attempt_row.error = {"code": "lease_expired", "message": "worker lease expired"}
                 metrics.lease_expired_total.add(1)
+            elif attempt_row is None:
+                # A worker that crashed between claiming the lease and its first write to
+                # `execute_claimed_step` (the exact scenario this poison-pill protection exists
+                # for) never got the chance to insert its own attempt row; record one now so
+                # every claimed lease leaves an audit trail, matching this function's own promise.
+                session.add(
+                    StepAttempt(
+                        id=new_id("att"),
+                        tenant_id=step.tenant_id,
+                        step_id=step.id,
+                        attempt=step.attempt,
+                        worker_id=entry.lease_owner,
+                        started_at=entry.lease_expires_at,
+                        ended_at=datetime.now(UTC),
+                        outcome="lease_expired",
+                        error={"code": "lease_expired", "message": "worker lease expired"},
+                    )
+                )
+                metrics.lease_expired_total.add(1)
 
             if step.attempt >= step.max_attempts:
                 run = await session.get(Run, step.run_id)
@@ -206,17 +225,39 @@ async def execute_claimed_step(
                     overhead = (step.started_at - queue_entry.ready_at).total_seconds()
                     metrics.engine_overhead_seconds.record(max(overhead, 0.0))
 
-            attempt_id = new_id("att")
-            session.add(
-                StepAttempt(
-                    id=attempt_id,
-                    tenant_id=step.tenant_id,
-                    step_id=step.id,
-                    attempt=step.attempt,
-                    worker_id=worker_id,
-                    started_at=datetime.now(UTC),
+            # A step resuming after suspend/signal re-enters this same attempt number (`signal()`
+            # never increments `step.attempt`), so its attempt row already exists, finalized with
+            # outcome="suspended" by `_suspend_attempt` -- continue that row rather than inserting
+            # a second one for the same `(step_id, attempt)` (unique).
+            existing_attempt = (
+                (
+                    await session.execute(
+                        select(StepAttempt).where(
+                            StepAttempt.step_id == step.id, StepAttempt.attempt == step.attempt
+                        )
+                    )
                 )
+                .scalars()
+                .first()
             )
+            if existing_attempt is not None:
+                attempt_id = existing_attempt.id
+                existing_attempt.worker_id = worker_id
+                existing_attempt.outcome = None
+                existing_attempt.ended_at = None
+                existing_attempt.error = None
+            else:
+                attempt_id = new_id("att")
+                session.add(
+                    StepAttempt(
+                        id=attempt_id,
+                        tenant_id=step.tenant_id,
+                        step_id=step.id,
+                        attempt=step.attempt,
+                        worker_id=worker_id,
+                        started_at=datetime.now(UTC),
+                    )
+                )
             await session.commit()
 
             try:
