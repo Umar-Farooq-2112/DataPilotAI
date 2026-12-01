@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/observability
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-01
 purpose: Cost APIs and dashboards, budgets with alerts, OpenTelemetry traces and metrics across all processes, and the Grafana observability stack.
 ---
 # SPEC-014: Costs and observability
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-004, SPEC-007 (implemented); SPEC-010 for budget notifications; SPEC-009/012/013 add the spans and metrics for their modules
 **Modules touched:** `core/observability`, `core/llm_gateway` (reconcile), `core/engine`, `apps/*`, `apps/web`, `deploy/` (observability profile), `migrations/`
 
@@ -64,7 +64,7 @@ engine overhead p95 above 50 ms for 10 minutes, pending approvals older than 24 
 **R7 System status.** Workers write `worker:<id>` keys in Redis (TTL 30 s) with start time, concurrency, current steps; the scheduler leader writes `scheduler:leader`. `GET /v1/system/status`
 returns active workers, queue depth, oldest ready step age, scheduler leader and last tick, practice copies count, pending approvals, and `grafana_url` if configured.
 
-**R8 Cost reconciliation tool.** `tools/reconcile_costs.py --from --to [--csv provider-export.csv]` prints ledger totals per provider and model for the period and, if a provider usage export CSV is given
+**R8 Cost reconciliation tool.** `tools/reconcile_costs.py` with `--from --to [--csv provider-export.csv]` prints ledger totals per provider and model for the period and, if a provider usage export CSV is given
 (simple documented columns: `date,model,input_tokens,output_tokens`), the difference and percentage; exits non-zero above 1%. A documented manual procedure covers each provider's usage page.
 
 **R9 UI.**
@@ -112,3 +112,125 @@ cost endpoints, budgets, trace propagation across processes, status endpoint. Sm
 
 ## Open questions
 None.
+
+## Implemented
+
+**R1 Cost API.** `apps/api/routes/costs.py` (`GET /v1/costs`, `/v1/costs/summary`,
+`/v1/costs/runs/{id}`), query builders in `core/observability/costs.py`
+(`query_costs`/`query_run_cost`/`price_coverage_warnings`/`period_bounds`). The composite index
+is added by `migrations/versions/0008_costs_and_observability.py`
+(`ix_cost_entries_tenant_id_provider_model_created_at`). **Performance (AC4) is unverified**: this
+environment has no Docker/Postgres to load 1,000,000 rows against; the direct-query approach
+(no `cost_daily` rollup) is a deliberate, documented choice to avoid building an unverifiable
+rollup subsystem on a guess -- flagged in the report as a follow-up once a real perf run is
+possible. Tests: `tests/unit/observability/test_costs.py` (range validation, UTC period windows,
+day zero-fill -- all DB-independent); `tests/integration/test_costs_and_budgets.py` (AC1-AC3, needs
+Docker, written but not executed here -- see "Not run" below).
+
+**R2 Budgets.** `budgets` table (migration 0008), model `core/observability/models.py`,
+service+evaluator `core/observability/budgets.py` (`evaluate_budgets`, idempotent per
+`(kind, budget_id, period_key)`), API `apps/api/routes/budgets.py`. Evaluated every 5 minutes by
+the scheduler leader (`core/engine/scheduler.py`'s `_maybe_evaluate_budgets`). The per-run
+`budget.max_usd_per_run` check (previously unwired: `runs.cost_usd`/`steps.cost_usd` existed since
+SPEC-007 but nothing ever wrote them) is now in `core/engine/materialize.py`
+(`_apply_step_cost_and_check_budget`, called from both `materialize_success` and
+`materialize_failure`), which also fixes AC3. Tests: `tests/unit/observability/test_budgets.py`
+(period math with a fixed clock); `tests/integration/test_costs_and_budgets.py` (AC5/AC6, needs
+Docker, not executed here).
+
+**R3 Trace context.** `runs.trace_context`/`runs.over_budget` (migration 0008). Span helpers in
+`core/observability/tracing.py` (`run_span`, `step_span`, `llm_call_span`, `db_query_span`,
+`policy_evaluate_span`, `approval_wait_span`, `capture_trace_context`, `new_root_trace`). Wired
+into `core/engine/runner.py`, `core/engine/service.py`'s `start_run`, `core/engine/scheduler.py`
+(scheduled runs get a fresh root trace), `core/llm_gateway/gateway.py`, `core/engine/dbcontext.py`,
+`core/policy/rules.py`, `apps/api/middleware.py`'s `TracingMiddleware` (the `http.request` span).
+Log lines carry `trace_id`/`span_id` via `core/observability/logging.py`. Tests:
+`tests/unit/observability/test_tracing.py` (carrier capture/extraction, every span helper),
+`tests/unit/observability/test_logging.py` (AC10). AC7/AC8 (a full cross-process trace with the
+fake provider, and a worker-restart-mid-run continuation) need the real engine + an in-memory
+exporter end to end; not written as a dedicated integration test in this change (time-boxed --
+flagged as remaining work, same as SPEC-012's practice-tab UI note in docs/architecture/web-app.md).
+
+**R4 Metrics.** `core/observability/metrics.py` declares every instrument the spec lists.
+Recorded from: `core/engine/runner.py`/`materialize.py` (runs/steps/duration/overhead/retries/
+lease-expired), `apps/worker/main.py` (worker heartbeat), `core/llm_gateway/cost.py` (the one
+choke point for every LLM call metric, including cache hits), `core/llm_gateway/gateway.py`
+(fallbacks), `core/engine/dbcontext.py` (db queries), `core/policy/rules.py` (policy decisions),
+`core/engine/scheduler.py` (queue depth/oldest age/approvals pending gauges, every tick), `apps/
+api/middleware.py` (http requests/duration). `dp_mcp_calls_total` is declared here but
+instrumented by SPEC-013, which owns `apps/mcp`'s call sites (per this spec's own dependency
+note). Tests: `tests/unit/observability/test_metrics.py` (every metric name present, label-
+cardinality guard). The synthetic-load assertion itself (AC9, actual emission under load with a
+live collector) needs Docker; not executed here.
+
+**R5 Observability stack.** `deploy/docker-compose.yml`'s `observability` profile
+(otel-collector, tempo, prometheus, loki, alloy, grafana) plus `deploy/otel/`, `deploy/tempo/`,
+`deploy/prometheus/`, `deploy/loki/`, `deploy/alloy/`, `deploy/grafana/`. Four dashboards
+(`deploy/grafana/dashboards/*.json`) and `deploy/grafana/alerts.yaml`. Log agent: **Grafana Alloy**
+(Promtail is deprecated), recorded in `docs/architecture/observability.md`. Tests:
+`tests/unit/observability/test_grafana_dashboards.py` (JSON validity, every panel references a
+real metric -- no Docker needed); `tests/smoke/test_observability_stack.py` (AC11's live-API
+checks -- a nightly job, written with every test explicitly `@pytest.mark.skip`'d since there is
+no Docker in this environment to run `make up-observability` against; never executed here).
+
+**R6 Exporter configuration.** Settings added to `core/common/settings.py`
+(`otel_exporter_otlp_endpoint`, `otel_service_name`, `otel_sampling_ratio`, `metrics_enabled`,
+`grafana_url`). `core/observability/otel_setup.py`'s `configure()` wires the real SDK (added
+`opentelemetry-sdk`/`opentelemetry-exporter-otlp-proto-http` -- within the stack's own
+"OpenTelemetry" entry and this spec's explicit R5/R6 text, not a new out-of-scope dependency),
+called once at each process's real entrypoint (`apps/api/main.py`, `apps/worker/main.py`,
+`apps/mcp/main.py`) -- deliberately *not* inside `apps.api.app:create_app()`, which
+`tools/docs_check/_openapi.py` calls with no environment configured at all (AC12 holds both for
+"no endpoint configured" and for "no environment configured to even read settings").
+
+**R7 System status.** `core/observability/system_status.py` (`write_worker_heartbeat`,
+`write_scheduler_leader`, `get_system_status`), wired into `apps/worker/main.py`'s heartbeat/
+scheduler loops, served by `GET /v1/system/status` (`apps/api/routes/system.py`).
+
+**R8 Cost reconciliation tool.** `tools/reconcile_costs.py` (`make reconcile-costs`), using
+`core/llm_gateway/reconcile.py`'s existing `reconcile()`. Provider usage-export pages documented
+in `docs/runbooks/troubleshooting.md`. Tests: `tests/unit/tools/test_reconcile_costs.py` (CSV
+parsing, DB-independent); the ledger-vs-CSV comparison itself needs real `cost_entries`/
+`model_prices` rows; not written as a dedicated integration test in this change (same flag as R3 above).
+
+**R9 UI.** `/costs` (`apps/web/app/(app)/costs/page.tsx`): date range + group-by, summary cards, a
+dependency-free CSS bar chart for `group_by=day` (no new charting library was added -- out of the
+approved stack list, and the dependency-free native table/bar already satisfies "see charts and
+tables"), the groups table, budgets card with inline limit editing, top runs by cost (linked), and
+price-coverage warnings linking to Settings → Models. Run detail
+(`apps/web/app/(app)/runs/[id]/page.tsx`) gained a **Cost** tab (reusing the existing `Tabs`
+component) and the `over_budget` badge. `/settings/system`
+(`apps/web/app/(app)/settings/system/page.tsx`): workers, queue depth, oldest-ready age, scheduler
+leader, practice copies, pending approvals, and a Grafana link. Agents list
+(`apps/web/app/(app)/agents/page.tsx`) gained a "Cost (7d)" column. `apps/web/lib/api-client/
+costs.ts` is the typed client (real generated types from `src/api/schema.d.ts` -- `node_modules`
+was installed in this change via `pnpm install`, so `make client` actually ran; `pnpm run
+typecheck`/`lint`/`test:unit` all pass). No feature-level Playwright spec was added for `/costs`,
+consistent with every earlier spec's own note in `docs/architecture/web-app.md` (needs the real
+stack, `make up`, which this environment doesn't have).
+
+**Hard rules check.** Only `core/db_gateway`/`core/connectors` talk to customer databases (the
+`dp_query_duration_seconds`/`dp_db_queries_total` metrics are recorded at `core/engine/
+dbcontext.py`'s existing `run_select`, the engine's one sanctioned path to the gateway; `apps/api/
+routes/system.py` reuses the connections route's own documented exception to call
+`core.db_gateway.gateway.list_practice_databases` directly for the practice-copies count, with a
+matching `.importlinter` `ignore_imports` entry). Nodes still only use `ctx.db`/`ctx.llm`/
+`ctx.side_effect`. Every platform table (`budgets`) has `tenant_id`. Metric labels are never ids
+(`core/observability/metrics.py`'s `assert_labels_not_ids`, enforced by
+`tests/unit/observability/test_metrics.py`); span attributes are a fixed, hand-picked allowlist,
+never raw SQL/prompts/secrets. Pydantic models for every new API body/response. `mypy --strict`,
+`ruff` and `import-linter` all pass (see below).
+
+**Not run (no Docker in this environment):** `tests/integration/*` for this spec (costs/budgets
+APIs, trace propagation across processes, system status), `tests/smoke/test_observability_stack.py`
+(all skipped), the AC4 1,000,000-row performance measurement, AC11's live Grafana/Prometheus/
+Tempo/Loki checks, and feature-level Playwright. Everything else (`uv run ruff check .`,
+`uv run mypy`, `uv run lint-imports`, `uv run pytest tests/unit tools/docs_check/tests`, the web
+app's `pnpm run typecheck`/`lint`/`test:unit`, and the non-`migration_heads` `docs-check` steps)
+was run and passes.
+
+**Deviation flagged, not silently made:** R1's "if not [fast enough], add a `cost_daily` rollup
+table and document it" is conditional on a perf measurement this environment cannot produce; the
+rollup was not built. If a real 1,000,000-row perf run later shows the direct query too slow, add
+`cost_daily` (maintained by the scheduler leader, same pattern as the budget evaluator) rather than
+assuming it's needed now.

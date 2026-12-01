@@ -5,6 +5,7 @@ alone, which the spec requires to be correct on its own).
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -40,6 +41,7 @@ from core.engine.graph import GraphError, build_graph
 from core.engine.llmcontext import EngineLlmContext
 from core.engine.models import Run, Step, StepAttempt, StepQueueEntry
 from core.llm_gateway.testing import use_fake_gateway
+from core.observability import metrics
 from core.observability.logging import get_logger, log_context
 from core.observability.tracing import run_span, step_span
 from core.practice.config import practice_llm_mode
@@ -133,6 +135,7 @@ async def reap_expired_leases(session: AsyncSession, *, settings: Settings) -> l
                 attempt_row.outcome = "lease_expired"
                 attempt_row.ended_at = datetime.now(UTC)
                 attempt_row.error = {"code": "lease_expired", "message": "worker lease expired"}
+                metrics.lease_expired_total.add(1)
 
             if step.attempt >= step.max_attempts:
                 run = await session.get(Run, step.run_id)
@@ -178,14 +181,30 @@ async def execute_claimed_step(
             run = await session.get(Run, step.run_id)
             if run is None:
                 return
-            if run.status in ("queued", "waiting_approval"):
+            was_unstarted = run.status in ("queued", "waiting_approval")
+            if was_unstarted:
                 run.status = "running"
             if run.started_at is None:
                 run.started_at = datetime.now(UTC)
+                metrics.runs_total.add(1, {"kind": run.kind, "mode": run.mode, "status": "started"})
 
+            queue_entry = (
+                (
+                    await session.execute(
+                        select(StepQueueEntry).where(StepQueueEntry.step_id == step.id)
+                    )
+                )
+                .scalars()
+                .first()
+            )
             step.status = "running"
             if step.started_at is None:
                 step.started_at = datetime.now(UTC)
+                if queue_entry is not None:
+                    # SPEC-007's target metric (R4): time a ready step spent waiting for a worker
+                    # to claim and start it -- queueing + claim latency, not node execution time.
+                    overhead = (step.started_at - queue_entry.ready_at).total_seconds()
+                    metrics.engine_overhead_seconds.record(max(overhead, 0.0))
 
             attempt_id = new_id("att")
             session.add(
@@ -269,9 +288,17 @@ async def execute_claimed_step(
             signal_payload=step.signal_payload,
         )
 
+        step_timer_start = time.monotonic()
+
+        def _record_step_metric(status: str) -> None:
+            metrics.steps_total.add(1, {"node_type": step.node_type, "status": status})
+            metrics.step_duration_seconds.record(
+                time.monotonic() - step_timer_start, {"node_type": step.node_type}
+            )
+
         try:
             with (
-                run_span(run.id, kind=run.kind, mode=run.mode),
+                run_span(run.id, kind=run.kind, mode=run.mode, trace_context=run.trace_context),
                 step_span(step.id, node_type=step.node_type, attempt=step.attempt),
             ):
                 result: StepResult = await block.run(ctx, config, ancestor_context)
@@ -279,10 +306,12 @@ async def execute_claimed_step(
             # `ctx.db` may have committed an inline schema snapshot (R14) during the attempt;
             # persist that regardless of how the attempt ended.
             await session.commit()
+            _record_step_metric("suspended")
             await _suspend_attempt(session_factory, step_id=step.id, attempt_id=attempt_id, exc=exc)
             return
         except _NODE_ERRORS as exc:
             await session.commit()
+            _record_step_metric("retry" if isinstance(exc, RetryableError) else "failed")
             await _fail_attempt(
                 session_factory,
                 step_id=step.id,
@@ -294,6 +323,7 @@ async def execute_claimed_step(
             return
         except Exception as exc:  # noqa: BLE001 - a node bug fails the step, never the worker
             await session.commit()
+            _record_step_metric("failed")
             await _fail_attempt(
                 session_factory,
                 step_id=step.id,
@@ -305,6 +335,7 @@ async def execute_claimed_step(
             return
 
         await session.commit()
+        _record_step_metric("succeeded")
         await _succeed_attempt(
             session_factory,
             step_id=step.id,
@@ -441,6 +472,7 @@ async def _fail_attempt(
             can_retry = retryable and step.attempt < step.max_attempts
 
             if can_retry:
+                metrics.retries_total.add(1, {"error_class": payload["code"]})
                 if attempt is not None:
                     attempt.outcome = "retry"
                     attempt.ended_at = datetime.now(UTC)

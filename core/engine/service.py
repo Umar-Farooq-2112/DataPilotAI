@@ -16,6 +16,7 @@ from core.common.ids import new_id
 from core.common.tenancy import get_tenant_id
 from core.engine.graph import build_graph
 from core.engine.models import Run, Step, StepQueueEntry
+from core.observability.tracing import capture_trace_context
 
 RunKind = Literal["agent", "analysis", "build", "suggest", "tool"]
 
@@ -41,9 +42,18 @@ async def start_run(
     idempotency_key: str | None = None,
     subject: tuple[str, str] | None = None,
     scheduled_for: datetime | None = None,
+    trace_context: dict[str, str] | None = None,
 ) -> Run:
     """R2: inserts the run and its first step in one transaction. A repeated `idempotency_key`
-    returns the existing run rather than erroring or duplicating it."""
+    returns the existing run rather than erroring or duplicating it.
+
+    SPEC-014 R3: `trace_context` is the W3C `traceparent` carrier every step attempt's span will
+    re-extract as its parent (continuing one trace across worker restarts, AC8). When the caller
+    doesn't pass one explicitly (an HTTP request with an active `http.request` span), it's captured
+    from whatever span is current right now; a scheduler-fired run passes its own fresh root
+    instead (`core.engine.scheduler._fire_if_within_grace`)."""
+    if trace_context is None:
+        trace_context = capture_trace_context()
     if idempotency_key is not None:
         existing = (
             (await session.execute(select(Run).where(Run.idempotency_key == idempotency_key)))
@@ -70,6 +80,7 @@ async def start_run(
         scheduled_for=scheduled_for,
         subject_type=subject[0] if subject else None,
         subject_id=subject[1] if subject else None,
+        trace_context=trace_context,
     )
     session.add(run)
     try:

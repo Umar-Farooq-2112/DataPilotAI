@@ -11,7 +11,9 @@ import {
   getStepPayload,
 } from "@/lib/api-client/runs";
 import { UndoResultOut, undoStep } from "@/lib/api-client/undo";
+import { RunCostOut, getRunCost } from "@/lib/api-client/costs";
 import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
+import { Tabs } from "@/src/components/ui/Tabs";
 
 const ACTIVE_STATUSES = new Set(["queued", "running", "waiting_approval"]);
 const REFRESH_INTERVAL_MS = 2000;
@@ -158,6 +160,53 @@ function StepRow({ step, onUndone }: { step: StepOut; onUndone: () => void }) {
   );
 }
 
+function CostTab({ cost }: { cost: RunCostOut | null }) {
+  if (!cost) return <p className="text-sm text-zinc-500">Loading cost…</p>;
+  if (cost.steps.length === 0) {
+    return <p className="text-sm text-zinc-500">No model calls recorded for this run.</p>;
+  }
+  return (
+    <div className="space-y-4 text-sm">
+      {cost.steps.map((step) => (
+        <div key={step.step_id} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
+          <div className="flex justify-between font-medium">
+            <span>
+              {step.step_id} {step.node_type ? `(${step.node_type})` : ""}
+            </span>
+            <span>${step.usd.toFixed(4)}</span>
+          </div>
+          <table className="mt-2 w-full text-xs">
+            <thead>
+              <tr className="text-left text-zinc-500">
+                <th className="py-1">Provider</th>
+                <th className="py-1">Model</th>
+                <th className="py-1 text-right">Tokens in</th>
+                <th className="py-1 text-right">Tokens out</th>
+                <th className="py-1 text-right">Latency</th>
+                <th className="py-1 text-right">USD</th>
+                <th className="py-1">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {step.calls.map((call, i) => (
+                <tr key={i} className="border-t border-zinc-100 dark:border-zinc-900">
+                  <td className="py-1">{call.provider}</td>
+                  <td className="py-1">{call.model}</td>
+                  <td className="py-1 text-right">{call.tokens_in}</td>
+                  <td className="py-1 text-right">{call.tokens_out}</td>
+                  <td className="py-1 text-right">{call.latency_ms ?? "—"}ms</td>
+                  <td className="py-1 text-right">${call.usd.toFixed(4)}</td>
+                  <td className="py-1">{call.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function RunDetailPage({
   params,
 }: {
@@ -165,6 +214,7 @@ export default function RunDetailPage({
 }) {
   const { id } = use(params);
   const [detail, setDetail] = useState<RunDetailOut | null>(null);
+  const [cost, setCost] = useState<RunCostOut | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -181,6 +231,9 @@ export default function RunDetailPage({
       .catch((err) =>
         setError(err instanceof Error ? err.message : "failed to load run"),
       );
+    getRunCost(id)
+      .then(setCost)
+      .catch(() => undefined);
   }, [id]);
 
   useEffect(() => {
@@ -211,7 +264,17 @@ export default function RunDetailPage({
     <main className="mx-auto max-w-4xl p-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">{run.id}</h1>
-        <StatusBadge status={run.status} />
+        <span className="flex items-center gap-2">
+          {run.over_budget && (
+            <span
+              className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-900 dark:text-red-200"
+              title="This run exceeded its workflow's budget.max_usd_per_run (advisory only)"
+            >
+              over budget
+            </span>
+          )}
+          <StatusBadge status={run.status} />
+        </span>
       </div>
       <p className="mt-1 text-sm text-zinc-500">
         {run.kind} · {run.mode} · {run.trigger_type} · started{" "}
@@ -234,15 +297,32 @@ export default function RunDetailPage({
         </button>
       )}
 
-      <h2 className="mt-6 text-sm font-medium">Timeline</h2>
-      <ul className="mt-2 text-sm">
-        {steps.map((step) => (
-          <StepRow key={step.id} step={step} onUndone={refresh} />
-        ))}
-      </ul>
-      {steps.length === 0 && (
-        <p className="mt-2 text-sm text-zinc-500">No steps yet.</p>
-      )}
+      <Tabs
+        className="mt-6"
+        items={[
+          {
+            value: "timeline",
+            label: "Timeline",
+            content: (
+              <>
+                <ul className="text-sm">
+                  {steps.map((step) => (
+                    <StepRow key={step.id} step={step} onUndone={refresh} />
+                  ))}
+                </ul>
+                {steps.length === 0 && (
+                  <p className="mt-2 text-sm text-zinc-500">No steps yet.</p>
+                )}
+              </>
+            ),
+          },
+          {
+            value: "cost",
+            label: "Cost",
+            content: <CostTab cost={cost} />,
+          },
+        ]}
+      />
     </main>
   );
 }

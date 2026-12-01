@@ -1,0 +1,82 @@
+{
+  "title": "Models and cost",
+  "uid": "dp-models-and-cost",
+  "schemaVersion": 39,
+  "tags": ["datapilot"],
+  "timezone": "utc",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Cost per model/provider",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (provider, model) (rate(dp_llm_cost_usd_total[5m]))", "legendFormat": "{{provider}}/{{model}}"}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Tokens (in/out)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (direction) (rate(dp_llm_tokens_total[5m]))", "legendFormat": "{{direction}}"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Latency (p50/p95/p99)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "histogram_quantile(0.5, sum(rate(dp_llm_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(dp_llm_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(dp_llm_latency_seconds_bucket[5m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Error rate by provider/model",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (provider, model) (rate(dp_llm_calls_total{status=\"error\"}[5m])) / sum by (provider, model) (rate(dp_llm_calls_total[5m]))", "legendFormat": "{{provider}}/{{model}}"}
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Fallbacks",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (from_provider, to_provider) (rate(dp_llm_fallbacks_total[5m]))", "legendFormat": "{{from_provider}} -> {{to_provider}}"}
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Cache hits",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "rate(dp_llm_cache_hits_total[5m])", "legendFormat": "cache hits/s"}
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Cost per run (distribution)",
+      "type": "histogram",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum(rate(dp_llm_cost_usd_total[1h]))", "legendFormat": "cost/hour"}
+      ]
+    }
+  ]
+}

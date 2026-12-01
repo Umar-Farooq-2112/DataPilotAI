@@ -1,0 +1,51 @@
+{
+  "title": "MCP and API",
+  "uid": "dp-mcp-and-api",
+  "schemaVersion": 39,
+  "tags": ["datapilot"],
+  "timezone": "utc",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "MCP calls by tool kind and status",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (tool_kind, status) (rate(dp_mcp_calls_total[5m]))", "legendFormat": "{{tool_kind}}: {{status}}"}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Rate-limited MCP calls",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum(rate(dp_mcp_calls_total{status=\"rate_limited\"}[5m]))", "legendFormat": "rate limited/s"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "API request rate by route",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (route, method) (rate(dp_http_requests_total[5m]))", "legendFormat": "{{method}} {{route}}"}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "API latency and errors by route",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "histogram_quantile(0.95, sum(rate(dp_http_request_duration_seconds_bucket[5m])) by (le, route))", "legendFormat": "p95 {{route}}"},
+        {"expr": "sum by (route) (rate(dp_http_requests_total{status=~\"5..\"}[5m]))", "legendFormat": "5xx {{route}}"}
+      ]
+    }
+  ]
+}

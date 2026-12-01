@@ -7,6 +7,7 @@ any) onto `request.state.session`, and for its duration sets the tenant context
 missing/wrong CSRF token into a 403, for the routes that declare it as a dependency.
 """
 
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -19,9 +20,35 @@ from core.common.redis import get_redis
 from core.common.sessions import get_session
 from core.common.settings import get_settings
 from core.common.tenancy import tenant_context
-from core.observability.logging import log_context, request_id_var
+from core.observability import metrics
+from core.observability.logging import log_context, request_id_var, tenant_id_var
+from core.observability.tracing import http_span
 
 REQUEST_ID_HEADER = "X-Request-Id"
+
+
+class TracingMiddleware(BaseHTTPMiddleware):
+    """SPEC-014 R3/R4: one `http.request` span (and `dp_http_requests_total`/
+    `dp_http_request_duration_seconds`) per request, labeled by route template (never the raw
+    path, which could contain an id) so cardinality stays bounded."""
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        start = time.monotonic()
+        with http_span(request.url.path, method=request.method, tenant_id=tenant_id_var.get()):
+            response = await call_next(request)
+        # Routing happens inside `call_next`, so the matched route (a template like
+        # "/v1/runs/{id}", not the raw path) is only available afterward.
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        metrics.http_requests_total.add(
+            1, {"route": route_path, "method": request.method, "status": str(response.status_code)}
+        )
+        metrics.http_request_duration_seconds.record(
+            time.monotonic() - start, {"route": route_path}
+        )
+        return response
 
 
 def new_request_id() -> str:

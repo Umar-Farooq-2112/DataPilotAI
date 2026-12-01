@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
 
+from opentelemetry import trace
+
 # R8: values read from the secrets store are registered here and redacted from every log line,
 # regardless of which field they show up in.
 _redacted_values: set[str] = set()
@@ -58,6 +60,13 @@ class JSONFormatter(logging.Formatter):
             value = var.get()
             if value is not None:
                 payload[key] = value
+        # SPEC-014 R3: every log line emitted while a span is active carries that span's
+        # trace_id/span_id, matching a trace's own ids exactly (hex, no "0x" prefix) so Grafana's
+        # trace-to-logs/logs-to-trace links (R5) can join on them directly.
+        span_context = trace.get_current_span().get_span_context()
+        if span_context.is_valid:
+            payload["trace_id"] = format(span_context.trace_id, "032x")
+            payload["span_id"] = format(span_context.span_id, "016x")
         if record.exc_info:
             payload["exc_info"] = self.formatException(record.exc_info)
         return _redact(json.dumps(payload, default=str))

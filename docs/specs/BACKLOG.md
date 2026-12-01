@@ -26,7 +26,7 @@ next two specs while the current one is being built.
 | 011 | [Builder and suggestions](SPEC-011-builder-and-suggestions.md) | 004, 006, 008 | implemented |
 | 012 | [Practice runs](SPEC-012-practice-runs.md) | 007, 009 | implemented |
 | 013 | MCP channel | 005, 008, 009 | backlog |
-| 014 | Costs and observability | 004, 007 | backlog |
+| 014 | [Costs and observability](SPEC-014-costs-and-observability.md) | 004, 007 | implemented |
 | 015 | v1 hardening and demo | all | backlog |
 
 ---

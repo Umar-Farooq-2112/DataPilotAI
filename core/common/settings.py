@@ -110,6 +110,14 @@ class Settings(BaseSettings):
     mcp_auto_disable_on_abuse: bool = False
     mcp_public_url: str = "http://localhost:8001"
 
+    # core/observability (SPEC-014 R6): empty OTEL_EXPORTER_OTLP_ENDPOINT disables export entirely
+    # -- everything still runs and logs (AC12).
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "datapilot-api"
+    otel_sampling_ratio: float = 1.0
+    metrics_enabled: bool = True
+    grafana_url: str | None = None
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

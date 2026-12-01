@@ -1,8 +1,8 @@
 ---
 status: implemented
 owner: apps/api
-last_reviewed: 2026-11-28
-purpose: The three health and system-info routes (R6), documented before being coded per docs/api/README.md.
+last_reviewed: 2026-12-01
+purpose: The health, system-info and system-status routes (R6; SPEC-014 R7), documented before being coded per docs/api/README.md.
 ---
 # System API
 
@@ -111,3 +111,40 @@ None; this route cannot fail while the process is running.
 Code: [apps/api/routes/system.py](../../../apps/api/routes/system.py). Tests:
 [tests/unit/api/test_system_routes.py](../../../tests/unit/api/test_system_routes.py),
 [tests/integration/test_readyz.py](../../../tests/integration/test_readyz.py).
+
+## GET /v1/system/status
+
+**Purpose:** operator view (SPEC-014 R7): active workers, queue depth, scheduler leader, practice
+copies and pending approvals, with a link to Grafana if configured.
+**Auth:** admin session (`require_admin`).
+**Idempotency:** not applicable (safe, read-only).
+**Side effects:** none (reads short-TTL Redis keys and a few cheap Postgres counts).
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+
+No parameters.
+
+### Response 200
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| workers | array of object | yes | One entry per worker with a live Redis heartbeat key (TTL 30s): `worker_id`, `started_at`, `concurrency`, `current_steps`. |
+| queue_depth | integer | yes | Unleased `step_queue` rows. |
+| oldest_ready_age_seconds | number | no (null if the queue is empty) | Age of the oldest unleased, ready step. |
+| scheduler | object | no (null if no worker currently holds the leader lock) | `{worker_id, last_tick}`. |
+| practice_copies | integer | yes | Scratch practice databases currently alive. |
+| pending_approvals | integer | yes | Approvals with `status = 'pending'`. |
+| grafana_url | string | no | `GRAFANA_URL` from settings, or null if not configured. |
+
+### Errors
+| HTTP | code | When | Client should |
+| --- | --- | --- | --- |
+| 401 | unauthenticated | no session | sign in |
+
+### Notes
+Code: [apps/api/routes/system.py](../../../apps/api/routes/system.py),
+[core/observability/system_status.py](../../../core/observability/system_status.py). Workers write
+`worker:<id>` (TTL 30s) in `apps/worker/main.py`'s heartbeat loop; the scheduler leader writes
+`scheduler:leader` once per tick. See
+[docs/architecture/observability.md](../../architecture/observability.md).

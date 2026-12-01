@@ -1,0 +1,86 @@
+{
+  "title": "Platform overview",
+  "uid": "dp-platform-overview",
+  "schemaVersion": 39,
+  "tags": ["datapilot"],
+  "timezone": "utc",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Runs by status",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (status) (rate(dp_runs_total[5m]))", "legendFormat": "{{status}}"}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Run duration (p50/p95/p99)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "histogram_quantile(0.5, sum(rate(dp_run_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(dp_run_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(dp_run_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Steps by node type",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (node_type, status) (rate(dp_steps_total[5m]))", "legendFormat": "{{node_type}}/{{status}}"}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Queue depth and oldest ready age",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "dp_queue_depth", "legendFormat": "queue depth"},
+        {"expr": "dp_queue_oldest_ready_age_seconds", "legendFormat": "oldest ready age (s)"}
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Engine overhead per step (p50/p95/p99)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "histogram_quantile(0.5, sum(rate(dp_engine_overhead_seconds_bucket[5m])) by (le))", "legendFormat": "p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(dp_engine_overhead_seconds_bucket[5m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(dp_engine_overhead_seconds_bucket[5m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Retries and lease expirations",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "sum by (error_class) (rate(dp_retries_total[5m]))", "legendFormat": "retry: {{error_class}}"},
+        {"expr": "rate(dp_lease_expired_total[5m])", "legendFormat": "lease expired"}
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Worker heartbeats",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
+      "datasource": {"type": "prometheus", "uid": "Prometheus"},
+      "targets": [
+        {"expr": "dp_worker_heartbeat_timestamp", "legendFormat": "{{worker}}"}
+      ]
+    }
+  ]
+}

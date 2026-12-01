@@ -35,6 +35,7 @@ other endpoint's; it is not repeated per route below.
 | trigger_type | string | yes | `schedule` \| `manual`. |
 | status | string | yes | `runs.status`. |
 | cost_usd | number | yes | The run's own cost ledger total (not including steps; see `total_cost_usd` on the detail route). |
+| over_budget | boolean | yes | SPEC-014 R2: `true` once the workflow's `budget.max_usd_per_run` has been exceeded (advisory only; the run is never stopped). |
 | started_at | string (date-time, nullable) | yes | — |
 | ended_at | string (date-time, nullable) | yes | — |
 | error_code | string (nullable) | yes | — |
@@ -119,9 +120,9 @@ nothing is still running.
 | path | run_id | string | yes | — | The run to cancel. |
 
 ### Response 200 (`RunOut`)
-id, kind, agent_id, workflow_id, mode, trigger_type, status, cost_usd, started_at, ended_at,
-error_code, error (see `GET /v1/runs`) — `status` is either `cancelled` already or still `running`
-until its in-flight step ends.
+id, kind, agent_id, workflow_id, mode, trigger_type, status, cost_usd, over_budget, started_at,
+ended_at, error_code, error (see `GET /v1/runs`) — `status` is either `cancelled` already or still
+`running` until its in-flight step ends.
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 

@@ -14,6 +14,7 @@ from core.engine import models as _engine_models
 from core.engine import testing_tables as _engine_testing_tables
 from core.llm_gateway import models as _llm_gateway_models
 from core.notifications import models as _notifications_models
+from core.observability import models as _observability_models
 from core.policy import models as _policy_models
 from core.practice import models as _practice_models
 from core.triggers import models as _triggers_models
@@ -31,6 +32,7 @@ _ = (
     _engine_testing_tables,
     _llm_gateway_models,
     _notifications_models,
+    _observability_models,
     _policy_models,
     _practice_models,
     _triggers_models,

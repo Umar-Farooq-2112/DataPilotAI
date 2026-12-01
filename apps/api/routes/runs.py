@@ -34,6 +34,7 @@ class RunOut(BaseModel):
     trigger_type: str
     status: str
     cost_usd: float
+    over_budget: bool
     started_at: datetime | None
     ended_at: datetime | None
     error_code: str | None
@@ -50,6 +51,7 @@ class RunOut(BaseModel):
             trigger_type=run.trigger_type,
             status=run.status,
             cost_usd=float(run.cost_usd),
+            over_budget=run.over_budget,
             started_at=run.started_at,
             ended_at=run.ended_at,
             error_code=run.error_code,

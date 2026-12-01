@@ -1,10 +1,12 @@
 """Uvicorn entrypoint for the api process: `uvicorn apps.api.main:app`."""
 
 from core.common.settings import get_settings
+from core.observability import otel_setup
 from core.observability.logging import configure_logging, get_logger
 
 _settings = get_settings()
 configure_logging(_settings.log_level)
+otel_setup.configure(_settings)
 
 from apps.api.app import create_app  # noqa: E402  (after logging is configured)
 
