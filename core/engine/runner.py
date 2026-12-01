@@ -325,6 +325,7 @@ def _block_instance(node_type: str) -> Any:
         db_write,
         decide,
         for_each,
+        mcp_write,
         notify,
         practice_prepare,
         transform,
@@ -338,6 +339,7 @@ def _block_instance(node_type: str) -> Any:
         "db_write": db_write.DbWriteBlock,
         "decide": decide.DecideBlock,
         "for_each": for_each.ForEachBlock,
+        "mcp_write": mcp_write.McpWriteBlock,
         "notify": notify.NotifyBlock,
         "_practice_prepare": practice_prepare.PracticePrepareBlock,
         "transform": transform.TransformBlock,
@@ -357,6 +359,14 @@ async def _load_connection(session: AsyncSession, run: Run) -> Connection | None
     connection_id = None
     if run.subject_type == "connection" and run.subject_id is not None:
         connection_id = run.subject_id
+    elif run.subject_type == "mcp_endpoint" and run.subject_id is not None:
+        # SPEC-013 R7: an MCP-write run is bound to an endpoint, not a connection directly;
+        # resolve through `channel_endpoints` exactly like an analysis run resolves through
+        # `subject_type == "connection"` above.
+        from core.channels.models import ChannelEndpoint
+
+        endpoint = await session.get(ChannelEndpoint, run.subject_id)
+        connection_id = endpoint.connection_id if endpoint is not None else None
     elif run.agent_id is not None:
         agent = await session.get(Agent, run.agent_id)
         connection_id = agent.connection_id if agent is not None else None

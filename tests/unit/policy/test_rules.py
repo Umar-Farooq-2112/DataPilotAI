@@ -10,6 +10,7 @@ import pytest
 from core.policy.models import Decision, PolicyContext, ProposedAction
 from core.policy.rules import (
     ConfirmedRules,
+    McpWritePolicy,
     NodeApprovalPolicy,
     NoDeleteNoDdl,
     ReadOnlyByDefault,
@@ -140,3 +141,38 @@ async def test_default_rules_allow_a_small_unapproved_write() -> None:
     ctx = BASE_CTX.model_copy(update={"node_approval_mode": "auto"})
     decision = await evaluate_all(_write_action(affected_count=1), ctx)
     assert decision.result == "allow"
+
+
+# ---- McpWritePolicy (SPEC-013 R7) ----------------------------------------------------------
+
+
+async def test_mcp_write_policy_allows_under_the_approve_limit() -> None:
+    decision = await McpWritePolicy().evaluate(_write_action(affected_count=999), BASE_CTX)
+    assert decision.result == "allow"
+
+
+async def test_mcp_write_policy_blocks_beyond_approve_limit_though_row_limit_would_approve() -> (
+    None
+):
+    """R7: "writes from MCP never exceed WRITE_ROW_LIMIT_APPROVE" - stricter than `RowLimit`,
+    which would only ask for approval (not block) at this row count."""
+    action = _write_action(affected_count=1_500)
+    row_limit_decision = await RowLimit().evaluate(action, BASE_CTX)
+    assert row_limit_decision.result == "approve"
+
+    mcp_decision = await McpWritePolicy().evaluate(action, BASE_CTX)
+    assert mcp_decision.result == "block"
+    assert mcp_decision.reasons[0].code == "mcp_row_limit"
+
+
+async def test_mcp_write_policy_ignores_non_db_write_actions() -> None:
+    action = ProposedAction(kind="manual_approval", details={})
+    decision = await McpWritePolicy().evaluate(action, BASE_CTX)
+    assert decision.result == "allow"
+
+
+async def test_mcp_write_policy_added_to_rules_makes_evaluate_all_stricter() -> None:
+    ctx = BASE_CTX.model_copy(update={"node_approval_mode": "auto"})
+    action = _write_action(affected_count=1_500)
+    decision = await evaluate_all(action, ctx, rules=(RowLimit(), McpWritePolicy()))
+    assert decision.result == "block"
