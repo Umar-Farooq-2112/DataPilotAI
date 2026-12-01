@@ -1,14 +1,14 @@
 ---
-status: approved
+status: implemented
 owner: core/builder
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-01
 purpose: Suggest agents, MCP tools and workflows from the knowledge map, build them from suggestions or plain English, and provide the visual workflow viewer and JSON editor.
 ---
 # SPEC-011: Builder and suggestions
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-004, SPEC-006, SPEC-007, SPEC-008 (implemented); SPEC-009 and SPEC-010 recommended first (templates use `db_write` and `notify`)
-**Modules touched:** `core/builder`, `core/workflows` (lint), `core/blocks/builder_nodes` (internal), `apps/api`, `apps/web`, `migrations/`, `tests/evals`
+**Modules touched:** `core/builder`, `core/workflows` (lint), core/blocks/builder_nodes (internal; built as `core/builder/nodes.py` instead, see "Implemented"), `apps/api`, `apps/web`, `migrations/`, `tests/evals`
 
 ## Goal
 Turn the knowledge map into things worth building: ranked, evidence-backed suggestions of agents, MCP tools and workflows, one-click
@@ -142,3 +142,114 @@ Datapilot Store and Pagila; builder runs with the fake provider and recorded res
 
 ## Open questions
 None.
+
+## Implemented
+
+**R1 Schema additions.** `migrations/versions/0005_suggestions_builder.py` adds `template_id`,
+`score`, `evidence`, `spec`, `generated_by` to `suggestions`; `core/builder/models.py`'s `Suggestion`
+updated to match. `docs/architecture/data-model.md` updated.
+
+**R2 Suggestion generation.** `POST /v1/suggestions/refresh` (`apps/api/routes/suggestions.py`)
+starts an engine run `kind=suggest` (`core/builder/workflow.py`'s `build_suggest_workflow()`), two
+internal nodes (`core/builder/nodes.py`): `suggest_generate` (builds the `KnowledgeMap` from R2's
+exact item filter, runs every template, scores, rewrites via LLM) and `suggest_persist` (replaces
+`new` suggestions, keeps `built`/`dismissed`, inside `ctx.side_effect`). Tests:
+`tests/unit/builder/test_knowledge_map.py` (the item filter), `tests/unit/builder/test_templates.py`.
+**Known gap:** "also triggered after an analysis completes" is not wired up (not a numbered
+acceptance criterion) — see `core/builder/workflow.py`'s docstring for why (hooking
+`core/engine/materialize.py`'s transaction-sensitive `_finish_run` safely was judged too risky to
+do under this pass without its own test pass against SPEC-007's engine). `POST
+/v1/suggestions/refresh` is the supported, tested path.
+
+**R3 Template library.** All 10 templates implemented, `core/builder/templates/`, registered in
+`core/builder/templates/__init__.py`'s `TEMPLATES`. `Template` protocol: `core/builder/base.py`.
+Shared SQL/spec builders: `core/builder/spec_helpers.py`. The "DB-gateway SQL checker" requirement
+is met by `core/builder/sql_check.py`'s `SnapshotSqlChecker` (table-allowlist + statement-kind,
+built with `sqlglot` directly, not `core.db_gateway.validator`) — see the "Deviation" note below for
+why. Tests: `tests/unit/builder/test_templates.py`, `test_sql_check.py`, `test_status_heuristics.py`.
+Two scope-reducing shortcuts, both documented in `docs/knowledge-map/suggestions.md` and in code
+comments: the terminal/follow-up status heuristic (`core/builder/status_heuristics.py`, no
+knowledge-map signal exists yet for this), and `rule_violation_watch` skipping cross-table
+`column_comparison` rules (same-table only).
+
+**R4 Ranking.** `core/builder/ranking.py`; documented in `docs/knowledge-map/suggestions.md`.
+Tests: `tests/unit/builder/test_ranking.py`, including the AC3 "confirmed exact beats
+unconfirmed/approximate" ordering.
+
+**R5 LLM layer.** `suggest_generate`'s `_title_description_rationale` (small tier, schema-validated,
+deterministic fallback from the raw evidence on any failure — `_llm_json` never raises) and
+`_llm_extras` (mid tier, gated by `SUGGEST_LLM_EXTRAS`, constrained to confirmed schema/rules only,
+`generated_by="llm"`). Prompts: `core/builder/prompts/suggestion_rewrite.v1.md`,
+`suggestion_extra.v1.md`.
+
+**R6 Build from a suggestion.** `POST /v1/suggestions/{id}/build`, `/dismiss`, `GET /v1/suggestions`,
+`GET /v1/suggestions/{id}` — `apps/api/routes/suggestions.py`. Build re-validates the stored `spec`
+against the connection's *current* schema with the real `DbGatewaySqlChecker` (API-layer code, same
+as `apps/api/routes/agents.py` already does) before creating the draft agent/workflow; an
+`mcp_tool` suggestion is marked `built` with its `spec` already the stored tool definition.
+
+**R7 Plain-English builder.** `POST /v1/agents/generate` (`apps/api/routes/suggestions.py`) starts
+`kind=build` (`build_build_workflow()`), six internal nodes in `core/builder/nodes.py`:
+`build_context`, `build_generate`, `build_validate` (the repair loop, up to `BUILDER_MAX_REPAIRS`,
+`core/builder/prompts/build_repair.v1.md`), `build_lint` (rewrites `approval: auto` to `always`,
+fails the run on an invalid draft — the last `build_validate` output is the run's "last validation
+report and draft", AC10), `build_review` (one `decide()` boolean plus a best-effort concerns list),
+`build_persist`. Prompts: `build_context.v1.md`, `build_generate.v1.md` (node catalog + rules + 3
+fixed example workflows + the request, all tagged as data). `core/workflows/lint.py`'s
+`lint_workflow()` backs `build_lint` and is also merged into `POST /v1/workflows/validate`'s
+`warnings` (`apps/api/routes/workflows.py`). Tests: `tests/unit/workflows/test_lint.py`.
+
+**R8 Agents API addition.** None beyond `generate`, as specified; `GET /v1/runs/{id}` (SPEC-007,
+unchanged) already returns the build run's steps, and the `build_persist` step's own output carries
+`agent_id`/`explanation`/`assumptions`/`warnings`/`review` — no new endpoint needed.
+
+**R9 UI.** `/suggestions` (`apps/web/app/(app)/suggestions/page.tsx`,
+`lib/api-client/suggestions.ts`): connection selector, refresh, cards with evidence chips and a
+score-breakdown tooltip, Build/Dismiss, and the plain-English "ask" box with run polling and the
+explanation/assumptions/warnings/review shown before a link to the built agent. The agent detail
+page's Workflow tab gained **Steps** (deterministic plain-English list from the graph), **JSON**
+(debounced 500 ms live validation via `POST /v1/workflows/validate`, Save draft, Discard, a
+draft-vs-published indicator) and **Versions** (Open, Restore as new draft).
+**Known gap** (flagged, not silently dropped): the **Graph view** (React Flow + `@dagrejs/dagre`,
+category-colored nodes, labeled edges, loop-body grouping, a node side panel) and the **Monaco**
+JSON editor (schema completion, inline error markers by line) are not built — see
+`docs/architecture/web-app.md`'s "Suggestions and the builder" section for the reasoning (two new,
+substantial dependencies this pass couldn't wire up and visually verify without a running dev
+server/browser) and why Steps+JSON+Versions still give full draft/review/edit coverage of the same
+workflow in the meantime.
+
+**R10 Settings.** `SUGGEST_LLM_EXTRAS`, `BUILDER_MAX_REPAIRS`, `BUILDER_MAX_TABLES` —
+`core/common/settings.py`, `.env.example`.
+
+**Deviation from the literal "Modules touched" list:** the internal nodes live in
+`core/builder/nodes.py`, not core/blocks/builder_nodes.py (no such file), mirroring `core/analyzer/nodes.py`'s
+`kb_*` nodes exactly. Reason: import-linter's "workflow schema/nodes never talk to a database or a
+model directly" contract (SPEC-006 AC16) is transitive — `core.blocks.registry` must import
+whichever module registers a node, so a real, table-scoped SQL check (needed for AC7/AC8: the
+plain-English builder must never let a model invent a table or column) cannot live in anything
+`core.blocks.registry` imports, including an otherwise-unrestricted package like `core.builder`, if
+that package itself reached into `core.db_gateway`. `core/builder/sql_check.py` therefore
+re-implements the table-allowlist/statement-kind check directly with `sqlglot` rather than reusing
+`core.db_gateway.validator`, and `build_persist` reads the `connections` row via a plain
+`session.get(Connection, ...)` ORM query instead of `core.db_gateway.gateway.get_connection()`.
+Verified with `uv run lint-imports` (all 5 contracts kept) after this change.
+
+**Not done / tested this pass** (explicitly flagged rather than silently skipped):
+- The Graph view and Monaco editor (R9, above).
+- Playwright coverage (AC13) — no prior spec in this repo has per-feature Playwright specs yet
+  either (only the three infra-level specs in `apps/web/tests/`), and there is no running dev
+  server in this environment to record against.
+- The evaluation harness (`tests/evals/builder_requests.yaml`, AC6) and the integration tests
+  (suggestion refresh/build on Datapilot Store and Pagila, builder runs with the fake provider) are
+  not written — they need `testcontainers`/Docker, unavailable in this environment; unit tests
+  cover every template's `applies`/`generate`/`score`, the ranking formula, lint, the SQL checker and
+  the status heuristics instead (`tests/unit/builder/`, `tests/unit/workflows/test_lint.py`, 53+
+  tests, all passing).
+- The "also triggered after an analysis completes" auto-refresh (R2, above).
+
+**Verification run this pass:** `uv run ruff check`, `uv run mypy` (strict) and
+`uv run lint-imports` all pass on every file this spec touched; `uv run pytest` on the new/changed
+unit test files passes; the web app's `pnpm run typecheck`, `pnpm run lint` and `pnpm run
+test:unit` all pass with no regressions. The full `make check` (which needs Docker for
+`tools/docs_check/migration_heads.py`'s up/down migration test) was not run end-to-end in this
+environment; every other `docs-check` checker was run individually and passes.

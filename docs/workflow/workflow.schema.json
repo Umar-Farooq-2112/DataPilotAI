@@ -162,6 +162,262 @@
       "title": "BudgetEntry",
       "type": "object"
     },
+    "BuildContextV1Config": {
+      "$id": "#/$defs/BuildContextV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildContextConfig",
+      "type": "object"
+    },
+    "BuildContextV1Output": {
+      "$id": "#/$defs/BuildContextV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "schema_context": {
+          "additionalProperties": true,
+          "title": "Schema Context",
+          "type": "object"
+        },
+        "tables": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tables",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tables",
+        "schema_context"
+      ],
+      "title": "BuildContextOutput",
+      "type": "object"
+    },
+    "BuildGenerateV1Config": {
+      "$id": "#/$defs/BuildGenerateV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildGenerateConfig",
+      "type": "object"
+    },
+    "BuildGenerateV1Output": {
+      "$id": "#/$defs/BuildGenerateV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "explanation": {
+          "title": "Explanation",
+          "type": "string"
+        },
+        "workflow": {
+          "additionalProperties": true,
+          "title": "Workflow",
+          "type": "object"
+        }
+      },
+      "required": [
+        "workflow",
+        "explanation",
+        "assumptions"
+      ],
+      "title": "BuildGenerateOutput",
+      "type": "object"
+    },
+    "BuildLintV1Config": {
+      "$id": "#/$defs/BuildLintV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildLintConfig",
+      "type": "object"
+    },
+    "BuildLintV1Output": {
+      "$id": "#/$defs/BuildLintV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "lint_warnings": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Lint Warnings",
+          "type": "array"
+        },
+        "workflow": {
+          "additionalProperties": true,
+          "title": "Workflow",
+          "type": "object"
+        }
+      },
+      "required": [
+        "workflow",
+        "lint_warnings"
+      ],
+      "title": "BuildLintOutput",
+      "type": "object"
+    },
+    "BuildPersistV1Config": {
+      "$id": "#/$defs/BuildPersistV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildPersistConfig",
+      "type": "object"
+    },
+    "BuildPersistV1Output": {
+      "$id": "#/$defs/BuildPersistV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "explanation": {
+          "title": "Explanation",
+          "type": "string"
+        },
+        "review": {
+          "additionalProperties": true,
+          "title": "Review",
+          "type": "object"
+        },
+        "warnings": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "workflow_id": {
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "workflow_id",
+        "explanation",
+        "assumptions",
+        "warnings",
+        "review"
+      ],
+      "title": "BuildPersistOutput",
+      "type": "object"
+    },
+    "BuildReviewV1Config": {
+      "$id": "#/$defs/BuildReviewV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildReviewConfig",
+      "type": "object"
+    },
+    "BuildReviewV1Output": {
+      "$id": "#/$defs/BuildReviewV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "concerns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Concerns",
+          "type": "array"
+        },
+        "satisfies": {
+          "title": "Satisfies",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "satisfies",
+        "concerns"
+      ],
+      "title": "BuildReviewOutput",
+      "type": "object"
+    },
+    "BuildValidateV1Config": {
+      "$id": "#/$defs/BuildValidateV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "BuildValidateConfig",
+      "type": "object"
+    },
+    "BuildValidateV1Output": {
+      "$id": "#/$defs/BuildValidateV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "explanation": {
+          "title": "Explanation",
+          "type": "string"
+        },
+        "repairs": {
+          "title": "Repairs",
+          "type": "integer"
+        },
+        "valid": {
+          "title": "Valid",
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Warnings",
+          "type": "array"
+        },
+        "workflow": {
+          "additionalProperties": true,
+          "title": "Workflow",
+          "type": "object"
+        }
+      },
+      "required": [
+        "valid",
+        "errors",
+        "warnings",
+        "workflow",
+        "explanation",
+        "assumptions",
+        "repairs"
+      ],
+      "title": "BuildValidateOutput",
+      "type": "object"
+    },
     "ConditionV1Config": {
       "$id": "#/$defs/ConditionV1Config",
       "additionalProperties": false,
@@ -1004,6 +1260,54 @@
       "title": "ScheduleOutput",
       "type": "object"
     },
+    "SuggestGenerateV1Config": {
+      "$id": "#/$defs/SuggestGenerateV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "SuggestGenerateConfig",
+      "type": "object"
+    },
+    "SuggestGenerateV1Output": {
+      "$id": "#/$defs/SuggestGenerateV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Candidates",
+          "type": "array"
+        }
+      },
+      "required": [
+        "candidates"
+      ],
+      "title": "SuggestGenerateOutput",
+      "type": "object"
+    },
+    "SuggestPersistV1Config": {
+      "$id": "#/$defs/SuggestPersistV1Config",
+      "additionalProperties": false,
+      "properties": {},
+      "title": "SuggestPersistConfig",
+      "type": "object"
+    },
+    "SuggestPersistV1Output": {
+      "$id": "#/$defs/SuggestPersistV1Output",
+      "additionalProperties": false,
+      "properties": {
+        "new_count": {
+          "title": "New Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "new_count"
+      ],
+      "title": "SuggestPersistOutput",
+      "type": "object"
+    },
     "TestEffectV1Config": {
       "$id": "#/$defs/TestEffectV1Config",
       "additionalProperties": false,
@@ -1438,6 +1742,42 @@
       "output": "#/$defs/ApprovalV1Output",
       "version": 1
     },
+    "build_context": {
+      "config": "#/$defs/BuildContextV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildContextV1Output",
+      "version": 1
+    },
+    "build_generate": {
+      "config": "#/$defs/BuildGenerateV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildGenerateV1Output",
+      "version": 1
+    },
+    "build_lint": {
+      "config": "#/$defs/BuildLintV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildLintV1Output",
+      "version": 1
+    },
+    "build_persist": {
+      "config": "#/$defs/BuildPersistV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildPersistV1Output",
+      "version": 1
+    },
+    "build_review": {
+      "config": "#/$defs/BuildReviewV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildReviewV1Output",
+      "version": 1
+    },
+    "build_validate": {
+      "config": "#/$defs/BuildValidateV1Config",
+      "kind": "block",
+      "output": "#/$defs/BuildValidateV1Output",
+      "version": 1
+    },
     "condition": {
       "config": "#/$defs/ConditionV1Config",
       "kind": "block",
@@ -1526,6 +1866,18 @@
       "config": "#/$defs/ScheduleV1Config",
       "kind": "trigger",
       "output": "#/$defs/ScheduleV1Output",
+      "version": 1
+    },
+    "suggest_generate": {
+      "config": "#/$defs/SuggestGenerateV1Config",
+      "kind": "block",
+      "output": "#/$defs/SuggestGenerateV1Output",
+      "version": 1
+    },
+    "suggest_persist": {
+      "config": "#/$defs/SuggestPersistV1Config",
+      "kind": "block",
+      "output": "#/$defs/SuggestPersistV1Output",
       "version": 1
     },
     "transform": {

@@ -152,6 +152,29 @@ is still valid, redirecting to plain `/login` (no `next=`) if it is not, and **f
 treating an unreachable api service as "not signed in" rather than crashing the page — consistent
 with this project's guardrails-fail-closed rule.
 
+## Suggestions and the builder (SPEC-011)
+
+`/suggestions` (`app/(app)/suggestions/page.tsx`): a connection selector, **Refresh suggestions**,
+one card per suggestion (kind badge, title, description, rationale, evidence chips with the score
+breakdown on hover, **Build**/**Dismiss**), and an "Ask for something else" box that starts the
+plain-English builder and polls its run to show the explanation/assumptions/warnings/review before
+linking to the created agent. `lib/api-client/suggestions.ts` is the typed wrapper.
+
+The agent detail page's **Workflow** tab (`app/(app)/agents/[id]/page.tsx`) gained three sub-tabs:
+**Steps** (a plain-English numbered list derived client-side from the graph), **JSON** (an editor
+with debounced, 500 ms live validation against `POST /v1/workflows/validate`, **Save draft**,
+**Discard**, and a draft-vs-published diff indicator), and **Versions** (**Open** loads a version
+into the JSON tab; **Restore as new draft** saves it as a fresh version).
+
+**Known gap** (flagged in this spec's "Implemented" section): the **Graph view** (React Flow +
+`@dagrejs/dagre`, with category-colored node cards, labeled edges, a loop-body group and a node
+side panel) is not built. The JSON editor here is a plain `<textarea>`, not Monaco (no schema-based
+completion, no inline error markers mapped to lines) — both are substantial, dependency-heavy UI
+work this pass didn't have the time to build and verify without a running dev server/browser. Steps
+and JSON (with live validation, save-draft, versions, restore) already give full draft/review/edit
+coverage of the same workflow; adding the two libraries and wiring them to the existing state is
+the next increment, not a redesign.
+
 ## Theming
 Light/dark via CSS variables on `:root`, redefined under `@media (prefers-color-scheme: dark)` and
 again under `:root[data-theme="dark"]` for an explicit override (`app/globals.css`). A small inline

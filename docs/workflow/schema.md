@@ -99,3 +99,16 @@ SPEC-006 produces it, plus one doc per node in `docs/workflow/nodes/`.
 Each node doc (`docs/workflow/nodes/<node>.md`) follows the template in
 [`nodes/_template.md`](nodes/_template.md): purpose, category, side effects,
 policy hooks, config table, inputs, outputs, behavior, errors and retries, cost, example.
+
+## Lint (SPEC-011 R7.4)
+
+`core/workflows/lint.py`'s `lint_workflow()` runs on top of a structurally valid workflow (after
+`validate()` passes) and returns warnings, never errors: `POST /v1/workflows/validate` merges them
+into its `warnings`, and the plain-English builder's `build_lint` step runs the same function.
+
+| Code | Meaning |
+| --- | --- |
+| `write_without_where` | A `db_write` `UPDATE` has no `WHERE` clause (would affect every row); `INSERT` is exempt. |
+| `pii_to_model` | A column that looks like PII by name flows from a `db_read`'s `SELECT` list into an `ai_step`'s `inputs`. |
+| `large_loop` | A `for_each.max_items` exceeds 200. |
+| `auto_approval_requested` | A `db_write` has `approval: auto`. The plain-English builder rewrites this to `always` itself (and records the rewrite as a warning) before persisting; `POST /v1/workflows/validate` only reports it, since a hand-edited draft isn't rewritten automatically. |
