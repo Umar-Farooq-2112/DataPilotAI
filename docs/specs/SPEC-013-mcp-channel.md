@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/channels
-last_reviewed: 2026-11-29
+last_reviewed: 2026-12-01
 purpose: Expose scoped, typed database tools to MCP clients (Claude, Cursor, chatbots) with token auth, rate limits, and the same write safety as agents.
 ---
 # SPEC-013: MCP channel
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-005, SPEC-007, SPEC-008, SPEC-009 (implemented); SPEC-011 for tool suggestions
 **Modules touched:** `core/channels`, `core/policy` and `core/db_gateway` (use only), `core/engine` (tool runs), `apps/mcp`, `apps/api`, `apps/web`, `migrations/`
 
@@ -116,3 +116,109 @@ log. Red-team cases. Web: Playwright.
 
 ## Open questions
 None. Exact MCP SDK API names are confirmed from the current official docs during implementation and recorded in `docs/architecture/mcp.md`.
+
+## Implemented
+- **R1 Schema:** `migrations/versions/0008_mcp_calls.py` (table `mcp_calls`, id prefix `mcp` added
+  to `core/common/ids.py`'s `IdKind`); `core/channels/models.py`'s `McpCall` ORM model. 30-day
+  retention is documented (`docs/architecture/mcp.md`) but no scheduler cleanup job was added in
+  this change - see "Deviations".
+- **R2 Tool definition:** `core/channels/mcp/tool_spec.py`'s `ToolSpec` (Pydantic, `extra="forbid"`,
+  the `name`/`description`/`kind`/`sql`/`params_schema`/`tables`/`max_rows`/`columns`/
+  `write_policy` fields and validators for the strict `params_schema` shape and the
+  `auto_if_rows_under:N <= 10` cap) (tests: `tests/unit/channels/mcp/test_tool_spec.py`).
+- **R3 Tool generation:** `core/channels/mcp/generator.py` (`generate_tools_for_table`,
+  `output_columns_for`, `build_query_tool`, `build_write_status_tool`) (tests: `tests/unit/
+  channels/mcp/test_generator.py`). Write tools: `apps/api/routes/mcp_endpoints.py`'s create route
+  validates every hand-written/suggestion-derived tool with `validate_write` before storing it,
+  requires `acknowledge_write_tools` and a write login, and normalizes an untyped
+  `params_schema` (e.g. `status_update_tool`'s suggestion spec) to R2's strict shape
+  (`_normalize_params_schema`).
+- **R4 Endpoint management API:** `apps/api/routes/mcp_endpoints.py` - all nine routes (create,
+  list, get, patch, delete, rotate-token, calls, test-call), registered in `apps/api/app.py`.
+  `docs/api/endpoints/mcp.md`. Audit rows via `core/common/audit.py`'s `record_audit` for create, patch,
+  rotate-token and delete.
+- **R5 MCP server:** `apps/mcp/dispatch.py` + `apps/mcp/main.py`, official MCP Python SDK
+  (`mcp` 2.3.0 / `mcp_types` 2.3.0, added to `pyproject.toml`). One `mcp.server.lowlevel.Server` +
+  `StreamableHTTPSessionManager` pair per endpoint, cached and invalidated on `updated_at`,
+  mounted under a single `Mount("/mcp/{endpoint_id}", ...)` route - see "Deviations" for why this
+  departs from the SDK's single-server convenience helper. Bearer-token auth
+  (`core/channels/mcp/token.py`, `hmac.compare_digest`) and DNS-rebinding protection
+  (`TransportSecuritySettings` from `MCP_ALLOWED_HOSTS`) both verified before the session manager
+  is reached.
+- **R6 Read call path:** `core/channels/mcp/execute.py`'s `execute_read_tool` - `jsonschema`
+  argument validation, `core/db_gateway/validator.py`'s `validate_sql` with `allowed_tables` restricted to
+  the tool's own tables, `run_read` with the tool's `max_rows`/`MCP_STATEMENT_TIMEOUT_MS`, stable
+  error codes via `ToolCallError`.
+- **R7 Write call path:** `core/blocks/mcp_write.py` (new internal node `mcp_write`,
+  `internal=True`, `docs/workflow/nodes/mcp_write.md`); `core/policy/rules.py`'s new
+  `McpWritePolicy` (hard cap at `WRITE_ROW_LIMIT_APPROVE`, added only to the rule list this node
+  uses, never to `DEFAULT_RULES`); `core/engine/dbcontext.py`'s `propose_write`/`reevaluate_write`
+  gained optional `allowed_tables`/`extra_rules` parameters (backward compatible - `db_write`'s own
+  calls are unchanged) so the write is validated and policy-checked against the endpoint's table
+  scope specifically. `core/channels/mcp/execute.py`'s `start_write_tool` creates the run
+  (`kind='tool'`, `subject_type='mcp_endpoint'`, idempotency key = endpoint+tool+argument hash) and
+  polls up to `MCP_WRITE_WAIT_MS`; `write_status`/`get_write_status` reports the outcome.
+  `core/engine/runner.py` resolves `ctx.db`'s connection through the endpoint
+  (`subject_type == "mcp_endpoint"`) the same way an analysis run resolves it through
+  `subject_type == "connection"`. Tests: `tests/unit/blocks/test_mcp_write.py`, `tests/unit/
+  policy/test_rules.py`'s new `McpWritePolicy` cases.
+- **R8 Limits and abuse protection:** `core/channels/mcp/rate_limit.py` (per-endpoint fixed-window
+  rate limit + one-second burst window, concurrency-cap context manager) (tests: `tests/unit/
+  channels/mcp/test_rate_limit.py`); `core/channels/mcp/calls.py`'s `_maybe_trip_circuit` (20
+  blocked calls in 5 minutes -> security log line, `MCP_AUTO_DISABLE_ON_ABUSE` disables the
+  endpoint).
+- **R9 Observability:** `core/channels/mcp/calls.py`'s `record_call` (one `mcp_calls` row per call,
+  `args_hash` only, never the arguments) and `record_write_audit` (an `audit_log` row per write
+  call). OpenTelemetry spans/metrics are explicitly SPEC-014's work, not added here.
+- **R10 UI:** not built in this change - see "Deviations".
+- **R11 Settings:** `core/common/settings.py`'s new block (`mcp_allowed_hosts`,
+  `mcp_statement_timeout_ms`, `mcp_write_wait_ms`, `mcp_rate_limit_per_min`,
+  `mcp_auto_disable_on_abuse`, `mcp_public_url`).
+
+### Deviations
+- **No `/mcp` web page, no Playwright (R10, AC11).** `apps/web` has no `node_modules` installed in
+  the environment this change was built in (the same gap SPEC-012's Practice tab hit), so no page
+  could be written and verified against a running dev server, and the generated TS client/
+  Playwright coverage could not be regenerated either. The backend (R4-R9) is fully usable from
+  `curl`/the generated OpenAPI doc and from any real MCP client today. Tracked in
+  `docs/architecture/web-app.md`'s "MCP endpoints (SPEC-013)" section as the remaining R10/AC11
+  work.
+- **No scheduler cleanup job for `mcp_calls`' 30-day retention (part of R1/R9).** The table,
+  index and query shape are in place; the actual periodic delete job (alongside the scheduler
+  leader's existing jobs, `core/engine/scheduler.py`) was not added in this pass.
+- **Dynamic per-endpoint MCP servers, not the SDK's `Server.streamable_http_app()` convenience
+  method (R5).** Tool catalogs differ per endpoint and change when an endpoint is edited, which
+  that helper's single fixed-path, single-tool-set design doesn't support. `apps/mcp/dispatch.py`
+  instead builds `StreamableHTTPSessionManager`/`StreamableHTTPASGIApp` directly, one pair per
+  endpoint, managing each one's lifespan (`session_manager.run()`) through an `AsyncExitStack` kept
+  alive in a process-wide cache keyed by endpoint id, invalidated when the endpoint's `updated_at`
+  changes. Bearer-token auth is handled in front of this (not through the SDK's OAuth/token-
+  verifier machinery, out of scope per this spec).
+- **`ProposedAction.kind`'s existing `"mcp_write"` literal is unused.** `core/policy/models.py`
+  already declared `"mcp_write"` as a valid `ProposedAction.kind` (from an earlier spec's
+  groundwork). This change keeps every MCP write's proposal at `kind="db_write"` instead, so it
+  passes through all six `DEFAULT_RULES` (`ReadOnlyByDefault`, `SqlAllowList`, `NoDeleteNoDdl`,
+  `RowLimit`, `ConfirmedRules`, `NodeApprovalPolicy`) exactly like an agent's write, and adds
+  `McpWritePolicy` as one further rule rather than a parallel, from-scratch rule set - this is what
+  the spec's own wording ("the same write safety as agents") calls for. The `"mcp_write"` kind
+  remains declared but unused; a future change could repurpose or remove it.
+- **Integration (testcontainers, MCP SDK client), chaos and Playwright tests were not run.** They
+  require Docker, unavailable in this session. Unit tests cover tool generation, schema validation,
+  PII exclusion, token generation/comparison, the rate limiter, the policy rule and the
+  `mcp_write` node's write path against a fake `ctx.db` (mirroring `tests/unit/blocks/
+  test_db_write.py`'s fixture). The red-team cases in `tests/redteam/` for MCP were not added;
+  the equivalent checks (cross-table access, oversize arguments, token reuse after rotation) are
+  covered at the unit level (`ToolSpec`/`validate_sql`/`validate_write` scoping, `token_matches`)
+  but not as dedicated adversarial integration tests.
+- **`core/engine/dbcontext.py`'s `propose_write`/`reevaluate_write` signatures grew two optional,
+  backward-compatible parameters** (`allowed_tables`, `extra_rules`) instead of SPEC-013 adding a
+  parallel write-proposal path, to reuse the exactly-once/undo/conflict-retry machinery verbatim
+  rather than duplicating it for MCP.
+
+### Code and tests
+`core/channels/mcp/` (`tool_spec.py`, `generator.py`, `token.py`, `rate_limit.py`, `calls.py`,
+`execute.py`), `core/blocks/mcp_write.py`, `core/policy/rules.py` (`McpWritePolicy`),
+`core/engine/dbcontext.py`, `core/engine/runner.py`, `apps/api/routes/mcp_endpoints.py`,
+`apps/mcp/dispatch.py`, `apps/mcp/main.py`, `migrations/versions/0008_mcp_calls.py`. Tests:
+`tests/unit/channels/mcp/`, `tests/unit/blocks/test_mcp_write.py`, `tests/unit/policy/
+test_rules.py`, `tests/unit/blocks/test_registry.py`, `tests/unit/common/test_ids.py`.

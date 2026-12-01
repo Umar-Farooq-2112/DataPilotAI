@@ -131,7 +131,9 @@ after); the report lists every changed row and captured message with cost.
 ## SPEC-013 MCP channel
 **Delivers:** MCP tool generation from tables (read tools; write tools only where relevant rules are
 confirmed), the MCP server process, scoped access tokens, the same policy, approval and undo path for
-write tools; endpoint management API and page. **Contracts:** `POST/GET/DELETE /v1/mcp-endpoints`.
+write tools; endpoint management API and page. **Contracts:**
+`POST/GET/PATCH/DELETE /v1/mcp-endpoints[/{id}]`, `POST .../rotate-token`, `GET .../calls`,
+`POST .../test-call`; the Streamable HTTP server at `{MCP_PUBLIC_URL}/mcp/{endpoint_id}`.
 **Key acceptance:** an MCP client can list and call tools; a token only reaches its chosen tables;
 write tools obey policy and create approvals; tool inputs are validated and bound.
 
