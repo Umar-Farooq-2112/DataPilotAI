@@ -94,6 +94,12 @@ class ApprovalBlock:
                 raise PolicyBlocked(
                     f"message template failed to render: {exc}", code="validation_failed"
                 ) from exc
+            if ctx.run.mode == "practice":
+                # SPEC-012 R6: auto-granted, never suspended; the report shows it would have
+                # required a human (R7).
+                await ctx.db.create_auto_manual_approval(message=message)
+                output = ApprovalOutput(decision="approved", decided_by="system:practice")
+                return StepResult(output=output.model_dump())
             approval = await ctx.db.create_manual_approval(
                 message=message, timeout_seconds=timeout_seconds(config.timeout)
             )

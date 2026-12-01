@@ -18,6 +18,7 @@ from core.common.secrets import SecretsStore
 from core.common.settings import Settings
 from core.common.tenancy import tenant_context
 from core.connectors.models import Connection
+from core.db_gateway import gateway as db_gateway
 from core.db_gateway.gateway import get_connection
 from core.engine import materialize
 from core.engine.context import (
@@ -38,8 +39,10 @@ from core.engine.errors import (
 from core.engine.graph import GraphError, build_graph
 from core.engine.llmcontext import EngineLlmContext
 from core.engine.models import Run, Step, StepAttempt, StepQueueEntry
+from core.llm_gateway.testing import use_fake_gateway
 from core.observability.logging import get_logger, log_context
 from core.observability.tracing import run_span, step_span
+from core.practice.config import practice_llm_mode
 from core.workflows.models import Agent
 
 logger = get_logger("datapilot.engine.runner")
@@ -224,6 +227,11 @@ async def execute_claimed_step(
         side_effect_runner = build_side_effect_runner(
             session_factory, run_id=run.id, step_id=step.id, item_index=step.item_index
         )
+        practice_connector = (
+            _practice_connector(run, settings)
+            if run.mode == "practice" and step.node_type != "_practice_prepare"
+            else None
+        )
         db_ctx = EngineDbContext(
             session=session,
             secrets=secrets_store,
@@ -232,9 +240,15 @@ async def execute_claimed_step(
             session_factory=session_factory,
             run_id=run.id,
             step_id=step.id,
+            practice_connector=practice_connector,
         )
+        effective_llm_gateway = llm_gateway
+        if run.mode == "practice" and practice_llm_mode(run) == "fake":
+            # R6: `llm: "fake"` routes every tier to the `fake` provider with schema-valid
+            # placeholder outputs and zero recorded cost.
+            effective_llm_gateway = use_fake_gateway().gateway
         llm_ctx = EngineLlmContext(
-            gateway=llm_gateway, tenant_id=step.tenant_id, run_id=run.id, step_id=step.id
+            gateway=effective_llm_gateway, tenant_id=step.tenant_id, run_id=run.id, step_id=step.id
         )
         run_info = RunInfo(
             run_id=run.id,
@@ -311,6 +325,7 @@ def _block_instance(node_type: str) -> Any:
         decide,
         for_each,
         notify,
+        practice_prepare,
         transform,
     )
 
@@ -323,6 +338,7 @@ def _block_instance(node_type: str) -> Any:
         "decide": decide.DecideBlock,
         "for_each": for_each.ForEachBlock,
         "notify": notify.NotifyBlock,
+        "_practice_prepare": practice_prepare.PracticePrepareBlock,
         "transform": transform.TransformBlock,
     }
     if node_type in mapping:
@@ -349,6 +365,15 @@ async def _load_connection(session: AsyncSession, run: Run) -> Connection | None
         return await get_connection(session, connection_id)
     except Exception:  # noqa: BLE001 - no connection available is not fatal to every node type
         return None
+
+
+def _practice_connector(run: Run, settings: Settings) -> Any:
+    """SPEC-012 R6: every step of a practice run except `_practice_prepare` itself talks to the
+    scratch database, named deterministically from the run id alone (R10) so this needs no extra
+    state beyond `run.id` and `PRACTICE_ADMIN_URL`. Built through `core.db_gateway.gateway`
+    (not `core.connectors.postgres.*` directly): this module must never import anything that
+    transitively reaches `psycopg` outside that one sanctioned bridge."""
+    return db_gateway.practice_scratch_connector(settings, run.id)
 
 
 async def _suspend_attempt(
