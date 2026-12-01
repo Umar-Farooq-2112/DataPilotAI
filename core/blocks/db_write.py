@@ -140,6 +140,12 @@ class DbWriteBlock:
         if decision.result == "block":
             raise PolicyBlocked(_format_reasons(decision.reasons), code="policy_blocked")
         if decision.result == "approve":
+            if ctx.run.mode == "practice":
+                # SPEC-012 R6: practice mode auto-grants rather than suspending for a human.
+                approval = await ctx.db.create_auto_write_approval(proposal=proposal)
+                return await self._apply(
+                    ctx, config, proposal.validated, proposal.preview, approval_id=approval.id
+                )
             settings = get_settings()
             approval = await ctx.db.create_write_approval(
                 proposal=proposal, timeout_seconds=settings.approval_default_timeout_seconds
@@ -187,11 +193,22 @@ class DbWriteBlock:
             if new_decision.result == "approve":
                 if approval_id is not None:
                     await ctx.db.mark_approval_superseded(approval_id)
+                new_proposal = _Proposal(
+                    decision=new_decision, validated=validated, preview=new_preview
+                )
+                if ctx.run.mode == "practice":
+                    new_approval = await ctx.db.create_auto_write_approval(proposal=new_proposal)
+                    return await self._apply(
+                        ctx,
+                        config,
+                        validated,
+                        new_preview,
+                        approval_id=new_approval.id,
+                        attempt=attempt + 1,
+                    )
                 settings = get_settings()
                 new_approval = await ctx.db.create_write_approval(
-                    proposal=_Proposal(
-                        decision=new_decision, validated=validated, preview=new_preview
-                    ),
+                    proposal=new_proposal,
                     timeout_seconds=settings.approval_default_timeout_seconds,
                 )
                 await ctx.suspend(

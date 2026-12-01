@@ -1196,11 +1196,24 @@
       "$id": "#/$defs/NotifyV1Output",
       "additionalProperties": false,
       "properties": {
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Channel"
+        },
         "delivery_status": {
           "enum": [
             "sent",
             "queued",
-            "failed"
+            "failed",
+            "captured"
           ],
           "title": "Delivery Status",
           "type": "string"
@@ -1216,6 +1229,45 @@
           ],
           "default": null,
           "title": "Notification Id"
+        },
+        "recipients": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recipients"
+        },
+        "rendered_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rendered Message"
+        },
+        "rendered_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rendered Title"
         }
       },
       "required": [

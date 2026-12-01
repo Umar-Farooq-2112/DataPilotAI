@@ -41,6 +41,7 @@ flowchart TB
 | `redis` | Cache, rate limits, short locks | 6379 |
 | `minio` | S3-compatible storage for large step data | 9000 / 9001 |
 | `sample-db` | Sample customer databases (Pagila, Chinook, ...) | 5433 |
+| `practice-db` | Platform-controlled scratch server for practice-run copies (ADR-007, SPEC-012); in production a dedicated instance | 5434 |
 | `mailpit` | Local SMTP catcher and web UI for email tests | 1025 / 8025 |
 
 ## Modules (`core/`)
@@ -61,7 +62,7 @@ Each module owns its tables and exposes only its public interface.
 | `engine` | Runs, steps, queue, leases, retries, idempotency, resume | `runs`, `steps`, `step_queue`, `side_effects` |
 | `policy` | `PolicyRule` interface; allow / approve / block; approvals | `approvals` |
 | `undo` | Undo planning and execution | — (uses `undo_log`) |
-| `practice` | Practice copies and reports | — |
+| `practice` | Practice copies and reports | `practice_reports` |
 | `notifications` | `NotificationChannel` interface; email, webhook, in-app | `notifications`, `notification_channels` |
 | `channels` | `Channel` interface; MCP server | `channel_endpoints` |
 

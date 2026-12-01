@@ -16,6 +16,7 @@ from core.common.tenancy import tenant_context
 from core.engine.service import check_suspension_timeouts, start_run
 from core.observability.logging import get_logger
 from core.policy.approvals import expire_overdue
+from core.practice.reaper import PRACTICE_REAP_INTERVAL_SECONDS, reap_orphan_copies
 from core.triggers.models import Trigger
 from core.triggers.service import compute_next_fire_at
 from core.workflows.models import Agent, Workflow
@@ -23,6 +24,8 @@ from core.workflows.models import Agent, Workflow
 logger = get_logger("datapilot.engine.scheduler")
 
 SCHEDULER_LOCK_KEY = 0x44505343484544  # "DPSCHED", arbitrary constant (R11)
+
+_last_practice_reap: datetime | None = None
 
 
 async def try_acquire_leadership(session: AsyncSession) -> bool:
@@ -75,7 +78,24 @@ async def tick(session_factory: async_sessionmaker[AsyncSession], *, settings: S
             logger.info(f"approvals_expired count={len(expired)}")
         await session.commit()
 
+        await _maybe_reap_practice_copies(session, settings=settings)
+
         return fired
+
+
+async def _maybe_reap_practice_copies(session: AsyncSession, *, settings: Settings) -> None:
+    """R10: every `PRACTICE_REAP_INTERVAL_SECONDS` (10 minutes), not every 5s tick."""
+    global _last_practice_reap
+    now = datetime.now(UTC)
+    if (
+        _last_practice_reap is not None
+        and (now - _last_practice_reap).total_seconds() < PRACTICE_REAP_INTERVAL_SECONDS
+    ):
+        return
+    _last_practice_reap = now
+    dropped = await reap_orphan_copies(session, settings=settings)
+    if dropped:
+        logger.info(f"practice_copies_reaped count={len(dropped)}")
 
 
 async def _fire_if_within_grace(

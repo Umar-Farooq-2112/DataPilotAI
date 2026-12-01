@@ -94,6 +94,36 @@ async def _publish_approval_created(session: AsyncSession, approval: Approval) -
         pass
 
 
+async def create_auto_approval(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    step_id: str,
+    action: dict[str, Any],
+    preview: dict[str, Any],
+) -> Approval:
+    """SPEC-012 R6: a practice run never waits for a human; the row is inserted already
+    `approved`, `decided_by='system:practice'`, `reason='practice run'` so the report can still
+    show every preview, rule check and policy reason exactly as a normal approval would (R7 "would
+    have required approval")."""
+    now = datetime.now(UTC)
+    approval = Approval(
+        id=new_id("apr"),
+        run_id=run_id,
+        step_id=step_id,
+        action=action,
+        preview=preview,
+        status="approved",
+        decided_by="system:practice",
+        decided_at=now,
+        reason="practice run",
+        expires_at=now,
+    )
+    session.add(approval)
+    await session.flush()
+    return approval
+
+
 async def get_approval(session: AsyncSession, approval_id: str) -> Approval:
     result = await session.execute(tenant_select(Approval).where(Approval.id == approval_id))
     approval = result.scalars().first()
@@ -216,6 +246,7 @@ __all__ = [
     "ApprovalNotFound",
     "ApprovalNotPending",
     "create_approval",
+    "create_auto_approval",
     "get_approval",
     "list_approvals",
     "decide",

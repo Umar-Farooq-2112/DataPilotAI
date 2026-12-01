@@ -61,8 +61,14 @@ class NotifyConfig(RootModel[_NotifyVariant]):
 class NotifyOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    delivery_status: Literal["sent", "queued", "failed"]
+    # "captured" (SPEC-012 R6): a practice run never sends; it records the rendered message
+    # instead and reports this status so the practice report's "Messages" section (R7) can find it.
+    delivery_status: Literal["sent", "queued", "failed", "captured"]
     notification_id: str | None = None
+    channel: str | None = None
+    recipients: list[str] | None = None
+    rendered_title: str | None = None
+    rendered_message: str | None = None
 
 
 NOTIFY_EXAMPLE: dict[str, Any] = {
@@ -108,6 +114,23 @@ class NotifyBlock:
             message = templates.render(variant.message, inputs)
         except (templates.TemplateError, expressions.ExpressionError) as exc:
             raise ValidationFailed(f"notify template failed to render: {exc}") from exc
+
+        # A practice run never sends; it records the rendered message instead (SPEC-012 R6) so
+        # the practice report's "Messages" section can find it.
+        if ctx.run.mode == "practice":
+            recipients: list[str] | None = None
+            if isinstance(variant, EmailNotify):
+                recipients = list(variant.to)
+            elif isinstance(variant, WebhookNotify):
+                recipients = [variant.channel_id]
+            output = NotifyOutput(
+                delivery_status="captured",
+                channel=variant.channel,
+                recipients=recipients,
+                rendered_title=title,
+                rendered_message=message,
+            )
+            return StepResult(output=output.model_dump())
 
         channel_id: str | None = None
         to: list[str] | None = None

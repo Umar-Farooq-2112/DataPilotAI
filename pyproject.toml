@@ -123,6 +123,7 @@ ignore_imports = [
     "core.common.registry -> core.llm_gateway.models",
     "core.common.registry -> core.notifications.models",
     "core.common.registry -> core.policy.models",
+    "core.common.registry -> core.practice.models",
     "core.common.registry -> core.triggers.models",
     "core.common.registry -> core.workflows.models",
     "core.common.secrets -> core.observability.logging",
@@ -174,6 +175,7 @@ forbidden_modules = ["psycopg"]
 ignore_imports = [
     "core.db_gateway.gateway -> core.connectors.postgres.connector",
     "core.db_gateway.gateway -> core.connectors.postgres.checks",
+    "core.db_gateway.gateway -> core.connectors.postgres.practice_copy",
     "apps.api.routes.connections -> core.db_gateway.gateway",
 ]
 

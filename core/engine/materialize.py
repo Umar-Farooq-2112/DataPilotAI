@@ -26,6 +26,7 @@ from core.engine.errors import RunLimitExceeded, ValidationFailed, error_payload
 from core.engine.graph import WorkflowGraph
 from core.engine.models import Run, Step, StepQueueEntry
 from core.engine.storage import inline_byte_size, payload_key, put_payload
+from core.practice.config import practice_limit_items
 from core.workflows import expressions
 from core.workflows.models import Agent
 
@@ -106,6 +107,7 @@ async def _finish_run(
     )
     if status == "failed":
         await _publish_run_failed(session, run, error_code=error_code)
+    await _notify_run_finished(session, run)
 
 
 async def _publish_run_failed(session: AsyncSession, run: Run, *, error_code: str | None) -> None:
@@ -129,6 +131,15 @@ async def _publish_run_failed(session: AsyncSession, run: Run, *, error_code: st
         )
     except Exception:  # noqa: BLE001 - never let the notification side-channel fail a run
         pass
+
+
+async def _notify_run_finished(session: AsyncSession, run: Run) -> None:
+    """SPEC-012 R6/R10: builds the practice report and drops the scratch copy once a practice
+    run reaches a terminal status; a no-op for a `live` run."""
+    from core.common.settings import get_settings
+    from core.practice.hooks import on_run_finished
+
+    await on_run_finished(session, run, settings=get_settings())
 
 
 async def _remaining_steps(session: AsyncSession, run_id: str) -> int:
@@ -185,7 +196,13 @@ async def materialize_success(
 
     if node_entry.type == "for_each":
         items = _resolve_for_each_items(graph, step.node_id, ancestor_context)
-        step.output = {"items": items, "results": [None] * len(items)}
+        practice_extra: dict[str, Any] = {}
+        if run.mode == "practice":
+            limit = practice_limit_items(run)
+            if limit is not None and len(items) > limit:
+                practice_extra["estimated_total"] = len(items)
+                items = items[:limit]
+        step.output = {"items": items, "results": [None] * len(items), **practice_extra}
         step.output_ref = None
         if items:
             each_target = graph.each_edge_target(step.node_id)
@@ -286,7 +303,8 @@ async def _on_item_chain_end(
     assert index is not None
     if index < len(results):
         results[index] = ending_step.output if ending_step.output is not None else {}
-    for_each_step.output = {"items": items, "results": results}
+    extra = {"estimated_total": state["estimated_total"]} if "estimated_total" in state else {}
+    for_each_step.output = {"items": items, "results": results, **extra}
 
     next_index = index + 1
     if next_index < len(items):
@@ -371,6 +389,7 @@ async def _maybe_finish_cancelled_run(session: AsyncSession, run: Run) -> None:
         run.status = "cancelled"
         run.ended_at = datetime.now(UTC)
         run.error_code = "cancelled"
+        await _notify_run_finished(session, run)
 
 
 async def _check_run_limits(session: AsyncSession, run: Run) -> None:

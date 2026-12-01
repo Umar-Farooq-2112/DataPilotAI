@@ -20,11 +20,11 @@ ones point to their replacement).
 | [006](ADR-006-llm-gateway-tiers.md) | One LLM gateway; code asks for tiers, never models |
 | [008](ADR-008-undo-conflicts.md) | Undo is compare-and-set, never forced; a conflicting row is skipped and reported |
 | [009](ADR-009-approval-timeouts.md) | Approval timeouts: `db_write` always fails on expiry; `approval`'s `on_timeout` picks reject or expire |
+| [007](ADR-007-practice-copy-strategy.md) | Practice copies live on a platform-controlled scratch server, never on the customer's own |
 | [011](ADR-011-exactly-once-customer-writes.md) | Exactly-once customer writes via `pg_xact_status`, not a marker row in the customer database |
 | [012](ADR-012-text-check-and-updated-at-trigger.md) | `text` + `CHECK` over enum types; a shared `updated_at` trigger |
 
 ## Open (decide in the spec noted)
 | ADR | Question | Decided in |
 | --- | --- | --- |
-| 007 | Practice copy strategy for databases where we cannot `CREATE DATABASE` | SPEC-012 |
 | 010 | Where Jev probabilities are used in policy and at what thresholds (v2) | v2 |

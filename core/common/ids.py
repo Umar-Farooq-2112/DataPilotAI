@@ -37,6 +37,7 @@ IdKind = Literal[
     "ntf",
     "ep",
     "aud",
+    "prep",
 ]
 
 VALID_PREFIXES: frozenset[str] = frozenset(get_args(IdKind))

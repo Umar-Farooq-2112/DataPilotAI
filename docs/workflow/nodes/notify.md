@@ -34,8 +34,12 @@ What it reads from earlier nodes, as `node_id.field` paths; see `docs/workflow/s
 <!-- generated:outputs -->
 | Field | Type | Required | Default | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
-| delivery_status | Literal[sent, queued, failed] | yes |  |  |  |
+| delivery_status | Literal[sent, queued, failed, captured] | yes |  |  |  |
 | notification_id | str \\| null | no | None |  |  |
+| channel | str \\| null | no | None |  |  |
+| recipients | list[str] \\| null | no | None |  |  |
+| rendered_title | str \\| null | no | None |  |  |
+| rendered_message | str \\| null | no | None |  |  |
 <!-- /generated -->
 
 ## Behavior
@@ -49,6 +53,8 @@ is always written for history, whatever the outcome. `email` with no `channel_id
 Delivery is **effectively once**: a crash between the send and the history-row commit may leave a receiver that
 ignores `Idempotency-Key` seeing one duplicate after recovery, but the `notifications` table itself never gets a
 second row for the same attempt (SPEC-010 R5; see `docs/engine/execution.md`'s delivery-guarantees section).
+
+**Practice mode (SPEC-012 R6):** never sends. Renders the same template and returns `delivery_status: "captured"` with `channel`, `recipients` (email `to` / the webhook's `channel_id`) and the rendered `title`/`message`, so the practice report's "Messages" section (R7) can show exactly what would have gone out. No `notifications` row is written for a captured message.
 
 ## Errors and retries
 | Error | Retryable | What the engine does |

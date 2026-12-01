@@ -43,6 +43,7 @@ def test_internal_test_only_and_analyzer_nodes_also_registered() -> None:
         "build_lint",
         "build_review",
         "build_persist",
+        "_practice_prepare",  # SPEC-012 R6
     }
 
 

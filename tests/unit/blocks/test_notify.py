@@ -1,6 +1,7 @@
 """The `notify` node (SPEC-010 R5), against a fake `ctx.db`/`ctx.side_effect` (no notification
 channel, no database): template rendering (and its failure, AC6), the idempotency fingerprint, and
-the `notification_failed` outcome on a delivery failure."""
+the `notification_failed` outcome on a delivery failure; plus the practice-mode capture branch
+(SPEC-012 R6), which never touches `ctx.db`."""
 
 from __future__ import annotations
 
@@ -29,8 +30,14 @@ class FakeDb:
 
 
 @dataclass
+class FakeRunInfo:
+    mode: str = "live"
+
+
+@dataclass
 class FakeCtx:
-    db: Any
+    db: Any = None
+    run: FakeRunInfo = field(default_factory=FakeRunInfo)
     signal: dict[str, Any] | None = None
 
     async def side_effect(
@@ -55,7 +62,14 @@ async def test_renders_templates_and_sends_in_app() -> None:
     config = _in_app_config()
     result = await NotifyBlock().run(ctx, config, {"trigger": {"name": "Ada", "n": 3}})
 
-    assert result.output == {"delivery_status": "sent", "notification_id": "ntf_1"}
+    assert result.output == {
+        "delivery_status": "sent",
+        "notification_id": "ntf_1",
+        "channel": None,
+        "recipients": None,
+        "rendered_title": None,
+        "rendered_message": None,
+    }
     assert db.calls[0]["title"] == "Hi Ada"
     assert db.calls[0]["message"] == "Body 3"
     assert db.calls[0]["channel_type"] == "in_app"
@@ -134,3 +148,34 @@ async def test_webhook_channel_passes_channel_id() -> None:
     assert db.calls[0]["channel_type"] == "webhook"
     assert db.calls[0]["channel_id"] == "nch_01ABCDEFGHJKMNPQRSTVWXYZ01"
     assert db.calls[0]["to"] is None
+
+
+# SPEC-012 R6: a practice run never sends; it captures the rendered message instead, and never
+# touches `ctx.db` to do it (db is left `None` in these tests to prove that).
+
+
+async def test_practice_mode_captures_in_app_message() -> None:
+    ctx = FakeCtx(run=FakeRunInfo(mode="practice"))
+    config = NotifyConfig.model_validate(
+        {"channel": "in_app", "title": "Follow-ups sent", "message": "Followed up on {{ x }} rows"}
+    )
+    result = await NotifyBlock().run(ctx, config, {"x": 3})
+    assert result.output["delivery_status"] == "captured"
+    assert result.output["rendered_message"] == "Followed up on 3 rows"
+    assert result.output["channel"] == "in_app"
+    assert result.output["recipients"] is None
+
+
+async def test_practice_mode_captures_email_recipients() -> None:
+    ctx = FakeCtx(run=FakeRunInfo(mode="practice"))
+    config = NotifyConfig.model_validate(
+        {
+            "channel": "email",
+            "to": ["ops@example.com"],
+            "title": "Hi",
+            "message": "done",
+        }
+    )
+    result = await NotifyBlock().run(ctx, config, {})
+    assert result.output["delivery_status"] == "captured"
+    assert result.output["recipients"] == ["ops@example.com"]

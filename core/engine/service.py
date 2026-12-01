@@ -182,6 +182,10 @@ async def cancel_run(session: AsyncSession, run_id: str, reason: str) -> Run:
         run.ended_at = datetime.now(UTC)
         run.error_code = "cancelled"
         run.error = reason
+        from core.common.settings import get_settings
+        from core.practice.hooks import on_run_finished
+
+        await on_run_finished(session, run, settings=get_settings())
     await session.commit()
     return run
 

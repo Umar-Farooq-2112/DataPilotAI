@@ -63,6 +63,11 @@ class ColumnSnapshot(BaseModel):
     is_identity: bool
     is_generated: bool
     comment: str | None = None
+    # SPEC-012 R4: the default expression's SQL text (`pg_get_expr`), e.g. `'active'::text` or
+    # `nextval('orders_id_seq'::regclass)`; `None` when `has_default` is false. Added here (not a
+    # new snapshot version) because it is optional and additive: old stored snapshots simply parse
+    # with this field `None`, exactly like any other newly-added optional column.
+    default_expr: str | None = None
 
 
 class PrimaryKeySnapshot(BaseModel):

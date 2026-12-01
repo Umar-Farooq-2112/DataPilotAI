@@ -94,6 +94,14 @@ class Settings(BaseSettings):
     builder_max_repairs: int = 3
     builder_max_tables: int = 15
 
+    # core/practice (SPEC-012 R12)
+    practice_admin_url: str = "postgresql://dp_admin:dp_admin@localhost:5434/postgres"
+    practice_max_tables: int = 40
+    practice_max_rows_per_table: int = 50_000
+    practice_max_rows_total: int = 500_000
+    practice_max_concurrent: int = 2
+    practice_copy_ttl_hours: int = 24
+
     def __init__(self, **data: Any) -> None:
         try:
             super().__init__(**data)

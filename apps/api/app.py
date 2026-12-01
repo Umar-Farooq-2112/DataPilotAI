@@ -21,6 +21,7 @@ from apps.api.routes import (
     llm,
     notification_channels,
     notifications,
+    practice,
     runs,
     suggestions,
     system,
@@ -58,4 +59,5 @@ def create_app() -> FastAPI:
     app.include_router(undo.router)
     app.include_router(notification_channels.router)
     app.include_router(notifications.router)
+    app.include_router(practice.router)
     return app

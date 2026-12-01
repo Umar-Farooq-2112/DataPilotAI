@@ -45,6 +45,16 @@
             "title": "Id",
             "type": "string"
           },
+          "last_practice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastPracticeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1061,6 +1071,49 @@
         "title": "KnowledgeMapSummaryOut",
         "type": "object"
       },
+      "LastPracticeOut": {
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "finished_at",
+          "verdict"
+        ],
+        "title": "LastPracticeOut",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -1304,6 +1357,86 @@
           "payload"
         ],
         "title": "PayloadOut",
+        "type": "object"
+      },
+      "PracticeReportOut": {
+        "properties": {
+          "report": {
+            "additionalProperties": true,
+            "title": "Report",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "report"
+        ],
+        "title": "PracticeReportOut",
+        "type": "object"
+      },
+      "PracticeRunRequest": {
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "large_table_policy": {
+            "default": "fail",
+            "enum": [
+              "fail",
+              "recent"
+            ],
+            "title": "Large Table Policy",
+            "type": "string"
+          },
+          "limit_items": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Items"
+          },
+          "llm": {
+            "default": "real",
+            "enum": [
+              "real",
+              "fake"
+            ],
+            "title": "Llm",
+            "type": "string"
+          }
+        },
+        "title": "PracticeRunRequest",
+        "type": "object"
+      },
+      "PracticeRunStartedOut": {
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "PracticeRunStartedOut",
         "type": "object"
       },
       "PriceIn": {
@@ -2849,6 +2982,58 @@
         "summary": "Pause Agent Route",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/practice": {
+      "post": {
+        "operationId": "practice_agent_route_v1_agents__agent_id__practice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeRunStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Practice Agent Route",
+        "tags": [
+          "practice"
         ]
       }
     },
@@ -4995,6 +5180,48 @@
         "summary": "Cancel Run Route",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/v1/runs/{run_id}/practice-report": {
+      "get": {
+        "operationId": "get_practice_report_route_v1_runs__run_id__practice_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Practice Report Route",
+        "tags": [
+          "practice"
         ]
       }
     },
