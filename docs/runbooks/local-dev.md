@@ -56,6 +56,33 @@ healthy (SPEC-003).
 
 `worker` has no exposed port; its health is checked via a heartbeat file inside the container.
 
+## Observability (SPEC-014)
+The `observability` Compose profile is off by default; start it alongside the base stack with:
+```bash
+make up-observability           # otel-collector, Tempo, Prometheus, Loki, Alloy, Grafana
+```
+Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` (and, per process,
+`OTEL_SERVICE_NAME=datapilot-api`/`datapilot-worker`/`datapilot-mcp`) in `.env` before `make up`,
+then restart the base stack (`make down && make up`) so `api`/`worker`/`mcp` actually export to it
+-- the profile alone only starts the collector and the stores, it doesn't change what the
+application processes export to. With `OTEL_EXPORTER_OTLP_ENDPOINT` unset, every process still
+runs normally with no export attempted (R6).
+
+| Service | Port(s) |
+| --- | --- |
+| grafana | 3001 (anonymous viewer access by default; see `deploy/docker-compose.yml`) |
+| prometheus | 9090 |
+| tempo | 3200 (query), 4317 (OTLP/gRPC ingest) |
+| loki | 3100 |
+| otel-collector | 4318 (OTLP/HTTP ingest) |
+
+Open http://localhost:3001 and the **Datapilot AI** folder has the four provisioned dashboards
+(see [docs/architecture/observability.md](../architecture/observability.md)). `/v1/system/status`
+and Settings → System also link to Grafana once `GRAFANA_URL` is set in `.env`
+(`http://localhost:3001` locally).
+
+`make down-observability` stops just the observability profile's containers.
+
 ## Checking email notifications (SPEC-010)
 A `notify` step with `channel: email` and no stored channel uses the default SMTP settings
 (`SMTP_HOST`/`SMTP_PORT`, in Compose Mailpit's `1025`), so nothing needs to be configured to test

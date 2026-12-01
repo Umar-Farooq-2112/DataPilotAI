@@ -206,3 +206,17 @@ the agent page's **Practice** tab (R11) or regenerate the TS client/Playwright c
 change — `apps/web` has no node_modules installed in the environment this was built in. The
 backend is fully usable from `curl`/the generated OpenAPI doc today; the UI page and `make client`
 are tracked as the remaining R11/AC14 work for a follow-up change.
+
+SPEC-014 (costs and observability) built `/costs` (date range, group-by, summary cards, a
+dependency-free day bar chart, a groups table, budgets with inline limit editing, top runs by
+cost, price-coverage warnings linking to Settings → Models), a **Cost** tab and `over_budget`
+badge on the run detail page (`/runs/[id]`, using the existing `Tabs` component), a cost badge on
+the agents list, and `/settings/system` (workers, queue depth, scheduler leader, pending
+approvals, a Grafana link). Unlike SPEC-012's note above, `node_modules` *was* installed in this
+change (`pnpm install`), so `make client` was actually run and `pnpm run typecheck`/`lint`/
+`test:unit` all pass against the real generated types -- no `AnyPath` shortcut casts were needed.
+No per-page Playwright spec was added for `/costs` or the run detail Cost tab, consistent with
+every earlier spec's own note here and in `tests/integration` (feature-level Playwright coverage
+needs the real stack running, `make up`, which this environment doesn't have); `/costs`' R9/AC14
+UI itself is built and typechecks, but is manually/later-spec exercised the same way SPEC-012's
+practice tab would have been.
