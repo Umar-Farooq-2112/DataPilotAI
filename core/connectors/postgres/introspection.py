@@ -59,7 +59,10 @@ _COLUMNS_SQL = """
            (a.atthasdef OR a.attidentity <> '') AS has_default,
            (a.attidentity <> '') AS is_identity,
            (a.attgenerated <> '') AS is_generated,
-           col_description(a.attrelid, a.attnum) AS comment
+           col_description(a.attrelid, a.attnum) AS comment,
+           (SELECT pg_get_expr(d.adbin, d.adrelid)
+              FROM pg_attrdef d
+             WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum) AS default_expr
     FROM pg_attribute a
     WHERE a.attrelid = ANY(%(oids)s) AND a.attnum > 0 AND NOT a.attisdropped
     ORDER BY a.attrelid, a.attnum
@@ -163,6 +166,7 @@ async def introspect(conn: AsyncConnection) -> SchemaSnapshot:
                 is_identity=col["is_identity"],
                 is_generated=col["is_generated"],
                 comment=col["comment"],
+                default_expr=col["default_expr"],
             )
             for col in columns_by_table.get(oid, [])
         )

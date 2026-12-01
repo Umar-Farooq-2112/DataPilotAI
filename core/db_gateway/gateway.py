@@ -28,6 +28,7 @@ from core.common.tenancy import get_tenant_id, tenant_select
 from core.connectors.base import Limits, ResultSet, SchemaSnapshot
 from core.connectors.models import Connection
 from core.connectors.postgres import checks as pg_checks
+from core.connectors.postgres import practice_copy as pg_practice_copy
 from core.connectors.postgres.connector import PostgresConnectionConfig, PostgresConnector
 from core.db_gateway.validator import SqlRejected, validate_sql
 from core.workflows.models import Agent
@@ -165,6 +166,27 @@ async def _materialize_root_cert(connection_id: str, pem_text: str) -> str:
     return str(path)
 
 
+async def build_read_only_connector(
+    secrets: SecretsStore, connection: Connection
+) -> PostgresConnector:
+    """SPEC-012 R9: a connector built from the read login **only** — the write secret is never
+    requested, let alone loaded, even if the connection has one. Used for practice-copy source
+    reads (`core/engine/dbcontext.py`'s `create_practice_copy`), which must never touch
+    `write_secret_ref`."""
+    read_secret = await secrets.get(connection.read_secret_ref)
+    read_user, read_password = _decode_login(read_secret.reveal())
+    config = PostgresConnectionConfig(
+        connection_id=connection.id,
+        host=connection.host,
+        port=connection.port,
+        dbname=connection.database,
+        ssl_mode=connection.ssl_mode,
+        read_user=read_user,
+        read_password=read_password,
+    )
+    return PostgresConnector(config)
+
+
 async def build_connector(
     secrets: SecretsStore, connection: Connection, *, login: str = "both"
 ) -> PostgresConnector:
@@ -198,6 +220,57 @@ async def build_connector(
         ssl_root_cert_path=cert_path,
     )
     return PostgresConnector(config)
+
+
+# ---- practice copies (SPEC-012 R2/R6/R10) --------------------------------------------------
+#
+# `core/practice` and `core/engine` never import `core.connectors.postgres.*` directly (the
+# `.importlinter` "psycopg only in core.connectors and core.common.db" contract forbids it, even
+# transitively); this module is the one sanctioned bridge, exactly like `build_connector` above.
+
+
+async def create_practice_copy(
+    secrets: SecretsStore,
+    settings: Settings,
+    connection: Connection,
+    *,
+    sql_statements: list[str],
+    confirmed_rules: list[Any],
+    max_tables: int,
+    max_rows_per_table: int,
+    max_rows_total: int,
+    large_table_policy: str,
+    run_id: str,
+) -> pg_practice_copy.PracticeCopy:
+    connector = await build_read_only_connector(secrets, connection)
+    snapshot = await connector.introspect()
+    options = pg_practice_copy.PracticeOptions(
+        max_rows_per_table=max_rows_per_table,
+        max_rows_total=max_rows_total,
+        large_table_policy=large_table_policy,  # type: ignore[arg-type]
+    )
+    return await pg_practice_copy.create_copy(
+        source_connector=connector,
+        snapshot=snapshot,
+        sql_statements=sql_statements,
+        confirmed_rules=confirmed_rules,
+        max_tables=max_tables,
+        options=options,
+        run_id=run_id,
+        admin_url=settings.practice_admin_url,
+    )
+
+
+async def destroy_practice_copy(settings: Settings, run_id: str) -> None:
+    await pg_practice_copy.destroy_by_run_id(settings.practice_admin_url, run_id)
+
+
+def practice_scratch_connector(settings: Settings, run_id: str) -> PostgresConnector:
+    return pg_practice_copy.build_scratch_connector(settings.practice_admin_url, run_id)
+
+
+async def list_practice_databases(settings: Settings) -> list[str]:
+    return await pg_practice_copy.list_scratch_databases(settings.practice_admin_url)
 
 
 @dataclass(frozen=True)
