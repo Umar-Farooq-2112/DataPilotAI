@@ -19,8 +19,10 @@ from core.common.ids import new_id
 from core.common.secrets import get_secrets_store
 from core.common.tenancy import get_tenant_id
 from core.db_gateway.gateway import ConnectionNotFound, get_connection
+from core.engine.models import Run
 from core.engine.service import start_run
 from core.engine.sql_checker import DbGatewaySqlChecker
+from core.practice.models import PracticeReport
 from core.triggers import service as trigger_service
 from core.triggers.models import Trigger
 from core.workflows.models import Agent, Workflow
@@ -96,6 +98,13 @@ class TriggerSummaryOut(BaseModel):
     enabled: bool
 
 
+class LastPracticeOut(BaseModel):
+    run_id: str
+    status: str
+    finished_at: datetime | None
+    verdict: str | None
+
+
 class AgentOut(BaseModel):
     id: str
     name: str
@@ -103,10 +112,16 @@ class AgentOut(BaseModel):
     status: str
     current_workflow: WorkflowOut | None
     trigger: TriggerSummaryOut | None
+    last_practice: LastPracticeOut | None = None
 
     @classmethod
     def from_model(
-        cls, agent: Agent, *, workflow: Workflow | None, trigger: Trigger | None
+        cls,
+        agent: Agent,
+        *,
+        workflow: Workflow | None,
+        trigger: Trigger | None,
+        last_practice: LastPracticeOut | None = None,
     ) -> AgentOut:
         return cls(
             id=agent.id,
@@ -121,6 +136,7 @@ class AgentOut(BaseModel):
                 if trigger is not None
                 else None
             ),
+            last_practice=last_practice,
         )
 
 
@@ -152,6 +168,32 @@ async def _latest_draft(session: AsyncSession, agent_id: str) -> Workflow | None
         .limit(1)
     )
     return result.scalars().first()
+
+
+async def _last_practice(session: AsyncSession, agent_id: str) -> LastPracticeOut | None:
+    run = (
+        (
+            await session.execute(
+                select(Run)
+                .where(Run.agent_id == agent_id, Run.mode == "practice")
+                .order_by(Run.created_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if run is None:
+        return None
+    report = (
+        (await session.execute(select(PracticeReport).where(PracticeReport.run_id == run.id)))
+        .scalars()
+        .first()
+    )
+    verdict = report.report.get("verdict") if report is not None else None
+    return LastPracticeOut(
+        run_id=run.id, status=run.status, finished_at=run.ended_at, verdict=verdict
+    )
 
 
 async def _validate_definition(
@@ -233,7 +275,10 @@ async def get_agent_route(agent_id: str, session: SessionDep) -> AgentOut:
     agent = await _get_agent_or_404(session, agent_id)
     workflow = await _get_current_workflow(session, agent)
     trigger = await trigger_service.get_trigger_for_agent(session, agent.id)
-    return AgentOut.from_model(agent, workflow=workflow, trigger=trigger)
+    last_practice = await _last_practice(session, agent_id)
+    return AgentOut.from_model(
+        agent, workflow=workflow, trigger=trigger, last_practice=last_practice
+    )
 
 
 @router.put("/{agent_id}/workflow", response_model=WorkflowOut)
