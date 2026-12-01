@@ -38,6 +38,9 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    // load() awaits before calling setRows/setError, so this is a normal fetch-on-mount/
+    // filter-change, not a synchronous cascading render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load().catch(() => {
       // handled inside load()
     });
