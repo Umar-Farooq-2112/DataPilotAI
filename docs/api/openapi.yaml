@@ -282,6 +282,121 @@
         "title": "AttemptOut",
         "type": "object"
       },
+      "BudgetIn": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "limit_usd": {
+            "title": "Limit Usd",
+            "type": "number"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "tenant",
+              "agent"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "warn_pct": {
+            "default": 80,
+            "title": "Warn Pct",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "period",
+          "limit_usd"
+        ],
+        "title": "BudgetIn",
+        "type": "object"
+      },
+      "BudgetOut": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_usd": {
+            "title": "Limit Usd",
+            "type": "number"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "tenant",
+              "agent"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "spend_usd": {
+            "title": "Spend Usd",
+            "type": "number"
+          },
+          "warn_pct": {
+            "title": "Warn Pct",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "agent_id",
+          "period",
+          "limit_usd",
+          "warn_pct",
+          "enabled",
+          "spend_usd"
+        ],
+        "title": "BudgetOut",
+        "type": "object"
+      },
       "BuildOut": {
         "properties": {
           "agent_id": {
@@ -361,6 +476,79 @@
           "status"
         ],
         "title": "BulkConfirmRequest",
+        "type": "object"
+      },
+      "CallOut": {
+        "properties": {
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "step_id",
+          "provider",
+          "model",
+          "tokens_in",
+          "tokens_out",
+          "cached_tokens",
+          "usd",
+          "latency_ms",
+          "status",
+          "created_at"
+        ],
+        "title": "CallOut",
         "type": "object"
       },
       "ChannelCreateRequest": {
@@ -692,6 +880,107 @@
           "checks"
         ],
         "title": "ConnectionTestResponse",
+        "type": "object"
+      },
+      "CostGroup": {
+        "properties": {
+          "avg_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Latency Ms"
+          },
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "error_rate": {
+            "title": "Error Rate",
+            "type": "number"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "usd",
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cached_tokens",
+          "avg_latency_ms",
+          "error_rate"
+        ],
+        "title": "CostGroup",
+        "type": "object"
+      },
+      "CostsOut": {
+        "properties": {
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/CostGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "total_usd": {
+            "title": "Total Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_usd",
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cached_tokens",
+          "groups"
+        ],
+        "title": "CostsOut",
         "type": "object"
       },
       "DecideBody": {
@@ -1439,6 +1728,24 @@
         "title": "PracticeRunStartedOut",
         "type": "object"
       },
+      "PriceCoverageWarning": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "PriceCoverageWarning",
+        "type": "object"
+      },
       "PriceIn": {
         "properties": {
           "cached_input_per_mtok": {
@@ -1750,6 +2057,37 @@
         "title": "RouteEntry",
         "type": "object"
       },
+      "RunCostOut": {
+        "properties": {
+          "run_cost_usd": {
+            "title": "Run Cost Usd",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepCostOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "total_usd": {
+            "title": "Total Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "run_id",
+          "total_usd",
+          "run_cost_usd",
+          "steps"
+        ],
+        "title": "RunCostOut",
+        "type": "object"
+      },
       "RunDetailOut": {
         "properties": {
           "run": {
@@ -1838,6 +2176,10 @@
             "title": "Mode",
             "type": "string"
           },
+          "over_budget": {
+            "title": "Over Budget",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1879,6 +2221,7 @@
           "trigger_type",
           "status",
           "cost_usd",
+          "over_budget",
           "started_at",
           "ended_at",
           "error_code",
@@ -1916,6 +2259,25 @@
           "run_id"
         ],
         "title": "RunStartedOut",
+        "type": "object"
+      },
+      "SchedulerStatus": {
+        "properties": {
+          "last_tick": {
+            "format": "date-time",
+            "title": "Last Tick",
+            "type": "string"
+          },
+          "worker_id": {
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "last_tick"
+        ],
+        "title": "SchedulerStatus",
         "type": "object"
       },
       "SchemaSnapshotOut": {
@@ -2027,6 +2389,44 @@
           "error"
         ],
         "title": "StepAttemptOut",
+        "type": "object"
+      },
+      "StepCostOut": {
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallOut"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "node_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Type"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "step_id",
+          "node_type",
+          "usd",
+          "calls"
+        ],
+        "title": "StepCostOut",
         "type": "object"
       },
       "StepOut": {
@@ -2311,6 +2711,66 @@
         "title": "SuggestionOut",
         "type": "object"
       },
+      "SummaryOut": {
+        "properties": {
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetOut"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "last_30d_usd": {
+            "title": "Last 30D Usd",
+            "type": "number"
+          },
+          "last_7d_usd": {
+            "title": "Last 7D Usd",
+            "type": "number"
+          },
+          "month_to_date_usd": {
+            "title": "Month To Date Usd",
+            "type": "number"
+          },
+          "price_coverage_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PriceCoverageWarning"
+            },
+            "title": "Price Coverage Warnings",
+            "type": "array"
+          },
+          "today_usd": {
+            "title": "Today Usd",
+            "type": "number"
+          },
+          "top_agents": {
+            "items": {
+              "$ref": "#/components/schemas/CostGroup"
+            },
+            "title": "Top Agents",
+            "type": "array"
+          },
+          "top_models": {
+            "items": {
+              "$ref": "#/components/schemas/CostGroup"
+            },
+            "title": "Top Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "today_usd",
+          "last_7d_usd",
+          "last_30d_usd",
+          "month_to_date_usd",
+          "top_agents",
+          "top_models",
+          "budgets",
+          "price_coverage_warnings"
+        ],
+        "title": "SummaryOut",
+        "type": "object"
+      },
       "SystemInfo": {
         "properties": {
           "env": {
@@ -2337,6 +2797,72 @@
           "env"
         ],
         "title": "SystemInfo",
+        "type": "object"
+      },
+      "SystemStatusOut": {
+        "properties": {
+          "grafana_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grafana Url"
+          },
+          "oldest_ready_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Ready Age Seconds"
+          },
+          "pending_approvals": {
+            "title": "Pending Approvals",
+            "type": "integer"
+          },
+          "practice_copies": {
+            "title": "Practice Copies",
+            "type": "integer"
+          },
+          "queue_depth": {
+            "title": "Queue Depth",
+            "type": "integer"
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SchedulerStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerStatus"
+            },
+            "title": "Workers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "workers",
+          "queue_depth",
+          "oldest_ready_age_seconds",
+          "scheduler",
+          "practice_copies",
+          "pending_approvals",
+          "grafana_url"
+        ],
+        "title": "SystemStatusOut",
         "type": "object"
       },
       "TestChannelResponse": {
@@ -2688,6 +3214,35 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkerStatus": {
+        "properties": {
+          "concurrency": {
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "current_steps": {
+            "title": "Current Steps",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "worker_id": {
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "started_at",
+          "concurrency",
+          "current_steps"
+        ],
+        "title": "WorkerStatus",
         "type": "object"
       },
       "WorkflowOut": {
@@ -3538,6 +4093,105 @@
         ]
       }
     },
+    "/v1/budgets": {
+      "get": {
+        "operationId": "list_budgets_route_v1_budgets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BudgetOut"
+                  },
+                  "title": "Response List Budgets Route V1 Budgets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Budgets Route",
+        "tags": [
+          "budgets"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_budget_route_v1_budgets_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Budget Route",
+        "tags": [
+          "budgets"
+        ]
+      }
+    },
+    "/v1/budgets/{budget_id}": {
+      "delete": {
+        "operationId": "delete_budget_route_v1_budgets__budget_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "budget_id",
+            "required": true,
+            "schema": {
+              "title": "Budget Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Budget Route",
+        "tags": [
+          "budgets"
+        ]
+      }
+    },
     "/v1/connections": {
       "get": {
         "operationId": "list_connections_route_v1_connections_get",
@@ -3946,6 +4600,202 @@
         "summary": "Test Connection Route",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/v1/costs": {
+      "get": {
+        "operationId": "get_costs_v1_costs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "model",
+              "enum": [
+                "agent",
+                "run",
+                "model",
+                "provider",
+                "day",
+                "purpose"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Costs",
+        "tags": [
+          "costs"
+        ]
+      }
+    },
+    "/v1/costs/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_cost_v1_costs_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Cost",
+        "tags": [
+          "costs"
+        ]
+      }
+    },
+    "/v1/costs/summary": {
+      "get": {
+        "operationId": "get_costs_summary_v1_costs_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Costs Summary",
+        "tags": [
+          "costs"
         ]
       }
     },
@@ -5662,6 +6512,24 @@
           }
         },
         "summary": "System Info"
+      }
+    },
+    "/v1/system/status": {
+      "get": {
+        "operationId": "system_status_v1_system_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "System Status"
       }
     },
     "/v1/workflows/validate": {

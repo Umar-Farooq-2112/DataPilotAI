@@ -1,15 +1,25 @@
-"""Health, readiness and system info routes (R6): GET /healthz, /readyz, /v1/system/info."""
+"""Health, readiness and system info routes (R6): GET /healthz, /readyz, /v1/system/info.
+
+`GET /v1/system/status` (SPEC-014 R7) additionally calls `core.db_gateway.gateway` directly for
+the practice-copies count, the same sanctioned API-layer exception `apps.api.routes.connections`
+already uses (`.importlinter`'s psycopg contract's `ignore_imports`); `core.observability.
+system_status` itself must never import `core.db_gateway` (see that module's docstring).
+"""
 
 import os
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.api.deps import require_admin, tenant_db_session
 from core.common.db import get_engine
 from core.common.redis import get_redis
 from core.common.settings import get_settings
+from core.db_gateway.gateway import list_practice_databases
+from core.observability.system_status import SystemStatusOut, get_system_status
 
 router = APIRouter()
 
@@ -69,4 +79,22 @@ async def system_info() -> SystemInfo:
         version=APP_VERSION,
         git_sha=os.environ.get("GIT_SHA", "unknown"),
         env=settings.app_env,
+    )
+
+
+@router.get(
+    "/v1/system/status",
+    response_model=SystemStatusOut,
+    dependencies=[Depends(require_admin)],
+)
+async def system_status(
+    session: Annotated[AsyncSession, Depends(tenant_db_session)],
+) -> SystemStatusOut:
+    settings = get_settings()
+    try:
+        practice_copies = len(await list_practice_databases(settings))
+    except Exception:  # noqa: BLE001 - the practice admin DB being unreachable must not 500 this
+        practice_copies = 0
+    return await get_system_status(
+        session, get_redis(), practice_copies=practice_copies, settings=settings
     )
