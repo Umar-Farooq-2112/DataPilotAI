@@ -118,7 +118,7 @@ None.
 **R1 Cost API.** `apps/api/routes/costs.py` (`GET /v1/costs`, `/v1/costs/summary`,
 `/v1/costs/runs/{id}`), query builders in `core/observability/costs.py`
 (`query_costs`/`query_run_cost`/`price_coverage_warnings`/`period_bounds`). The composite index
-is added by `migrations/versions/0008_costs_and_observability.py`
+is added by `migrations/versions/0009_costs_and_observability.py`
 (`ix_cost_entries_tenant_id_provider_model_created_at`). **Performance (AC4) is unverified**: this
 environment has no Docker/Postgres to load 1,000,000 rows against; the direct-query approach
 (no `cost_daily` rollup) is a deliberate, documented choice to avoid building an unverifiable
