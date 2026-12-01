@@ -153,6 +153,11 @@ def upgrade() -> None:
         sa.UniqueConstraint("step_id", "attempt", name=op.f("uq_step_attempts_step_id_attempt")),
     )
     op.create_index("ix_step_attempts_step_id", "step_attempts", ["step_id"], unique=False)
+    op.execute(
+        "CREATE TRIGGER trg_step_attempts_set_updated_at "
+        "BEFORE UPDATE ON step_attempts "
+        "FOR EACH ROW EXECUTE FUNCTION set_updated_at();"
+    )
 
     # ---- test_effects (R18): what `_test_effect` writes through `ctx.side_effect`, so the chaos
     # test (R17/AC17) can assert "exactly one row per run" directly against the database, the same
@@ -187,6 +192,11 @@ def upgrade() -> None:
             "run_id", "fingerprint", name=op.f("uq_test_effects_run_id_fingerprint")
         ),
     )
+    op.execute(
+        "CREATE TRIGGER trg_test_effects_set_updated_at "
+        "BEFORE UPDATE ON test_effects "
+        "FOR EACH ROW EXECUTE FUNCTION set_updated_at();"
+    )
 
 
 def downgrade() -> None:
@@ -207,8 +217,8 @@ def downgrade() -> None:
     op.drop_column("steps", "input")
     op.drop_column("steps", "parent_step_id")
 
-    op.drop_constraint("ck_runs_agent_id_required_for_agent_kind", "runs", type_="check")
-    op.drop_constraint("ck_runs_kind_valid", "runs", type_="check")
+    op.drop_constraint(op.f("ck_runs_agent_id_required_for_agent_kind"), "runs", type_="check")
+    op.drop_constraint(op.f("ck_runs_kind_valid"), "runs", type_="check")
     op.alter_column("runs", "workflow_id", existing_type=sa.Text(), nullable=False)
     op.alter_column("runs", "agent_id", existing_type=sa.Text(), nullable=False)
     op.drop_column("runs", "subject_id")
