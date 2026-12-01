@@ -24,7 +24,7 @@ next two specs while the current one is being built.
 | 009 | [Policy, approvals and undo](SPEC-009-policy-approvals-undo.md) | 005, 007, 008 | implemented |
 | 010 | Notifications | 007 | backlog |
 | 011 | Builder and suggestions | 004, 006, 008 | backlog |
-| 012 | Practice runs | 007, 009 | backlog |
+| 012 | [Practice runs](SPEC-012-practice-runs.md) | 007, 009 | implemented |
 | 013 | MCP channel | 005, 008, 009 | backlog |
 | 014 | Costs and observability | 004, 007 | backlog |
 | 015 | v1 hardening and demo | all | backlog |

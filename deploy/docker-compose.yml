@@ -61,6 +61,26 @@ services:
       timeout: 5s
       retries: 20
 
+  practice-db:
+    # SPEC-012 R1 (ADR-007): a platform-controlled Postgres server for practice-run scratch
+    # copies, separate from `sample-db` (the practiced *customer* data lives elsewhere; this
+    # server only ever holds throwaway `dp_practice_<run_id>` databases the platform itself
+    # creates and drops). In production this points at a dedicated instance (`PRACTICE_ADMIN_URL`).
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dp_admin
+      POSTGRES_PASSWORD: dp_admin
+      POSTGRES_DB: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - practice_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dp_admin -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   mailpit:
     image: axllent/mailpit:latest
     ports:
@@ -171,3 +191,4 @@ volumes:
   redis_data:
   minio_data:
   sample_db_data:
+  practice_db_data:

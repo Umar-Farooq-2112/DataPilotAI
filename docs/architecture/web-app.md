@@ -170,3 +170,11 @@ hydration pass always agree (avoiding a text-content hydration mismatch on the t
   and `/`. A fully authenticated flow (sidebar navigation, sign-out) needs the real stack
   (`make up`) and is exercised manually/in later specs' end-to-end work, since the `(app)` layout's
   server-side session check has no backend to validate against in this standalone suite.
+
+## Status by spec
+SPEC-012 (practice runs) added `POST /v1/agents/{id}/practice`, `GET /v1/runs/{id}/practice-report`
+and `AgentOut.last_practice` on the API side (`docs/api/endpoints/practice.md`), but did not build
+the agent page's **Practice** tab (R11) or regenerate the TS client/Playwright coverage in this
+change — `apps/web` has no node_modules installed in the environment this was built in. The
+backend is fully usable from `curl`/the generated OpenAPI doc today; the UI page and `make client`
+are tracked as the remaining R11/AC14 work for a follow-up change.

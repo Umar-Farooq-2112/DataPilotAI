@@ -41,6 +41,13 @@ face the same policy checks as any other. A prompt-injection test set runs in CI
   samples per column (default: values are masked if the column looks like personal data: emails,
   phones, names, addresses, ids). Behavior is configurable per connection.
 - LLM prompts and responses are logged only when `LOG_LLM_CONTENT=true`, and are redacted first.
+- **Practicing an agent copies a bounded sample of the customer's data** (the tables its workflow
+  needs, up to `PRACTICE_MAX_ROWS_PER_TABLE`/`PRACTICE_MAX_ROWS_TOTAL` rows) onto a
+  platform-controlled practice server (`PRACTICE_ADMIN_URL`, ADR-007) for the duration of the run,
+  through the read login only — the write login's secret is never loaded for a practice copy. The
+  scratch database is dropped once the run finishes (or by the TTL reaper if it crashes); no
+  customer data from a practice run is retained beyond that. Anonymization of copied data beyond
+  the row-limit/subset policy is out of scope for v1 (SPEC-012).
 
 ## Audit
 Every query, write, approval, undo and configuration change writes an `audit_log` row (who,

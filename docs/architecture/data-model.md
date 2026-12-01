@@ -88,6 +88,7 @@ DEFERRED`, so a transaction can insert either row first.
 | `approvals` | run_id, step_id, action `jsonb not null`, preview `jsonb not null`, status `text not null default 'pending'`, decided_by `text`, decided_at `timestamptz`, reason `text`, expires_at `timestamptz not null` | `status CHECK IN ('pending','approved','rejected','expired')`; partial index `(status) WHERE status = 'pending'` |
 | `undo_log` | step_id, connection_id, table_name `text not null`, primary_key `jsonb not null`, before `jsonb` (nullable), after `jsonb` (nullable), applied_at `timestamptz not null`, undo_status `text not null default 'none'`, undone_at `timestamptz` | `undo_status CHECK IN ('none','undone','conflict')`; index `(step_id)`; index `(connection_id, table_name)` |
 | `test_effects` | run_id `text not null`, fingerprint `text not null` — written only by the `_test_effect` node (SPEC-007 R18), never in production use | unique `(run_id, fingerprint)` |
+| `practice_reports` | run_id (unique FK), report `jsonb not null default '{}'` — the practice run's report (SPEC-012 R7), written once by `core/practice/hooks.py` at run end; survives the scratch copy's deletion | unique `(run_id)` |
 
 ## Models and cost
 | Table | Columns | Constraints |

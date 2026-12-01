@@ -35,6 +35,7 @@ audit row.
 | status | string | yes | `draft` immediately after creation. |
 | current_workflow | object (nullable, `WorkflowOut`) | yes | id, version, schema_version, definition, status, published_at. |
 | trigger | object (nullable, `TriggerSummaryOut`) | yes | type, next_fire_at, enabled; `null` until published. |
+| last_practice | object (nullable, `LastPracticeOut`) | yes | `run_id`, `status`, `finished_at`, `verdict` of the most recent practice run (SPEC-012 R8); `null` if never practiced. Only populated by `GET /v1/agents/{agent_id}`, always `null` elsewhere. |
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 
@@ -77,7 +78,7 @@ None beyond the standard `detail` envelope for malformed requests.
 | path | agent_id | string | yes | — | The agent to fetch. |
 
 ### Response 200 (`AgentOut`)
-id, name, connection_id, status, current_workflow, trigger (see `POST /v1/agents`).
+id, name, connection_id, status, current_workflow, trigger, last_practice (see `POST /v1/agents`).
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 
@@ -134,7 +135,7 @@ and the `triggers` row's `next_fire_at`; writes an audit row.
 | path | agent_id | string | yes | — | The agent to publish. |
 
 ### Response 200 (`AgentOut`)
-id, name, connection_id, status, current_workflow, trigger.
+id, name, connection_id, status, current_workflow, trigger, last_practice.
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 
@@ -157,7 +158,7 @@ audit row.
 | path | agent_id | string | yes | — | The agent to pause. |
 
 ### Response 200 (`AgentOut`)
-id, name, connection_id, status, current_workflow, trigger.
+id, name, connection_id, status, current_workflow, trigger, last_practice.
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 
@@ -179,7 +180,7 @@ fresh `next_fire_at`; audit row.
 | path | agent_id | string | yes | — | The agent to resume. |
 
 ### Response 200 (`AgentOut`)
-id, name, connection_id, status, current_workflow, trigger.
+id, name, connection_id, status, current_workflow, trigger, last_practice.
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 

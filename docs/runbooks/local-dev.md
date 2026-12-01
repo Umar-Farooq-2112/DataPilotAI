@@ -22,7 +22,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 uv sync --group dev             # Python deps + dev tools
 cd apps/web && pnpm install && cd ../..   # web deps
 
-make up                         # builds and starts all nine services
+make up                         # builds and starts all ten services
 make migrate                    # applies the Alembic migrations (platform tables)
 make bootstrap                  # creates the default tenant and project (idempotent)
 make seed                       # downloads and loads Pagila + Chinook into sample-db
@@ -51,6 +51,7 @@ healthy (SPEC-003).
 | redis | 6379 |
 | minio | 9000 (API), 9001 (console) |
 | sample-db | 5433 (maps to container's 5432) |
+| practice-db | 5434 (maps to container's 5432; practice-run scratch databases, ADR-007) |
 | mailpit | 1025 (SMTP), 8025 (web UI) |
 
 `worker` has no exposed port; its health is checked via a heartbeat file inside the container.

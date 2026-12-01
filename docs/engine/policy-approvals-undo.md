@@ -69,8 +69,34 @@ This needs PostgreSQL 13+ (`pg_xact_status`/`xid8`); older servers fail the conn
   (`GET`/`POST /v1/steps/{id}/undo`).
 
 ## Practice mode
-A practice run executes the same workflow against a **practice copy** of the database. Approvals are
-auto-granted and recorded as practice; notifications are captured, not sent. The report lists every row
-that would change (with before and after), every message that would be sent, the model calls and cost.
-Copy strategy (SPEC-012, see ADR backlog): `CREATE DATABASE ... TEMPLATE` for local/sample setups;
-`pg_dump | pg_restore` of the tables the workflow touches into a scratch database for others.
+A practice run (`runs.mode = 'practice'`) executes the same workflow against a **scratch copy** of
+the database on a platform-controlled server (ADR-007), never the customer's own. The engine
+splices an internal `_practice_prepare` step (SPEC-012 R6) ahead of the workflow's own start node;
+it selects the tables the workflow's `db_read`/`db_write` SQL needs (closure over foreign keys and
+confirmed rules, capped at `PRACTICE_MAX_TABLES`), generates scratch-database DDL from the latest
+schema snapshot, and copies the data with `COPY` (read login only, bounded by
+`PRACTICE_MAX_ROWS_PER_TABLE`/`PRACTICE_MAX_ROWS_TOTAL`). Every later step of the run is
+transparently redirected to that scratch database (`core/engine/dbcontext.py`'s
+`practice_connector`), with no change to `db_read`/`db_write`'s own node code.
+
+Within that run:
+- **Approvals** (both the `approval` node and a `db_write` that would need one) are auto-granted:
+  an `approvals` row is still written, `status='approved'`, `decided_by='system:practice'`, so the
+  report can say "this would have required approval" (R7) without ever suspending for a human.
+- **`notify`** never sends: it renders the same template and returns `delivery_status: "captured"`
+  with the rendered title/message and recipients, for the report's "Messages" section; no
+  `notifications` row is written.
+- **`limit_items`** caps every `for_each` to the first N items; the `for_each` step's own output
+  records the full item count so the report can show both the observed count and an estimate
+  scaled to it (`limited_items` warning).
+- **`llm: "fake"`** routes every `ai_step`/`decide` tier to the `fake` provider (schema-valid
+  placeholder output, zero cost); `llm: "real"` uses the configured routes and records real cost.
+
+The report (`practice_reports`, one row per run, survives the scratch copy's deletion) lists every
+row that would change (before/after, from the same `undo_log` the write path already writes),
+every captured message, the model calls and cost, which approvals would have been required, and
+warnings (`subset_data`, `type_downgraded`, `not_copied`, `limited_items`). The scratch database is
+dropped once the run reaches a terminal status (succeeded, failed or cancelled); a reaper sweeps
+anything a crash left behind, keyed off the deterministic `dp_practice_<run_id>` name
+(`PRACTICE_COPY_TTL_HOURS`). See `docs/adr/ADR-007-practice-copy-strategy.md` and
+`docs/api/endpoints/practice.md`.
