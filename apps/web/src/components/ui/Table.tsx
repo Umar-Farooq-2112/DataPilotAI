@@ -29,7 +29,11 @@ export function Table<T>({
       <thead>
         <tr className="border-b border-border text-muted-foreground">
           {columns.map((column) => (
-            <th key={column.key} scope="col" className="px-3 py-2 font-medium">
+            <th
+              key={column.key}
+              scope="col"
+              className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wide"
+            >
               {column.header}
             </th>
           ))}
@@ -40,7 +44,7 @@ export function Table<T>({
           Array.from({ length: 3 }).map((_, rowIndex) => (
             <tr key={`skeleton-${rowIndex}`} className="border-b border-border">
               {columns.map((column) => (
-                <td key={column.key} className="px-3 py-2">
+                <td key={column.key} className="px-3 py-2.5">
                   <Skeleton className="h-4 w-full" />
                 </td>
               ))}
@@ -50,7 +54,7 @@ export function Table<T>({
           <tr>
             <td
               colSpan={columns.length}
-              className="px-3 py-6 text-center text-muted-foreground"
+              className="px-3 py-8 text-center text-muted-foreground"
             >
               {emptyMessage}
             </td>
@@ -59,10 +63,10 @@ export function Table<T>({
           rows.map((row) => (
             <tr
               key={rowKey(row)}
-              className="border-b border-border last:border-0"
+              className="border-b border-border transition-colors last:border-0 hover:bg-surface-muted/60"
             >
               {columns.map((column) => (
-                <td key={column.key} className="px-3 py-2 text-foreground">
+                <td key={column.key} className="px-3 py-2.5 text-foreground">
                   {column.render(row)}
                 </td>
               ))}

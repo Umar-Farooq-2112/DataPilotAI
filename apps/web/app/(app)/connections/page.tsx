@@ -11,6 +11,20 @@ import {
   listConnections,
   testConnection,
 } from "@/lib/api-client/connections";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  FormField,
+  Input,
+  PageHeader,
+  PasswordInput,
+  Select,
+  Table,
+} from "@/src/components/ui";
 
 const EMPTY_FORM: ConnectionCreateRequest = {
   project_id: "",
@@ -26,19 +40,17 @@ const EMPTY_FORM: ConnectionCreateRequest = {
   ssl_root_cert: "",
 };
 
-function StatusBadge({ status }: { status: string }) {
-  const color =
-    status === "ready"
-      ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-      : status === "failed"
-        ? "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
-        : "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
-  return (
-    <span className={`rounded px-2 py-0.5 text-xs font-medium ${color}`}>
-      {status}
-    </span>
-  );
-}
+const STATUS_TONE: Record<string, BadgeTone> = {
+  ready: "success",
+  failed: "danger",
+  untested: "neutral",
+};
+
+const SSL_MODE_HINT: Record<ConnectionCreateRequest["ssl_mode"], string> = {
+  disable: "No TLS. Fine for a local/private database, never for one reachable over the internet.",
+  require: "TLS required, but the server's certificate isn't verified.",
+  "verify-full": "TLS required and the server's certificate is verified against a trusted CA.",
+};
 
 export default function ConnectionsPage() {
   const [connections, setConnections] = useState<ConnectionOut[] | null>(null);
@@ -51,11 +63,10 @@ export default function ConnectionsPage() {
 
   async function refresh() {
     try {
+      setError(null);
       setConnections(await listConnections());
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "failed to load connections",
-      );
+      setError(err instanceof Error ? err.message : "failed to load connections");
     }
   }
 
@@ -67,9 +78,7 @@ export default function ConnectionsPage() {
       })
       .catch((err) => {
         if (!cancelled)
-          setError(
-            err instanceof Error ? err.message : "failed to load connections",
-          );
+          setError(err instanceof Error ? err.message : "failed to load connections");
       });
     return () => {
       cancelled = true;
@@ -94,9 +103,7 @@ export default function ConnectionsPage() {
       setForm(EMPTY_FORM);
       await refresh();
     } catch (err) {
-      setError(
-        err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
-      );
+      setError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
     } finally {
       setSaving(false);
     }
@@ -114,193 +121,192 @@ export default function ConnectionsPage() {
           "This connection is still used by one or more agents. Remove or repoint them first.",
         );
       } else {
-        setDeleteError(
-          err instanceof Error ? err.message : "failed to delete connection",
-        );
+        setDeleteError(err instanceof Error ? err.message : "failed to delete connection");
       }
     }
   }
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Connections</h1>
-        <button
-          className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-          onClick={() => setShowForm((v) => !v)}
-        >
-          {showForm ? "Cancel" : "Add connection"}
-        </button>
-      </div>
+      <PageHeader
+        title="Connections"
+        description="Databases Datapilot can read from, analyze and (optionally) write to."
+        actions={
+          <Button onClick={() => setShowForm((v) => !v)} variant={showForm ? "secondary" : "primary"}>
+            {showForm ? "Cancel" : "Add connection"}
+          </Button>
+        }
+      />
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
-      {deleteError && (
-        <p className="mb-4 text-sm text-red-600">{deleteError}</p>
-      )}
-
-      {showForm && (
-        <div className="mb-8 rounded border border-zinc-300 p-4 dark:border-zinc-700">
-          <div className="grid grid-cols-2 gap-3">
-            <input
-              className="input"
-              placeholder="Project id"
-              value={form.project_id}
-              onChange={(e) => setForm({ ...form, project_id: e.target.value })}
-            />
-            <input
-              className="input"
-              placeholder="Name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <input
-              className="input"
-              placeholder="Host"
-              value={form.host}
-              onChange={(e) => setForm({ ...form, host: e.target.value })}
-            />
-            <input
-              className="input"
-              type="number"
-              placeholder="Port"
-              value={form.port}
-              onChange={(e) =>
-                setForm({ ...form, port: Number(e.target.value) })
-              }
-            />
-            <input
-              className="input"
-              placeholder="Database"
-              value={form.database}
-              onChange={(e) => setForm({ ...form, database: e.target.value })}
-            />
-            <select
-              className="input"
-              value={form.ssl_mode}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  ssl_mode: e.target
-                    .value as ConnectionCreateRequest["ssl_mode"],
-                })
-              }
-            >
-              <option value="disable">disable</option>
-              <option value="require">require</option>
-              <option value="verify-full">verify-full</option>
-            </select>
-            <input
-              className="input"
-              placeholder="Read user"
-              value={form.read_user}
-              onChange={(e) => setForm({ ...form, read_user: e.target.value })}
-            />
-            <input
-              className="input"
-              type="password"
-              placeholder="Read password"
-              value={form.read_password}
-              onChange={(e) =>
-                setForm({ ...form, read_password: e.target.value })
-              }
-            />
-            <input
-              className="input"
-              placeholder="Write user (optional)"
-              value={form.write_user ?? ""}
-              onChange={(e) => setForm({ ...form, write_user: e.target.value })}
-            />
-            <input
-              className="input"
-              type="password"
-              placeholder="Write password"
-              value={form.write_password ?? ""}
-              onChange={(e) =>
-                setForm({ ...form, write_password: e.target.value })
-              }
-            />
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button
-              disabled={saving}
-              className="rounded border border-zinc-400 px-4 py-2 text-sm"
-              onClick={() => handleSave(false)}
-            >
-              Save
-            </button>
-            <button
-              disabled={saving}
-              className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-              onClick={() => handleSave(true)}
-            >
-              Save and test
-            </button>
-          </div>
+      {error ? (
+        <div className="mb-6">
+          <ErrorState description={error} onRetry={refresh} />
         </div>
-      )}
+      ) : null}
+      {deleteError ? (
+        <div className="mb-6">
+          <ErrorState description={deleteError} />
+        </div>
+      ) : null}
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
-            <th className="py-2">Name</th>
-            <th className="py-2">Database</th>
-            <th className="py-2">Status</th>
-            <th className="py-2">Last tested</th>
-            <th className="py-2" />
-          </tr>
-        </thead>
-        <tbody>
-          {(connections ?? []).map((c) => (
-            <tr
-              key={c.id}
-              className="border-b border-zinc-200 dark:border-zinc-800"
-            >
-              <td className="py-2">
-                <Link href={`/connections/${c.id}`} className="underline">
+      {showForm ? (
+        <Card className="mb-8">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField label="Project ID" hint="The project this connection belongs to.">
+              <Input
+                required
+                value={form.project_id}
+                onChange={(e) => setForm({ ...form, project_id: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Name">
+              <Input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Host">
+              <Input
+                required
+                value={form.host}
+                onChange={(e) => setForm({ ...form, host: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Port">
+              <Input
+                required
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={form.port === 0 ? "" : String(form.port)}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "");
+                  setForm({ ...form, port: digits === "" ? 0 : Number(digits) });
+                }}
+              />
+            </FormField>
+            <FormField label="Database">
+              <Input
+                required
+                value={form.database}
+                onChange={(e) => setForm({ ...form, database: e.target.value })}
+              />
+            </FormField>
+            <FormField label="SSL mode" hint={SSL_MODE_HINT[form.ssl_mode]}>
+              <Select
+                value={form.ssl_mode}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    ssl_mode: e.target.value as ConnectionCreateRequest["ssl_mode"],
+                  })
+                }
+              >
+                <option value="disable">disable</option>
+                <option value="require">require</option>
+                <option value="verify-full">verify-full</option>
+              </Select>
+            </FormField>
+            <FormField label="Read user" hint="Used for queries, analysis and agent reads.">
+              <Input
+                required
+                value={form.read_user}
+                onChange={(e) => setForm({ ...form, read_user: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Read password">
+              <PasswordInput
+                required
+                value={form.read_password}
+                onChange={(e) => setForm({ ...form, read_password: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Write user" hint="Optional — only needed if agents will write to this database.">
+              <Input
+                value={form.write_user ?? ""}
+                onChange={(e) => setForm({ ...form, write_user: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Write password" hint="Optional.">
+              <PasswordInput
+                value={form.write_password ?? ""}
+                onChange={(e) => setForm({ ...form, write_password: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <div className="mt-6 flex gap-2">
+            <Button variant="secondary" disabled={saving} onClick={() => handleSave(false)}>
+              Save
+            </Button>
+            <Button disabled={saving} onClick={() => handleSave(true)}>
+              Save and test
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {connections !== null && connections.length === 0 ? (
+        <EmptyState
+          title="No connections yet"
+          description="Add a connection to a Postgres database to start analyzing it or building agents on top of it."
+          action={<Button onClick={() => setShowForm(true)}>Add connection</Button>}
+        />
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "name",
+              header: "Name",
+              render: (c: ConnectionOut) => (
+                <Link href={`/connections/${c.id}`} className="font-medium text-primary hover:underline">
                   {c.name}
                 </Link>
-              </td>
-              <td className="py-2">
-                {c.host}:{c.port}/{c.database}
-              </td>
-              <td className="py-2">
-                <StatusBadge status={c.status} />
-              </td>
-              <td className="py-2">{c.last_tested_at ?? "never"}</td>
-              <td className="py-2 text-right">
-                {confirmDeleteId === c.id ? (
+              ),
+            },
+            {
+              key: "database",
+              header: "Database",
+              render: (c: ConnectionOut) => `${c.host}:${c.port}/${c.database}`,
+            },
+            {
+              key: "status",
+              header: "Status",
+              render: (c: ConnectionOut) => (
+                <Badge tone={STATUS_TONE[c.status] ?? "neutral"}>{c.status}</Badge>
+              ),
+            },
+            {
+              key: "last_tested_at",
+              header: "Last tested",
+              render: (c: ConnectionOut) => c.last_tested_at ?? "never",
+            },
+            {
+              key: "actions",
+              header: "",
+              render: (c: ConnectionOut) =>
+                confirmDeleteId === c.id ? (
                   <span className="flex items-center justify-end gap-2">
-                    <span className="text-xs">
+                    <span className="text-xs text-muted-foreground">
                       Delete? Agents using it will block this.
                     </span>
-                    <button
-                      className="text-xs text-red-600"
-                      onClick={() => handleDelete(c.id)}
-                    >
+                    <Button variant="danger" size="sm" onClick={() => handleDelete(c.id)}>
                       Confirm
-                    </button>
-                    <button
-                      className="text-xs"
-                      onClick={() => setConfirmDeleteId(null)}
-                    >
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
                       Cancel
-                    </button>
+                    </Button>
                   </span>
                 ) : (
-                  <button
-                    className="text-xs underline"
-                    onClick={() => setConfirmDeleteId(c.id)}
-                  >
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(c.id)}>
                     Delete
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {connections !== null && connections.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-500">No connections yet.</p>
+                  </Button>
+                ),
+            },
+          ]}
+          rows={connections ?? []}
+          rowKey={(c) => c.id}
+          isLoading={connections === null}
+        />
       )}
     </main>
   );

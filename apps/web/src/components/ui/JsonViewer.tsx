@@ -26,7 +26,7 @@ export function JsonViewer({ data, className }: JsonViewerProps) {
   return (
     <div
       className={cn(
-        "rounded-md border border-border bg-surface-muted p-3",
+        "rounded-lg border border-border bg-surface-muted p-3",
         className,
       )}
     >
@@ -34,7 +34,7 @@ export function JsonViewer({ data, className }: JsonViewerProps) {
         <button
           type="button"
           onClick={onCopy}
-          className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {copied ? "Copied" : "Copy"}
         </button>

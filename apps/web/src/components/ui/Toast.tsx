@@ -73,7 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={toast.id}
             role={toast.tone === "danger" ? "alert" : "status"}
             className={cn(
-              "rounded-md border px-4 py-3 text-sm shadow-md",
+              "rounded-lg border px-4 py-3 text-sm shadow-lg",
               TONE_CLASSES[toast.tone ?? "info"],
             )}
           >

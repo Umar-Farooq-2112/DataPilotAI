@@ -7,6 +7,7 @@ import {
 } from "@/src/components/ui/Card";
 import { PageHeader } from "@/src/components/ui/PageHeader";
 import { StatusDot } from "@/src/components/ui/StatusDot";
+import { fetchMe } from "@/src/api/server";
 
 interface ReadyResponse {
   status: "ready" | "degraded";
@@ -29,13 +30,23 @@ const GET_STARTED_STEPS = [
   "Build an agent",
 ];
 
+// shortcut: time-of-day uses the server's clock (not the viewer's timezone); upgrade to a client
+// component reading `Date` in the browser if that ever matters.
+function timeOfDayGreeting(hour: number): string {
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
 export default async function DashboardPage() {
-  const readiness = await fetchReadiness();
+  const [readiness, me] = await Promise.all([fetchReadiness(), fetchMe()]);
+  const displayName = me?.email.split("@")[0] ?? null;
+  const greeting = timeOfDayGreeting(new Date().getHours());
 
   return (
     <>
       <PageHeader
-        title="Dashboard"
+        title={displayName ? `${greeting}, ${displayName}` : "Dashboard"}
         description="System status and what to do next."
       />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

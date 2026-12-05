@@ -18,6 +18,7 @@ from core.connectors.models import Connection
 from core.connectors.postgres.network import HostNotAllowed
 from core.db_gateway import gateway
 from core.db_gateway.gateway import (
+    ConnectionCredentialsUnavailable,
     ConnectionHasAgents,
     ConnectionNotFound,
     NewConnectionInput,
@@ -213,6 +214,8 @@ async def test_connection_route(connection_id: str, session: SessionDep) -> Conn
         outcome = await gateway.test_connection(session, secrets, connection, actor=DEFAULT_ACTOR)
     except HostNotAllowed as exc:
         raise ApiError(422, "host_not_allowed", str(exc)) from exc
+    except ConnectionCredentialsUnavailable as exc:
+        raise ApiError(409, "credentials_unavailable", str(exc)) from exc
     return ConnectionTestResponse(
         status=outcome.status,
         checks=[
@@ -232,6 +235,8 @@ async def create_schema_snapshot_route(
         row = await gateway.create_schema_snapshot(session, secrets, connection)
     except HostNotAllowed as exc:
         raise ApiError(422, "host_not_allowed", str(exc)) from exc
+    except ConnectionCredentialsUnavailable as exc:
+        raise ApiError(409, "credentials_unavailable", str(exc)) from exc
     return SchemaSnapshotOut.from_model(row)
 
 
@@ -265,4 +270,6 @@ async def query_route(
         raise ApiError(422, "query_timeout", str(exc)) from exc
     except PoolTimeout as exc:
         raise ApiError(503, "upstream_unavailable", str(exc)) from exc
+    except ConnectionCredentialsUnavailable as exc:
+        raise ApiError(409, "credentials_unavailable", str(exc)) from exc
     return QueryResponse.from_result(result)

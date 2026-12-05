@@ -18,7 +18,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="flex flex-col items-center gap-2 rounded-lg border border-danger/30 bg-danger/5 px-6 py-12 text-center"
+      className="flex flex-col items-center gap-2 rounded-xl border border-danger/30 bg-danger/5 px-6 py-12 text-center"
     >
       <p className="text-sm font-medium text-danger">{title}</p>
       {description ? (

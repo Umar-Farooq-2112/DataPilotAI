@@ -57,10 +57,10 @@ export function Tabs({ items, defaultValue, className }: TabsProps) {
               tabIndex={selected ? 0 : -1}
               onClick={() => setActive(item.value)}
               className={cn(
-                "border-b-2 px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 selected
                   ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground",
+                  : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
               )}
             >
               {item.label}

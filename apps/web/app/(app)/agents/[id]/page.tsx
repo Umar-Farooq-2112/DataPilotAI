@@ -8,59 +8,20 @@ import {
   ValidateResponse,
   WorkflowOut,
   listAgentVersions,
-  pauseAgent,
-  publishAgent,
-  resumeAgent,
-  runAgent,
   getAgent,
   updateAgentWorkflow,
   validateWorkflow,
 } from "@/lib/api-client/agents";
 import { listRuns, RunOut } from "@/lib/api-client/runs";
+import { StatusRow } from "@/src/components/ui/StatusRow";
+import { describeSteps } from "@/src/lib/workflow/steps";
+import type { WorkflowDefinition } from "@/src/lib/workflow/types";
 
-type Tab = "overview" | "workflow" | "runs";
+// SPEC-016 R14: the "overview" tab (publish/pause/resume, manual run) moved into the canvas's
+// settings drawer — this page now only holds the list-shaped views that don't belong on a
+// canvas: the workflow tab's "json"/"versions" sub-tabs, and the runs list.
+type Tab = "workflow" | "runs";
 type WorkflowSubTab = "steps" | "json" | "versions";
-
-interface WorkflowNode {
-  id: string;
-  type: string;
-  config?: Record<string, unknown>;
-}
-interface WorkflowEdge {
-  from: string;
-  to: string;
-  when?: string | null;
-}
-
-/** A plain-English numbered list, deterministically derived from the graph (R9's "Steps view"):
- * a breadth-first walk from the start node(s), each step naming the node type and its `when`. */
-function describeSteps(definition: Record<string, unknown> | undefined): string[] {
-  if (!definition) return [];
-  const nodes = (definition.nodes as WorkflowNode[] | undefined) ?? [];
-  const edges = (definition.edges as WorkflowEdge[] | undefined) ?? [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const incoming = new Set(edges.map((e) => e.to));
-  const starts = nodes.filter((n) => !incoming.has(n.id)).map((n) => n.id);
-  const outgoing = new Map<string, WorkflowEdge[]>();
-  for (const e of edges) {
-    outgoing.set(e.from, [...(outgoing.get(e.from) ?? []), e]);
-  }
-  const lines: string[] = [];
-  const seen = new Set<string>();
-  const queue = [...starts];
-  while (queue.length > 0) {
-    const id = queue.shift();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const node = byId.get(id);
-    if (node) lines.push(`${lines.length + 1}. ${node.type} (${node.id})`);
-    for (const edge of outgoing.get(id) ?? []) {
-      if (edge.when) lines.push(`   — when ${edge.when} →`);
-      queue.push(edge.to);
-    }
-  }
-  return lines;
-}
 
 export default function AgentDetailPage({
   params,
@@ -71,12 +32,13 @@ export default function AgentDetailPage({
   const [agent, setAgent] = useState<AgentOut | null>(null);
   const [versions, setVersions] = useState<WorkflowOut[] | null>(null);
   const [runs, setRuns] = useState<RunOut[] | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("workflow");
   const [error, setError] = useState<string | null>(null);
-  const [inputText, setInputText] = useState("{}");
-  const [runMessage, setRunMessage] = useState<string | null>(null);
   const [workflowSubTab, setWorkflowSubTab] = useState<WorkflowSubTab>("steps");
   const [draftText, setDraftText] = useState("");
+  // The in-memory `definition` object both the Canvas and JSON sub-tabs edit (R6 parity):
+  // `draftText` is kept as its serialized mirror so the JSON textarea always matches it.
+  const [definition, setDefinition] = useState<WorkflowDefinition | null>(null);
   const [validation, setValidation] = useState<ValidateResponse | null>(null);
   const [validating, setValidating] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -87,6 +49,7 @@ export default function AgentDetailPage({
         setAgent(a);
         if (a.current_workflow) {
           setDraftText(JSON.stringify(a.current_workflow.definition, null, 2));
+          setDefinition(a.current_workflow.definition as WorkflowDefinition);
         }
       })
       .catch((err) =>
@@ -94,25 +57,31 @@ export default function AgentDetailPage({
       );
   }, [id]);
 
-  // Debounced live validation of the JSON editor (R9: "live validation (debounced 500 ms)").
+  /** The JSON textarea's onChange: keeps `draftText` as the raw text (so invalid JSON mid-edit
+   * isn't clobbered) and `definition` in sync whenever it currently parses (R6). */
+  function handleDraftTextChange(text: string) {
+    setDraftText(text);
+    try {
+      setDefinition(JSON.parse(text) as WorkflowDefinition);
+    } catch {
+      // Invalid JSON mid-keystroke: `definition` (and the canvas) keep showing the last valid
+      // value, same as the JSON tab's own validator does for `{valid: false}`.
+    }
+  }
+
+  // Debounced live validation (R9), shared by the full-page canvas (via save-then-reload, R12)
+  // and the JSON sub-tab (R6): runs whenever the in-memory `definition` changes.
   useEffect(() => {
-    if (workflowSubTab !== "json" || !draftText.trim()) return;
+    if (!definition) return;
     const handle = setTimeout(() => {
-      let definition: Record<string, unknown>;
-      try {
-        definition = JSON.parse(draftText);
-      } catch {
-        setValidation(null);
-        return;
-      }
       setValidating(true);
-      validateWorkflow(definition)
+      validateWorkflow(definition as unknown as Record<string, unknown>)
         .then(setValidation)
         .catch(() => setValidation(null))
         .finally(() => setValidating(false));
     }, 500);
     return () => clearTimeout(handle);
-  }, [draftText, workflowSubTab]);
+  }, [definition]);
 
   useEffect(() => {
     if (tab === "workflow") {
@@ -127,37 +96,12 @@ export default function AgentDetailPage({
     }
   }, [tab, id]);
 
-  async function handleAction(action: () => Promise<AgentOut>) {
-    setError(null);
-    try {
-      setAgent(await action());
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
-      );
-    }
-  }
-
-  async function handleRunNow() {
-    setRunMessage(null);
-    setError(null);
-    try {
-      const input = inputText.trim() ? JSON.parse(inputText) : {};
-      const { run_id } = await runAgent(id, { input });
-      setRunMessage(`Started run ${run_id}.`);
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
-      );
-    }
-  }
-
   async function handleSaveDraft() {
     setError(null);
     setSaveMessage(null);
     try {
-      const definition = JSON.parse(draftText);
-      const workflow = await updateAgentWorkflow(id, { definition });
+      const toSave = definition ?? JSON.parse(draftText);
+      const workflow = await updateAgentWorkflow(id, { definition: toSave });
       setSaveMessage(`Saved draft v${workflow.version}.`);
       listAgentVersions(id)
         .then(setVersions)
@@ -175,6 +119,7 @@ export default function AgentDetailPage({
 
   function handleOpenVersion(v: WorkflowOut) {
     setDraftText(JSON.stringify(v.definition, null, 2));
+    setDefinition(v.definition as WorkflowDefinition);
     setWorkflowSubTab("json");
   }
 
@@ -184,6 +129,7 @@ export default function AgentDetailPage({
     try {
       const workflow = await updateAgentWorkflow(id, { definition: v.definition });
       setDraftText(JSON.stringify(workflow.definition, null, 2));
+      setDefinition(workflow.definition as WorkflowDefinition);
       setSaveMessage(`Restored v${v.version} as new draft v${workflow.version}.`);
       listAgentVersions(id)
         .then(setVersions)
@@ -214,14 +160,9 @@ export default function AgentDetailPage({
       </p>
 
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
-      {runMessage && (
-        <p className="mt-4 text-sm text-green-700 dark:text-green-400">
-          {runMessage}
-        </p>
-      )}
 
       <nav className="mt-6 flex gap-4 border-b border-zinc-300 text-sm dark:border-zinc-700">
-        {(["overview", "workflow", "runs"] as Tab[]).map((t) => (
+        {(["workflow", "runs"] as Tab[]).map((t) => (
           <button
             key={t}
             className={`-mb-px border-b-2 px-2 py-2 capitalize ${
@@ -236,77 +177,33 @@ export default function AgentDetailPage({
         ))}
       </nav>
 
-      {tab === "overview" && (
-        <div className="mt-6 space-y-4">
-          <div className="flex gap-2">
-            {agent.status === "draft" && (
-              <button
-                className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-                onClick={() => handleAction(() => publishAgent(id))}
-              >
-                Publish
-              </button>
-            )}
-            {agent.status === "live" && (
-              <button
-                className="rounded border border-zinc-400 px-4 py-2 text-sm"
-                onClick={() => handleAction(() => pauseAgent(id))}
-              >
-                Pause
-              </button>
-            )}
-            {agent.status === "paused" && (
-              <button
-                className="rounded border border-zinc-400 px-4 py-2 text-sm"
-                onClick={() => handleAction(() => resumeAgent(id))}
-              >
-                Resume
-              </button>
-            )}
-          </div>
-
-          {agent.status !== "draft" && (
-            <div>
-              <label className="text-sm font-medium">
-                Manual run input (JSON)
-              </label>
-              <textarea
-                className="input mt-1 h-24 w-full font-mono text-xs"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-              />
-              <button
-                className="mt-2 rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-                onClick={handleRunNow}
-              >
-                Run now
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {tab === "workflow" && (
         <div className="mt-6">
-          {/* R9 note: the graph view (React Flow + dagre) is not implemented here; see
-              docs/architecture/web-app.md's "Suggestions and the builder" section. Steps and the
-              JSON editor (with live validation, save-draft and restore-as-new-draft) cover the
-              same draft/published workflow this page already fetches. */}
-          <nav className="flex gap-4 text-sm">
-            {(["steps", "json", "versions"] as WorkflowSubTab[]).map((t) => (
-              <button
-                key={t}
-                className={`-mb-px border-b-2 px-2 py-1 capitalize ${
-                  workflowSubTab === t
-                    ? "border-black font-medium dark:border-zinc-100"
-                    : "border-transparent text-zinc-500"
-                }`}
-                onClick={() => setWorkflowSubTab(t)}
-              >
-                {t}
-              </button>
-            ))}
-          </nav>
+          {/* SPEC-016 R12: the visual canvas is now its own full-page route; "json" stays here as
+              the explicit escape hatch, both editing the same in-memory `definition` (R6). */}
+          <div className="flex items-center justify-between gap-4">
+            <nav className="flex gap-4 text-sm">
+              {(["steps", "json", "versions"] as WorkflowSubTab[]).map((t) => (
+                <button
+                  key={t}
+                  className={`-mb-px border-b-2 px-2 py-1 capitalize ${
+                    workflowSubTab === t
+                      ? "border-black font-medium dark:border-zinc-100"
+                      : "border-transparent text-zinc-500"
+                  }`}
+                  onClick={() => setWorkflowSubTab(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </nav>
+            <Link
+              href={`/agents/${id}/canvas`}
+              className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
+            >
+              Open canvas
+            </Link>
+          </div>
 
           {workflowSubTab === "steps" && (
             <ol className="mt-4 space-y-1 whitespace-pre-wrap font-mono text-xs">
@@ -327,7 +224,7 @@ export default function AgentDetailPage({
               <textarea
                 className="input h-80 w-full font-mono text-xs"
                 value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
+                onChange={(e) => handleDraftTextChange(e.target.value)}
                 spellCheck={false}
               />
               <div className="mt-2 flex gap-2">
@@ -339,10 +236,11 @@ export default function AgentDetailPage({
                 </button>
                 <button
                   className="rounded border border-zinc-400 px-4 py-2 text-sm"
-                  onClick={() =>
-                    agent.current_workflow &&
-                    setDraftText(JSON.stringify(agent.current_workflow.definition, null, 2))
-                  }
+                  onClick={() => {
+                    if (!agent.current_workflow) return;
+                    setDraftText(JSON.stringify(agent.current_workflow.definition, null, 2));
+                    setDefinition(agent.current_workflow.definition as WorkflowDefinition);
+                  }}
                 >
                   Discard
                 </button>
@@ -352,21 +250,27 @@ export default function AgentDetailPage({
                 <p className="mt-2 text-sm text-green-700 dark:text-green-400">{saveMessage}</p>
               )}
               {validation && (
-                <div className="mt-3 space-y-1 text-xs">
+                <div className="mt-3">
                   {validation.errors.map((e, i) => (
-                    <p key={i} className="text-red-600">
-                      {e.path || "(root)"}: {e.code} — {e.message}
-                    </p>
+                    <StatusRow
+                      key={`error-${i}`}
+                      tone="cancelled"
+                      label={`${e.path || "(root)"}: ${e.message}`}
+                      trailing="Error"
+                    />
                   ))}
                   {validation.warnings.map((w, i) => (
-                    <p key={i} className="text-amber-600 dark:text-amber-400">
-                      {w.path || "(root)"}: {w.code} — {w.message}
-                    </p>
+                    <StatusRow
+                      key={`warning-${i}`}
+                      tone="warning"
+                      label={`${w.path || "(root)"}: ${w.message}`}
+                      trailing="Warning"
+                    />
                   ))}
                   {validation.valid &&
                     validation.errors.length === 0 &&
                     validation.warnings.length === 0 && (
-                      <p className="text-zinc-500">Valid, no warnings.</p>
+                      <StatusRow tone="done" label="Workflow definition" trailing="Valid" />
                     )}
                 </div>
               )}

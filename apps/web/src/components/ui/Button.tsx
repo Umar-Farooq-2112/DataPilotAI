@@ -11,11 +11,15 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-primary-foreground hover:opacity-90",
+  // Reference product's primary CTA is a solid near-black pill, not the indigo accent — indigo is
+  // reserved for active/live state elsewhere (filter pills, links, focus rings).
+  primary:
+    "bg-foreground text-background shadow-sm hover:opacity-90 active:opacity-95",
   secondary:
-    "bg-surface-muted text-foreground border border-border hover:bg-border/40",
-  danger: "bg-danger text-danger-foreground hover:opacity-90",
-  ghost: "bg-transparent text-foreground hover:bg-surface-muted",
+    "bg-surface text-foreground border border-border shadow-sm hover:bg-surface-muted active:bg-border/30",
+  danger:
+    "bg-danger text-danger-foreground shadow-sm hover:opacity-90 active:opacity-95",
+  ghost: "bg-transparent text-foreground hover:bg-surface-muted active:bg-border/30",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -33,8 +37,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors",
-          "disabled:opacity-50 disabled:pointer-events-none",
+          "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-150",
+          "disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],

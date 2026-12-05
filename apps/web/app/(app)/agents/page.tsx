@@ -12,6 +12,26 @@ import {
 import { listConnections } from "@/lib/api-client/connections";
 import type { ConnectionOut } from "@/lib/api-client/connections";
 import { getCosts } from "@/lib/api-client/costs";
+import { EmptyState } from "@/src/components/ui/EmptyState";
+import { FilterPills } from "@/src/components/ui/FilterPills";
+import { SegmentedProgress } from "@/src/components/ui/SegmentedProgress";
+
+/** SPEC-016 R11: the agent list has no existing "N of M steps done" concept, so the segmented
+ * progress indicator shows the closest analogous one already in the data — how many of the
+ * workflow's nodes are wired into an edge, out of its total node count. */
+function workflowWiring(agent: AgentOut): { total: number; filled: number } {
+  const definition = agent.current_workflow?.definition as
+    | { nodes?: { id: string }[]; edges?: { from: string; to: string }[] }
+    | undefined;
+  const nodes = definition?.nodes ?? [];
+  const edges = definition?.edges ?? [];
+  const wired = new Set<string>();
+  for (const e of edges) {
+    wired.add(e.from);
+    wired.add(e.to);
+  }
+  return { total: nodes.length, filled: nodes.filter((n) => wired.has(n.id)).length };
+}
 
 const EXAMPLE_DEFINITION = {
   schema_version: 1,
@@ -57,6 +77,7 @@ export default function AgentsPage() {
     { path: string; code: string; message: string }[] | null
   >(null);
   const [saving, setSaving] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all");
 
   async function refresh() {
     try {
@@ -211,6 +232,20 @@ export default function AgentsPage() {
         </div>
       )}
 
+      <FilterPills
+        className="mb-4"
+        value={statusFilter}
+        onChange={setStatusFilter}
+        options={[
+          { key: "all", label: "All", count: (agents ?? []).length },
+          ...[...new Set((agents ?? []).map((a) => a.status))].sort().map((status) => ({
+            key: status,
+            label: status[0].toUpperCase() + status.slice(1),
+            count: (agents ?? []).filter((a) => a.status === status).length,
+          })),
+        ]}
+      />
+
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
@@ -218,35 +253,59 @@ export default function AgentsPage() {
             <th className="py-2">Status</th>
             <th className="py-2">Trigger</th>
             <th className="py-2">Next run</th>
+            <th className="py-2">Workflow</th>
             <th className="py-2 text-right">Cost (7d)</th>
           </tr>
         </thead>
         <tbody>
-          {(agents ?? []).map((a) => (
-            <tr
-              key={a.id}
-              className="border-b border-zinc-200 dark:border-zinc-800"
-            >
-              <td className="py-2">
-                <Link href={`/agents/${a.id}`} className="underline">
-                  {a.name}
-                </Link>
-              </td>
-              <td className="py-2">
-                <StatusBadge status={a.status} />
-              </td>
-              <td className="py-2">{a.trigger?.type ?? "—"}</td>
-              <td className="py-2">{a.trigger?.next_fire_at ?? "—"}</td>
-              <td className="py-2 text-right text-xs text-zinc-500">
-                ${(costByAgent[a.id] ?? 0).toFixed(2)}
-              </td>
-            </tr>
-          ))}
+          {(agents ?? [])
+            .filter((a) => statusFilter === "all" || a.status === statusFilter)
+            .map((a) => {
+              const wiring = workflowWiring(a);
+              return (
+                <tr
+                  key={a.id}
+                  className="border-b border-zinc-200 dark:border-zinc-800"
+                >
+                  <td className="py-2">
+                    <Link href={`/agents/${a.id}/canvas`} className="underline">
+                      {a.name}
+                    </Link>
+                  </td>
+                  <td className="py-2">
+                    <StatusBadge status={a.status} />
+                  </td>
+                  <td className="py-2">{a.trigger?.type ?? "—"}</td>
+                  <td className="py-2">{a.trigger?.next_fire_at ?? "—"}</td>
+                  <td className="py-2">
+                    {wiring.total > 0 ? (
+                      <SegmentedProgress total={wiring.total} filled={wiring.filled} />
+                    ) : (
+                      <span className="text-xs text-zinc-500">—</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right text-xs text-zinc-500">
+                    ${(costByAgent[a.id] ?? 0).toFixed(2)}
+                  </td>
+                </tr>
+              );
+            })}
         </tbody>
       </table>
       {agents !== null && agents.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-500">No agents yet.</p>
+        <EmptyState
+          title="No agents yet"
+          description="Create an agent to wire a workflow up to one of your connections."
+        />
       )}
+      {agents !== null &&
+        agents.length > 0 &&
+        agents.filter((a) => statusFilter === "all" || a.status === statusFilter).length === 0 && (
+          <EmptyState
+            title="No agents with this status"
+            description="Try a different filter above."
+          />
+        )}
     </main>
   );
 }

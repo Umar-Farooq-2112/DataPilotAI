@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -11,11 +11,20 @@ import {
   unreadCount,
   type NotificationOut,
 } from "@/lib/api-client/notifications";
-import { useLogout, useMe } from "@/src/api/hooks";
-import { ThemeToggle } from "@/src/components/theme";
-import { useToast } from "@/src/components/ui/Toast";
+import { NAV_ITEMS } from "@/src/lib/nav";
+
+import { BellIcon, SidebarCollapseIcon } from "./icons";
 
 const UNREAD_POLL_MS = 15_000;
+
+function useBreadcrumb(): string {
+  const pathname = usePathname();
+  if (pathname === "/") return "Dashboard";
+  const item = NAV_ITEMS.find(
+    (n) => pathname === n.href || pathname.startsWith(`${n.href}/`),
+  );
+  return item?.label ?? "Datapilot AI";
+}
 
 function NotificationBell() {
   const [count, setCount] = useState(0);
@@ -88,20 +97,21 @@ function NotificationBell() {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Notifications"
-        className="relative rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={count > 0 ? `Notifications, ${count} unread` : "Notifications"}
+        className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        Notifications
+        <BellIcon className="h-[18px] w-[18px]" />
         {count > 0 && (
-          <span className="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
-            {count}
-          </span>
+          <span
+            aria-hidden="true"
+            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger"
+          />
         )}
       </button>
       {open ? (
         <div
           role="menu"
-          className="absolute right-0 z-10 mt-1 w-80 rounded-md border border-border bg-surface p-1 shadow-md"
+          className="absolute right-0 z-10 mt-2 w-80 rounded-xl border border-border bg-surface p-1 shadow-lg"
         >
           {items === null ? (
             <p className="px-2 py-2 text-sm text-muted-foreground">Loading…</p>
@@ -152,73 +162,30 @@ function NotificationBell() {
   );
 }
 
-export function TopBar() {
-  const me = useMe();
-  const logout = useLogout();
-  const router = useRouter();
-  const { show } = useToast();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onPointerDown(event: MouseEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
-
-  async function onSignOut() {
-    setMenuOpen(false);
-    try {
-      await logout.mutateAsync();
-    } catch {
-      // Fall through: redirect to /login regardless, since the session is unusable either way.
-    }
-    show({ title: "Signed out" });
-    router.replace("/login");
-  }
+export function TopBar({
+  onToggleSidebar,
+}: {
+  onToggleSidebar?: () => void;
+}) {
+  const breadcrumb = useBreadcrumb();
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface px-4">
-      <div />
-      <div className="flex items-center gap-2">
+    <header className="flex h-14 shrink-0 items-center justify-between bg-background px-6">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label="Toggle sidebar"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <SidebarCollapseIcon />
+        </button>
+        <span className="text-sm font-medium text-muted-foreground">
+          {breadcrumb}
+        </span>
+      </div>
+      <div className="flex items-center gap-1">
         <NotificationBell />
-        <ThemeToggle />
-        <div ref={menuRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {me.data?.email ?? "Account"}
-          </button>
-          {menuOpen ? (
-            <div
-              role="menu"
-              className="absolute right-0 mt-1 min-w-40 rounded-md border border-border bg-surface p-1 shadow-md"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={onSignOut}
-                className="block w-full rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Sign out
-              </button>
-            </div>
-          ) : null}
-        </div>
       </div>
     </header>
   );

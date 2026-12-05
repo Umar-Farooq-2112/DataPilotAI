@@ -261,7 +261,11 @@ async def create_agent_route(body: AgentCreateRequest, session: SessionDep) -> A
 
 @router.get("", response_model=list[AgentOut])
 async def list_agents_route(session: SessionDep) -> list[AgentOut]:
-    agents = (await session.execute(select(Agent))).scalars().all()
+    agents = (
+        (await session.execute(select(Agent).where(Agent.tenant_id == get_tenant_id())))
+        .scalars()
+        .all()
+    )
     out = []
     for agent in agents:
         workflow = await _get_current_workflow(session, agent)

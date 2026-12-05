@@ -12,10 +12,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     <input
       ref={ref}
       className={cn(
-        "h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground",
+        "h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-foreground shadow-sm transition-colors",
         "placeholder:text-muted-foreground",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "disabled:opacity-50",
+        "hover:border-muted-foreground/50",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-primary",
+        "disabled:opacity-50 disabled:shadow-none",
         "aria-[invalid=true]:border-danger",
         className,
       )}

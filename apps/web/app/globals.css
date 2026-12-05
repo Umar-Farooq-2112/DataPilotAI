@@ -1,54 +1,34 @@
 @import "tailwindcss";
 
+/* SPEC-016 R13: light-only theme, rebuilt to match a concrete reference (EpochsLab) the user
+ * walked through live — airy near-white page background, pure-white cards, hairline borders,
+ * soft/barely-there shadows doing the visual separation instead of heavy borders, near-black
+ * headings, and an indigo/blue-violet accent. Dark/system theming is removed entirely (no
+ * `@media (prefers-color-scheme: dark)` block, no `[data-theme="dark"]` block). */
 :root {
-  --background: #ffffff;
+  --background: #fafbfc;
   --foreground: #0f172a;
   --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --border: #e2e8f0;
+  --surface-muted: #f1f5f9;
+  --border: #e5e7eb;
   --muted-foreground: #64748b;
-  --primary: #2563eb;
+  --primary: #6366f1;
   --primary-foreground: #ffffff;
   --danger: #dc2626;
   --danger-foreground: #ffffff;
   --success: #16a34a;
-  --warning: #d97706;
-  --ring: #2563eb;
+  --warning: #b45309;
+  --ring: #6366f1;
+  --shimmer-highlight: #ffffff;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --background: #0a0f1a;
-    --foreground: #e2e8f0;
-    --surface: #111827;
-    --surface-muted: #0f172a;
-    --border: #1f2937;
-    --muted-foreground: #94a3b8;
-    --primary: #3b82f6;
-    --primary-foreground: #0a0f1a;
-    --danger: #f87171;
-    --danger-foreground: #0a0f1a;
-    --success: #4ade80;
-    --warning: #fbbf24;
-    --ring: #3b82f6;
-  }
-}
-
-:root[data-theme="dark"] {
-  --background: #0a0f1a;
-  --foreground: #e2e8f0;
-  --surface: #111827;
-  --surface-muted: #0f172a;
-  --border: #1f2937;
-  --muted-foreground: #94a3b8;
-  --primary: #3b82f6;
-  --primary-foreground: #0a0f1a;
-  --danger: #f87171;
-  --danger-foreground: #0a0f1a;
-  --success: #4ade80;
-  --warning: #fbbf24;
-  --ring: #3b82f6;
-}
+/* Tailwind's `dark:` variant defaults to a media query; pin it to a selector that is never set
+ * (the app no longer ever writes `data-theme="dark"`) so any stray `dark:` utility class left in
+ * page code is inert rather than reacting to the OS color scheme — zero dark-mode code paths,
+ * including ones this spec's shell/theme pass doesn't touch directly.
+ * shortcut: existing per-page `dark:` utility classes are left in place (dead, never-matching)
+ * rather than stripped file by file; a later pass can delete them outright. */
+@custom-variant dark (&:where([data-theme="dark"]));
 
 @theme inline {
   --color-background: var(--background);
@@ -81,6 +61,53 @@ body {
 /* SPEC-005: a minimal shared form-field style, used until SPEC-003's shared components land. */
 @layer components {
   .input {
-    @apply rounded border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50;
+    @apply rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground;
   }
+}
+
+/* SPEC-016 R10/R13: React Flow (canvas + knowledge map) ships its own light-only default theme
+ * via `@xyflow/react/dist/style.css`. Re-point its CSS variables at our tokens so both views match
+ * the rest of the app instead of staying stuck on the library's defaults. */
+.react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-color: var(--border);
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--primary);
+  --xy-node-background-color: var(--surface);
+  --xy-node-color: var(--foreground);
+  --xy-node-border: 1px solid var(--border);
+  --xy-node-boxshadow-selected: 0 0 0 2px var(--ring);
+  --xy-handle-background-color: var(--muted-foreground);
+  --xy-selection-background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+  --xy-selection-border: 1px dashed var(--primary);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-muted);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-minimap-background-color: var(--surface);
+}
+
+/* SPEC-016 R11: the shimmer-block loading skeleton — an animated gradient sweep, replacing a flat
+ * pulse, used by `ui/Skeleton`'s default "shimmer" variant. Plain CSS (not a Tailwind `@theme`
+ * animation) since the sweep needs a moving `background-position`, not a Tailwind utility class. */
+@keyframes shimmer-sweep {
+  0% {
+    background-position: -150% 0;
+  }
+  100% {
+    background-position: 150% 0;
+  }
+}
+
+.animate-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--surface-muted) 25%,
+    var(--shimmer-highlight) 50%,
+    var(--surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer-sweep 1.6s ease-in-out infinite;
 }

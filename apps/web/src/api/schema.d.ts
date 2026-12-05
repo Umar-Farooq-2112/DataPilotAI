@@ -633,7 +633,8 @@ export interface paths {
         /** Put Provider */
         put: operations["put_provider_v1_llm_providers__name__put"];
         post?: never;
-        delete?: never;
+        /** Delete Provider */
+        delete: operations["delete_provider_v1_llm_providers__name__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -703,6 +704,27 @@ export interface paths {
         put?: never;
         /** Create Mcp Endpoint */
         post: operations["create_mcp_endpoint_v1_mcp_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/draft-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Mcp Tools Route
+         * @description SPEC-017 R1: no database write, no audit row -- drafts are reviewed and only ever applied
+         *     through the existing, unchanged `POST /v1/mcp-endpoints` (R4) or `PATCH .../{id}` (R5).
+         */
+        post: operations["draft_mcp_tools_route_v1_mcp_endpoints_draft_tools_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1527,6 +1549,36 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /**
+         * DraftToolsRequest
+         * @description `POST /v1/mcp-endpoints/draft-tools` (SPEC-017 R1): no database write.
+         */
+        DraftToolsRequest: {
+            /** Connection Id */
+            connection_id: string;
+            /** Existing Endpoint Id */
+            existing_endpoint_id?: string | null;
+            /** Prompt */
+            prompt: string;
+            /** Tables */
+            tables?: string[] | null;
+        };
+        /** DraftToolsResponse */
+        DraftToolsResponse: {
+            /** Failed */
+            failed: components["schemas"]["FailedDraftOut"][];
+            /** Tables Used */
+            tables_used: string[];
+            /** Tools */
+            tools: components["schemas"]["ToolOut"][];
+        };
+        /** FailedDraftOut */
+        FailedDraftOut: {
+            /** Error */
+            error: string;
+            /** Intent */
+            intent: string;
+        };
         /** GenerateRequest */
         GenerateRequest: {
             /** Connection Id */
@@ -1816,6 +1868,8 @@ export interface components {
             tool_enabled?: {
                 [key: string]: boolean;
             } | null;
+            /** Tools */
+            tools?: components["schemas"]["ToolIn"][] | null;
         };
         /** MeResponse */
         MeResponse: {
@@ -2389,13 +2443,21 @@ export interface components {
         };
         /**
          * ToolIn
-         * @description A hand-written or suggestion-derived write tool, as given to `POST /v1/mcp-endpoints`.
+         * @description A hand-written, suggestion-derived, or drafted (SPEC-017) tool, as given to
+         *     `POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`. `kind` defaults to `"write"` so
+         *     every existing caller that omits it keeps its exact previous behavior (SPEC-017 R4).
          */
         ToolIn: {
             /** Columns */
             columns?: string[];
             /** Description */
             description: string;
+            /**
+             * Kind
+             * @default write
+             * @enum {string}
+             */
+            kind: "read" | "write";
             /** Name */
             name: string;
             /** Params Schema */
@@ -3851,6 +3913,35 @@ export interface operations {
             };
         };
     };
+    delete_provider_v1_llm_providers__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_provider_health_v1_llm_providers__name__health_post: {
         parameters: {
             query?: never;
@@ -4014,6 +4105,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["McpEndpointCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_mcp_tools_route_v1_mcp_endpoints_draft_tools_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftToolsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftToolsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -100,6 +100,11 @@ services:
     env_file: ../.env
     environment:
       OTEL_SERVICE_NAME: datapilot-api
+    # Shared with worker/mcp: SECRETS_FILE (local_file secrets backend) would otherwise live only
+    # in the container's writable layer and be wiped by every image rebuild, silently breaking
+    # every connection's stored read/write login.
+    volumes:
+      - secrets_data:/data/secrets
     ports:
       - "8000:8000"
     depends_on:
@@ -128,6 +133,8 @@ services:
     env_file: ../.env
     environment:
       OTEL_SERVICE_NAME: datapilot-worker
+    volumes:
+      - secrets_data:/data/secrets
     depends_on:
       postgres:
         condition: service_healthy
@@ -154,6 +161,8 @@ services:
     env_file: ../.env
     environment:
       OTEL_SERVICE_NAME: datapilot-mcp
+    volumes:
+      - secrets_data:/data/secrets
     ports:
       - "8001:8001"
     depends_on:
@@ -279,6 +288,7 @@ volumes:
   minio_data:
   sample_db_data:
   practice_db_data:
+  secrets_data:
   tempo_data:
   prometheus_data:
   loki_data:
