@@ -558,11 +558,22 @@ def candidates_cross_table_comparison(
     by_parent: dict[str, list[Relationship]] = {}
     for rel in relationships:
         by_parent.setdefault(rel.parent_table, []).append(rel)
+    seen_pairs: set[frozenset[str]] = set()
     for rels in by_parent.values():
         for i, rel_a in enumerate(rels):
             for rel_b in rels[i + 1 :]:
                 if rel_a.child_table == rel_b.child_table:
                     continue
+                # Two siblings can share more than one parent (e.g. Pagila's payment partitions
+                # each reference customer, rental AND staff) - a real bug found end to end: each
+                # shared parent re-generated the identical money/date column-comparison candidates
+                # for the same table pair, and since the persisted rule's params/subject don't
+                # encode which join was used, the duplicates collided on knowledge_items' unique
+                # constraint. Process each unordered table pair only once.
+                pair_key = frozenset((rel_a.child_table, rel_b.child_table))
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
                 table_a = by_name.get(rel_a.child_table)
                 table_b = by_name.get(rel_b.child_table)
                 if table_a is None or table_b is None:
@@ -577,16 +588,24 @@ def candidates_cross_table_comparison(
                 date_b = [
                     c.name for c in table_b.columns if _column_kind(profile_b, c.name) == "date"
                 ]
-                candidates.extend(
-                    _both_directions(
-                        table_a.qualified_name,
-                        rel_a.child_columns[0],
-                        profile_a.candidate_money_columns + date_a,
-                        table_b.qualified_name,
-                        rel_b.child_columns[0],
-                        profile_b.candidate_money_columns + date_b,
+                # Paired separately per category (never money against date): a combined list
+                # here let `_both_directions`'s plain cross product pair a money column against a
+                # date column (a real bug found end to end: "operator does not exist: numeric <=
+                # timestamp with time zone").
+                for left_cols, right_cols in (
+                    (profile_a.candidate_money_columns, profile_b.candidate_money_columns),
+                    (date_a, date_b),
+                ):
+                    candidates.extend(
+                        _both_directions(
+                            table_a.qualified_name,
+                            rel_a.child_columns[0],
+                            left_cols,
+                            table_b.qualified_name,
+                            rel_b.child_columns[0],
+                            right_cols,
+                        )
                     )
-                )
     return candidates
 
 

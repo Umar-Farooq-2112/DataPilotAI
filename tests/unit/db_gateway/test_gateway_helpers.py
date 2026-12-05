@@ -2,14 +2,19 @@
 
 from typing import Any
 
+import pytest
+
 from core.common.ids import new_id
-from core.common.secrets import validate_ref
+from core.common.secrets import Secret, SecretNotFound, SecretsDecryptError, validate_ref
 from core.connectors.base import SchemaSnapshot, TableSnapshot
+from core.connectors.models import Connection
 from core.db_gateway.gateway import (
+    ConnectionCredentialsUnavailable,
     _decode_login,
     _encode_login,
     _secret_ref,
     allowed_tables_from_row,
+    build_connector,
     compute_content_hash,
 )
 
@@ -85,3 +90,51 @@ def test_allowed_tables_from_row_reads_the_stored_snapshot() -> None:
     snapshot = _sample_snapshot()
     row = _FakeSnapshotRow(snapshot.model_dump(mode="json"))
     assert allowed_tables_from_row(row) == frozenset({"public.customer"})  # type: ignore[arg-type]
+
+
+class _MissingSecretsStore:
+    """A `SecretsStore` whose `get()` always behaves as if the ref was never written -- e.g. the
+    connection row survived but the secrets file was reset/rotated out from under it."""
+
+    def __init__(self, *, decrypt_error: bool = False) -> None:
+        self._decrypt_error = decrypt_error
+
+    async def put(self, ref: str, value: str) -> None:  # pragma: no cover - unused here
+        raise NotImplementedError
+
+    async def get(self, ref: str) -> Secret:
+        if self._decrypt_error:
+            raise SecretsDecryptError("could not decrypt the stored secret")
+        raise SecretNotFound(ref)
+
+    async def delete(self, ref: str) -> None:  # pragma: no cover - unused here
+        raise NotImplementedError
+
+    async def exists(self, ref: str) -> bool:
+        return False
+
+
+def _fake_connection() -> Connection:
+    connection = Connection()
+    connection.id = new_id("conn")
+    connection.host = "sample-db"
+    connection.port = 5432
+    connection.database = "pagila"
+    connection.ssl_mode = "disable"
+    connection.read_secret_ref = "secret://connections/conn_fake/read"
+    connection.write_secret_ref = None
+    return connection
+
+
+async def test_build_connector_raises_a_clear_error_when_the_secret_is_missing() -> None:
+    """Reproduces the real bug: a stale `read_secret_ref` whose secret is gone used to raise a
+    bare `SecretNotFound` straight out of `build_connector`, which every route left uncaught --
+    the API then flattened it to a generic 500 "An unexpected error occurred." instead of telling
+    the caller the connection's credentials need to be re-entered."""
+    with pytest.raises(ConnectionCredentialsUnavailable, match="read login"):
+        await build_connector(_MissingSecretsStore(), _fake_connection())
+
+
+async def test_build_connector_raises_a_clear_error_when_the_secret_cannot_be_decrypted() -> None:
+    with pytest.raises(ConnectionCredentialsUnavailable, match="read login"):
+        await build_connector(_MissingSecretsStore(decrypt_error=True), _fake_connection())

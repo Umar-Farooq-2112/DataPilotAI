@@ -84,6 +84,12 @@ ignore_missing_imports = true
 module = "aioboto3"
 ignore_missing_imports = true
 
+# botocore is aioboto3's own transitive dependency (not a new one), used only for its ClientError
+# exception type in core/engine/storage.py's bucket self-heal.
+[[tool.mypy.overrides]]
+module = "botocore.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

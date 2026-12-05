@@ -41,6 +41,17 @@ def test_classify_column() -> None:
     assert profiling.classify_column("bytea") == "other"
 
 
+def test_classify_column_treats_any_array_type_as_other() -> None:
+    """Reproduces a real bug (found profiling a Pagila `text[]` "special_features" column): every
+    hint below substring-matches an array type's reported name (`text[]`, `integer[]`,
+    `character varying[]`), misclassifying it as that scalar kind - `string`'s LENGTH() calls then
+    500'd with "function length(text[]) does not exist"."""
+    assert profiling.classify_column("text[]") == "other"
+    assert profiling.classify_column("integer[]") == "other"
+    assert profiling.classify_column("character varying[]") == "other"
+    assert profiling.classify_column("boolean[]") == "other"
+
+
 def test_build_stats_query_includes_numeric_aggregates() -> None:
     settings = _settings()
     plan = plan_table_sampling("public.orders", estimated_rows=100, settings=settings)
@@ -58,6 +69,32 @@ def test_build_stats_query_includes_string_lengths() -> None:
     built = profiling.build_stats_query(plan, column, "string")
     assert "min(length(" in built.sql
     assert "avg(length(" in built.sql
+
+
+def test_build_stats_query_omits_min_max_for_other_kind() -> None:
+    """Reproduces a real bug (found profiling a Northwind-shaped `bytea` "picture" column):
+    Postgres has no MIN/MAX aggregate for most types `classify_column` can't place ("other"),
+    so asking for it 500'd with "function min(bytea) does not exist" instead of just skipping it.
+    """
+    settings = _settings()
+    plan = plan_table_sampling("public.employees", estimated_rows=100, settings=settings)
+    column = _column("picture", "bytea")
+    built = profiling.build_stats_query(plan, column, "other")
+    assert "min(" not in built.sql.lower()
+    assert "max(" not in built.sql.lower()
+    assert "distinct_count" in built.sql
+
+
+def test_build_stats_query_omits_min_max_for_boolean_kind() -> None:
+    """Reproduces a real bug (found profiling a Pagila `boolean` "activebool" column): Postgres
+    has no built-in MIN/MAX aggregate for boolean either, so this 500'd the same way as the
+    `bytea` case above with "function min(boolean) does not exist"."""
+    settings = _settings()
+    plan = plan_table_sampling("public.customer", estimated_rows=100, settings=settings)
+    column = _column("activebool", "boolean")
+    built = profiling.build_stats_query(plan, column, "boolean")
+    assert "min(" not in built.sql.lower()
+    assert "max(" not in built.sql.lower()
 
 
 def test_parse_column_profile_computes_null_rate() -> None:

@@ -27,6 +27,7 @@ from core.blocks.registry import register_node
 from core.common.db import session_scope
 from core.common.settings import get_settings
 from core.connectors.base import TableSnapshot
+from core.engine.errors import NonRetryableError
 
 # ---- kb_snapshot --------------------------------------------------------------------------
 
@@ -165,6 +166,10 @@ class KbMeaningsOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     meanings: list[dict[str, Any]]
+    # A table whose meanings call never produced valid output within the repair budget (an LLM is
+    # not perfectly reliable, especially on a wide table) is reported here - by name and reason -
+    # rather than failing the entire analysis for every other table that succeeded (R5).
+    failed: list[dict[str, str]] = []
 
 
 NODE_SPEC_MEANINGS = register_node(
@@ -193,12 +198,21 @@ class KbMeaningsBlock:
         sample_policy = ctx.run.trigger_payload.get("sample_policy", "masked_pii")
         results = inputs.get("profile_loop", {}).get("results", [])
         out: list[dict[str, Any]] = []
+        failed: list[dict[str, str]] = []
         for item in results:
             table = TableSnapshot.model_validate(item["table"])
             profile = TableProfile.model_validate(item["profile"])
-            table_meaning, column_meanings = await meanings.infer_table_meanings(
-                ctx.llm, table, profile, sample_policy=sample_policy
-            )
+            try:
+                table_meaning, column_meanings = await meanings.infer_table_meanings(
+                    ctx.llm, table, profile, sample_policy=sample_policy
+                )
+            except NonRetryableError as exc:
+                # A transient (`RetryableError`) failure is left to propagate: the engine's own
+                # step-retry already handles that correctly. This is specifically for an LLM that
+                # never produced valid output within its repair budget (R5) - one wide/hard table
+                # shouldn't fail the whole connection's analysis when every other table succeeded.
+                failed.append({"table": table.qualified_name, "error": str(exc)})
+                continue
             out.append(
                 {
                     "table": table.qualified_name,
@@ -206,7 +220,7 @@ class KbMeaningsBlock:
                     "column_meanings": [c.model_dump(mode="json") for c in column_meanings],
                 }
             )
-        return StepResult(output=KbMeaningsOutput(meanings=out).model_dump())
+        return StepResult(output=KbMeaningsOutput(meanings=out, failed=failed).model_dump())
 
 
 _meanings_block: Block = KbMeaningsBlock()
@@ -397,9 +411,23 @@ class KbRulesBlock:
             if rule is not None:
                 all_rules.append(rule)
 
-        explained = [await explain_rule(ctx.llm, rule) for rule in all_rules]
+        explained = await _explain_rules_tolerantly(ctx.llm, all_rules)
         output = KbRulesOutput(rules=[r.model_dump(mode="json") for r in explained])
         return StepResult(output=output.model_dump())
+
+
+async def _explain_rules_tolerantly(llm: Any, rules: list[MinedRule]) -> list[MinedRule]:
+    """Explains every rule, but an LLM is not perfectly reliable: a rule whose one-sentence
+    explanation never produces valid output within the repair budget keeps the rule itself
+    (still correct, still mined deterministically) with `explanation: None`, rather than failing
+    the whole connection's analysis over one unexplained rule (R7)."""
+    explained: list[MinedRule] = []
+    for rule in rules:
+        try:
+            explained.append(await explain_rule(llm, rule))
+        except NonRetryableError:
+            explained.append(rule)
+    return explained
 
 
 _rules_block: Block = KbRulesBlock()

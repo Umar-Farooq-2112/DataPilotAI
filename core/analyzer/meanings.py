@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,7 +68,7 @@ RESPONSE_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "name": {"type": "string"},
                     "description": {"type": "string"},
-                    "semantic_type": {"type": "string"},
+                    "semantic_type": {"type": "string", "enum": list(get_args(SemanticType))},
                     "unit": {"type": "string"},
                     "pii": {"type": "boolean"},
                     "enum_labels": {"type": "array", "items": {"type": "string"}},

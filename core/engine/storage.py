@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Any
 
 import aioboto3
+from botocore.exceptions import ClientError
 
 from core.common.settings import get_settings
 
@@ -36,9 +37,20 @@ async def put_payload(key: str, value: dict[str, Any]) -> None:
         aws_access_key_id=settings.s3_access_key,
         aws_secret_access_key=settings.s3_secret_key.get_secret_value(),
     ) as client:
-        await client.put_object(
-            Bucket=settings.s3_bucket, Key=key, Body=body, ContentType="application/json"
-        )
+        try:
+            await client.put_object(
+                Bucket=settings.s3_bucket, Key=key, Body=body, ContentType="application/json"
+            )
+        except ClientError as exc:
+            # Nothing provisions this bucket ahead of time (no SPEC covers it); self-heal instead
+            # of crashing every step whose payload happens to be large enough to spill out of the
+            # inline-storage threshold.
+            if exc.response.get("Error", {}).get("Code") != "NoSuchBucket":
+                raise
+            await client.create_bucket(Bucket=settings.s3_bucket)
+            await client.put_object(
+                Bucket=settings.s3_bucket, Key=key, Body=body, ContentType="application/json"
+            )
 
 
 async def get_payload(key: str) -> dict[str, Any]:

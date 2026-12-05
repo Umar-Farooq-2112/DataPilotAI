@@ -4,6 +4,8 @@ the model payload's structure (they're just one more string value)."""
 
 from __future__ import annotations
 
+from typing import get_args
+
 from core.analyzer import meanings
 from core.analyzer.profiling import ColumnProfile, TopValue
 
@@ -94,3 +96,14 @@ def test_parse_meanings_response() -> None:
     assert table_meaning.role == "fact"
     assert column_meanings[0].semantic_type == "status"
     assert column_meanings[0].pii is False
+
+
+def test_response_schema_constrains_semantic_type_to_the_pydantic_literal() -> None:
+    """Reproduces a real bug (found testing analysis end to end against a live Azure model): the
+    schema sent to the model didn't constrain `semantic_type`'s allowed values (unlike `role`,
+    which already does), so the model was free to answer with any string ("identifier") that
+    `ColumnMeaning.semantic_type`'s `Literal` then rejected post-hoc with no chance to repair."""
+    semantic_type_schema = meanings.RESPONSE_SCHEMA["properties"]["columns"]["items"]["properties"][
+        "semantic_type"
+    ]
+    assert set(semantic_type_schema["enum"]) == set(get_args(meanings.SemanticType))

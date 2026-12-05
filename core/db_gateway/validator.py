@@ -10,7 +10,11 @@ anything but a `dp_reader`-equivalent role with no write privileges.
 (`tree.sql(dialect="postgres")`), which also happens to convert `:name` placeholders to the
 `%(name)s` form psycopg expects for named parameters. Executing the regenerated text rather than
 the original closes a class of parser-mismatch attacks (what sqlglot accepted is exactly what
-runs, not a byte-identical copy of untrusted input).
+runs, not a byte-identical copy of untrusted input). That same regeneration can also legitimately
+render Postgres's own `%` modulo operator, or preserve a `LIKE '%foo%'` pattern's wildcard, as a
+bare `%` in the text - `_escape_literal_percent` doubles every one of those (psycopg's own
+documented fix for this) without touching a real `%(name)s` placeholder, so a bare `%` a caller
+never wrote doesn't crash their statement with psycopg's "incomplete placeholder" error.
 """
 
 import re
@@ -170,6 +174,23 @@ class SqlRejected(ValueError):
         super().__init__(message)
 
 
+_PLACEHOLDER_RE = re.compile(r"%\([A-Za-z_][A-Za-z0-9_]*\)s")
+
+
+def _escape_literal_percent(sql: str) -> str:
+    """Doubles every `%` that isn't part of a `%(name)s` placeholder, so psycopg's pyformat
+    execution (`cur.execute(sql, params_dict)`) doesn't choke on a bare `%` the SQL legitimately
+    contains (the modulo operator, a `LIKE` pattern's wildcard)."""
+    parts: list[str] = []
+    last = 0
+    for match in _PLACEHOLDER_RE.finditer(sql):
+        parts.append(sql[last : match.start()].replace("%", "%%"))
+        parts.append(match.group(0))
+        last = match.end()
+    parts.append(sql[last:].replace("%", "%%"))
+    return "".join(parts)
+
+
 def validate_sql(
     sql_text: str,
     *,
@@ -192,7 +213,7 @@ def validate_sql(
     _reject_too_complex(tree)
 
     try:
-        normalized_sql = tree.sql(dialect="postgres")
+        normalized_sql = _escape_literal_percent(tree.sql(dialect="postgres"))
     except RecursionError:
         raise SqlRejected(
             TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
@@ -443,7 +464,7 @@ def validate_write(
 
     tree = _strip_returning(tree)
     try:
-        normalized_sql = tree.sql(dialect="postgres")
+        normalized_sql = _escape_literal_percent(tree.sql(dialect="postgres"))
     except RecursionError:
         raise SqlRejected(
             TOO_COMPLEX, f"statement nesting exceeds {MAX_NESTING_DEPTH} levels"
@@ -459,7 +480,9 @@ def validate_write(
             if isinstance(update_target, exp.Alias)
             else target_table_expr.sql(dialect="postgres")
         )
-        select_before_sql = f"SELECT * FROM {from_sql} {where_node.sql(dialect='postgres')}"
+        select_before_sql = _escape_literal_percent(
+            f"SELECT * FROM {from_sql} {where_node.sql(dialect='postgres')}"
+        )
 
     return ValidatedWriteSQL(
         normalized_sql=normalized_sql,

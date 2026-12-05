@@ -36,6 +36,14 @@ SAMPLE_VALUE_TRUNCATE_CHARS = 40
 
 def classify_column(data_type: str) -> ColumnKind:
     lowered = data_type.lower()
+    if lowered.endswith("[]"):
+        # An array type's name always substring-matches one of the hints below (Postgres reports
+        # `text[]`, `character varying[]`, `integer[]`, ...), misclassifying it as that scalar
+        # kind - a real bug (found profiling a Pagila `text[]` "special_features" column): string
+        # aggregates like `LENGTH()` don't apply to an array and 500'd with "function length(text
+        # []) does not exist". Array element statistics aren't modeled here; "other" at least
+        # profiles (count/distinct/min/max all still work via array ordering) without crashing.
+        return "other"
     if any(hint in lowered for hint in _BOOLEAN_HINTS):
         return "boolean"
     if any(hint in lowered for hint in _DATE_HINTS):
@@ -104,9 +112,15 @@ def build_stats_query(
         f"count(*) FILTER (WHERE {quoted} IS NULL) AS null_count",
         "count(*) AS total_count",
         f"count(DISTINCT {quoted}) AS distinct_count",
-        f"min({quoted}) AS min_value",
-        f"max({quoted}) AS max_value",
     ]
+    if kind in ("numeric", "date", "string"):
+        # Postgres has no built-in MIN/MAX aggregate for boolean, nor for most types
+        # `classify_column` can't place ("other": bytea, json/jsonb, geometric/network types, ...)
+        # - two real bugs found profiling real databases end to end ("function min(bytea) does
+        # not exist" on a Northwind `bytea` "picture" column, then "function min(boolean) does
+        # not exist" on a Pagila `boolean` "activebool" column) - so only ask for it when the kind
+        # is one of the three known to always support it.
+        parts += [f"min({quoted}) AS min_value", f"max({quoted}) AS max_value"]
     if kind == "numeric":
         parts += [
             f"avg({quoted}::numeric) AS mean",

@@ -152,3 +152,41 @@ def test_statement_over_the_nesting_depth_limit_is_rejected() -> None:
     with pytest.raises(SqlRejected) as exc_info:
         validate_sql(sql, allowed_tables=ALLOWED_TABLES, params={})
     assert exc_info.value.code == "too_complex"
+
+
+# `%` escaping: reproduces a real bug (found testing the knowledge-map pipeline end to end
+# against a real database) where a `mod()` call, re-rendered by sqlglot's postgres dialect as the
+# bare `%` operator, crashed every execution with psycopg's "incomplete placeholder: '%'" - every
+# statement runs through `cur.execute(normalized_sql, params_dict)`, psycopg's pyformat style,
+# which requires any literal `%` to be doubled.
+
+
+def test_modulo_operator_is_escaped_for_psycopg_pyformat() -> None:
+    validated = validate_sql(
+        "SELECT 1 FROM customer WHERE mod(customer_id, 2) = 0",
+        allowed_tables=ALLOWED_TABLES,
+        params={},
+    )
+    assert "%%" in validated.normalized_sql
+    assert "incomplete placeholder" not in (validated.normalized_sql % {})
+
+
+def test_like_wildcard_is_escaped_for_psycopg_pyformat() -> None:
+    validated = validate_sql(
+        "SELECT 1 FROM customer WHERE email LIKE '%@example.com'",
+        allowed_tables=ALLOWED_TABLES,
+        params={},
+    )
+    assert "%%" in validated.normalized_sql
+    assert "%@example.com" in (validated.normalized_sql % {})
+
+
+def test_a_real_named_placeholder_still_substitutes_correctly() -> None:
+    validated = validate_sql(
+        "SELECT 1 FROM customer WHERE customer_id = :id AND mod(customer_id, 2) = 0",
+        allowed_tables=ALLOWED_TABLES,
+        params={"id": 1},
+    )
+    assert validated.normalized_sql % {"id": 42} == (
+        "SELECT 1 FROM customer WHERE customer_id = 42 AND customer_id % 2 = 0"
+    )

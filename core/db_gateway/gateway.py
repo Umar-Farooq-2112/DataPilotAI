@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
 from core.common.audit import record_audit
 from core.common.ids import new_id
-from core.common.secrets import SecretsStore
+from core.common.secrets import Secret, SecretNotFound, SecretsDecryptError, SecretsStore
 from core.common.settings import Settings, get_settings
 from core.common.tenancy import get_tenant_id, tenant_select
 from core.connectors.base import Limits, ResultSet, SchemaSnapshot
@@ -42,6 +42,12 @@ class ConnectionNotFound(LookupError):
 
 class ConnectionHasAgents(RuntimeError):
     """Raised by `delete_connection` when one or more agents still reference the connection."""
+
+
+class ConnectionCredentialsUnavailable(RuntimeError):
+    """Raised when a connection's stored login secret can't be read (missing from the secrets
+    store, or undecryptable with the configured master key) -- never when the customer database
+    itself is unreachable, which is a different, connector-level failure."""
 
 
 def _secret_ref(connection_id: str, kind: str) -> str:
@@ -169,6 +175,19 @@ async def _materialize_root_cert(connection_id: str, pem_text: str) -> str:
     return str(path)
 
 
+async def _get_login_secret(secrets: SecretsStore, ref: str, *, kind: str) -> Secret:
+    """Wraps `secrets.get` so a missing or undecryptable login secret becomes a clear, typed
+    `ConnectionCredentialsUnavailable` instead of leaking `SecretNotFound`/`SecretsDecryptError`
+    (a bare `KeyError`/`RuntimeError`) up to callers that don't know this module's internals."""
+    try:
+        return await secrets.get(ref)
+    except (SecretNotFound, SecretsDecryptError) as exc:
+        raise ConnectionCredentialsUnavailable(
+            f"this connection's stored {kind} login could not be read ({exc.__class__.__name__}); "
+            "re-test the connection after re-entering its credentials, or delete and recreate it"
+        ) from exc
+
+
 async def build_read_only_connector(
     secrets: SecretsStore, connection: Connection
 ) -> PostgresConnector:
@@ -176,7 +195,7 @@ async def build_read_only_connector(
     requested, let alone loaded, even if the connection has one. Used for practice-copy source
     reads (`core/engine/dbcontext.py`'s `create_practice_copy`), which must never touch
     `write_secret_ref`."""
-    read_secret = await secrets.get(connection.read_secret_ref)
+    read_secret = await _get_login_secret(secrets, connection.read_secret_ref, kind="read")
     read_user, read_password = _decode_login(read_secret.reveal())
     config = PostgresConnectionConfig(
         connection_id=connection.id,
@@ -195,19 +214,19 @@ async def build_connector(
 ) -> PostgresConnector:
     """Builds a `PostgresConnector` for `connection`. Credentials come from the secrets store,
     never from the `connections` row itself (R2)."""
-    read_secret = await secrets.get(connection.read_secret_ref)
+    read_secret = await _get_login_secret(secrets, connection.read_secret_ref, kind="read")
     read_user, read_password = _decode_login(read_secret.reveal())
 
     write_user: str | None = None
     write_password: str | None = None
     if connection.write_secret_ref:
-        write_secret = await secrets.get(connection.write_secret_ref)
+        write_secret = await _get_login_secret(secrets, connection.write_secret_ref, kind="write")
         write_user, write_password = _decode_login(write_secret.reveal())
 
     cert_path: str | None = None
     cert_ref = _secret_ref(connection.id, "ssl_root_cert")
     if await secrets.exists(cert_ref):
-        cert_secret = await secrets.get(cert_ref)
+        cert_secret = await _get_login_secret(secrets, cert_ref, kind="SSL root cert")
         cert_path = await _materialize_root_cert(connection.id, cert_secret.reveal())
 
     config = PostgresConnectionConfig(

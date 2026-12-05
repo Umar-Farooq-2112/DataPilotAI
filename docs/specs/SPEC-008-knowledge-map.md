@@ -58,7 +58,10 @@ One call per table (columns batched when a table has more than 60). Produces `ta
 (`description`, `semantic_type` in `id|money|quantity|percentage|status|category|timestamp|date|email|phone|name|address|url|
 text|boolean|json|other`, `unit` optional, `pii` bool, `enum_labels` optional). Prompts live in versioned files under
 `core/analyzer/prompts/`, treat all database text as data, include only statistics and policy-allowed samples, and ask for
-`confidence`. Each item stores the evidence used (stats keys, not raw values).
+`confidence`. Each item stores the evidence used (stats keys, not raw values). A table whose call never produces valid
+output within the repair budget (an LLM is not perfectly reliable, especially on a wide table) is reported in a separate
+`failed: [{table, error}]` list rather than failing the whole analysis - every other table's meanings are still produced
+and persisted.
 
 **R6 Relationships** (`kb_relationships`, no model). Declared foreign keys become items with confidence 1.0
 (`source: declared`). Inferred ones: candidate column pairs where names match a pattern (`<table>_id`, `<table>_<pk>`,
@@ -101,7 +104,9 @@ Miners (all verified with bounded queries; only rules that pass are suggested):
   Suggest when the comparison holds on >= 99.5% of non-null pairs (support >= 100). A rule with violations > 0 is suggested with
   `soft: true` and its violation evidence; a rule with 0 violations is `soft: false`.
 Deterministic code generates and checks candidates; the model (`small` tier) only writes the one-sentence explanation of each
-rule. Confidence: `1 - violation_rate`, scaled by `min(1, support / 1000)`.
+rule. Confidence: `1 - violation_rate`, scaled by `min(1, support / 1000)`. A rule whose explanation call never produces valid
+output within the repair budget keeps the rule itself (still correct, still mined deterministically) with `explanation: null`,
+rather than failing the whole analysis over one unexplained rule.
 
 **R8 Trends** (`kb_trends`, no model for the numbers). For each table with estimated rows >= 100 and a candidate timestamp
 column (preference: `created_at`, `order_date`, `timestamp`, `date`, else the date-like column with the widest range and fewest

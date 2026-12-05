@@ -109,3 +109,107 @@ def test_sibling_tables_share_parent_join_directly() -> None:
     assert any(
         "public.shipments" in j and "public.payments" in j and "orders" not in j for j in joins
     )
+
+
+def test_sibling_tables_sharing_two_parents_generate_each_comparison_once() -> None:
+    """Reproduces a real bug (found mining rules end to end against Pagila): the payment
+    partitions each reference customer, rental AND staff, so two siblings sharing more than one
+    parent had their shared money/date columns compared once per shared parent - identical
+    candidates whose persisted rule subject doesn't encode which join was used, so the duplicates
+    collided on knowledge_items' unique constraint ("duplicate key value violates unique
+    constraint ... already exists") when kb_persist tried to write both."""
+    payment_a = _table("payment_p2022_01", ("customer_id", "rental_id", "amount"))
+    payment_b = _table("payment_p2022_02", ("customer_id", "rental_id", "amount"))
+    customer = _table("customer", ("id",))
+    rental = _table("rental", ("id",))
+    rels = [
+        Relationship(
+            source="declared",
+            child_table="public.payment_p2022_01",
+            child_columns=["customer_id"],
+            parent_table="public.customer",
+            parent_columns=["id"],
+            confidence=1.0,
+        ),
+        Relationship(
+            source="declared",
+            child_table="public.payment_p2022_02",
+            child_columns=["customer_id"],
+            parent_table="public.customer",
+            parent_columns=["id"],
+            confidence=1.0,
+        ),
+        Relationship(
+            source="declared",
+            child_table="public.payment_p2022_01",
+            child_columns=["rental_id"],
+            parent_table="public.rental",
+            parent_columns=["id"],
+            confidence=1.0,
+        ),
+        Relationship(
+            source="declared",
+            child_table="public.payment_p2022_02",
+            child_columns=["rental_id"],
+            parent_table="public.rental",
+            parent_columns=["id"],
+            confidence=1.0,
+        ),
+    ]
+    profiles = {
+        "public.payment_p2022_01": _profile(
+            "public.payment_p2022_01", [_col("amount")], money=["amount"]
+        ),
+        "public.payment_p2022_02": _profile(
+            "public.payment_p2022_02", [_col("amount")], money=["amount"]
+        ),
+        "public.customer": _profile("public.customer", [], money=[]),
+        "public.rental": _profile("public.rental", [], money=[]),
+    }
+    candidates = miners.candidates_cross_table_comparison(
+        [payment_a, payment_b, customer, rental], rels, profiles
+    )
+    keys = [(c.left_table, c.left_column, c.op, c.right_table, c.right_column) for c in candidates]
+    assert len(keys) == len(set(keys))
+
+
+def test_sibling_tables_never_pair_a_money_column_against_a_date_column() -> None:
+    """Reproduces a real bug (found mining rules end to end against Pagila): a sibling table with
+    both a money-like and a date-like column had its two candidate-column lists combined before
+    being cross-producted, pairing a money column on one side against a date column on the other
+    - the generated SQL then 500'd with "operator does not exist: numeric <= timestamp with time
+    zone"."""
+    payment = _table("payment", ("rental_id", "amount", "payment_date"))
+    rental = _table("rental", ("rental_id", "return_date"))
+    customer = _table("customer", ("id",))
+    rel_payment = Relationship(
+        source="declared",
+        child_table="public.payment",
+        child_columns=["rental_id"],
+        parent_table="public.customer",
+        parent_columns=["id"],
+        confidence=1.0,
+    )
+    rel_rental = Relationship(
+        source="declared",
+        child_table="public.rental",
+        child_columns=["rental_id"],
+        parent_table="public.customer",
+        parent_columns=["id"],
+        confidence=1.0,
+    )
+    profiles = {
+        "public.payment": _profile(
+            "public.payment",
+            [_col("amount"), _col("payment_date", "date")],
+            money=["amount"],
+        ),
+        "public.rental": _profile("public.rental", [_col("return_date", "date")], money=[]),
+        "public.customer": _profile("public.customer", [], money=[]),
+    }
+    candidates = miners.candidates_cross_table_comparison(
+        [payment, rental, customer], [rel_payment, rel_rental], profiles
+    )
+    columns_used = {(c.left_column, c.right_column) for c in candidates}
+    assert ("amount", "return_date") not in columns_used
+    assert ("return_date", "amount") not in columns_used

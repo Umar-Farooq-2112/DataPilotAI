@@ -281,7 +281,26 @@ async def execute_claimed_step(
             )
             connection = await _load_connection(session, run)
 
-        block = _block_instance(node_entry.type)
+        try:
+            block = _block_instance(node_entry.type)
+        except KeyError:
+            # Fail closed (CLAUDE.md): an unregistered node type must fail this step with a clear
+            # error, not raise past every try/except here, which previously crashed this whole
+            # function with an uncaught `KeyError` -- the caller (`apps/worker/main.py`'s
+            # `step_runner_loop`) only logs and moves on, so the step stayed "running" forever and
+            # got silently re-claimed and re-crashed every lease interval instead of ever failing.
+            await _fail_attempt(
+                session_factory,
+                step_id=step.id,
+                run_id=run.id,
+                attempt_id=attempt_id,
+                exc=NonRetryableError(
+                    f"node type {node_entry.type!r} is not registered with the worker",
+                    code="unknown_node_type",
+                ),
+                retryable=False,
+            )
+            return
         config = node_spec.config_model.model_validate(node_entry.config)
 
         side_effect_runner = build_side_effect_runner(
@@ -339,6 +358,8 @@ async def execute_claimed_step(
 
         try:
             with (
+                tenant_context(step.tenant_id),
+                log_context(tenant_id=step.tenant_id, run_id=step.run_id, step_id=step.id),
                 run_span(run.id, kind=run.kind, mode=run.mode, trace_context=run.trace_context),
                 step_span(step.id, node_type=step.node_type, attempt=step.attempt),
             ):
@@ -389,6 +410,7 @@ async def execute_claimed_step(
 
 
 def _block_instance(node_type: str) -> Any:
+    from core.analyzer import nodes as kb_nodes
     from core.blocks import (
         ai_step,
         approval,
@@ -415,6 +437,19 @@ def _block_instance(node_type: str) -> Any:
         "notify": notify.NotifyBlock,
         "_practice_prepare": practice_prepare.PracticePrepareBlock,
         "transform": transform.TransformBlock,
+        # SPEC-008's analysis workflow (`core/analyzer/workflow.py`) is built in code, not
+        # user-authored, but it still runs through this same dispatch -- these were missing
+        # entirely, so every `kb_snapshot` step (the first node of every analysis run) raised an
+        # uncaught `KeyError` outside this function's caller's try/except, leaving the run stuck
+        # "running" forever instead of failing with a visible error (see runner.py's
+        # `execute_claimed_step`, which only wraps `block.run(...)`, not `_block_instance(...)`).
+        "kb_snapshot": kb_nodes.KbSnapshotBlock,
+        "kb_profile_table": kb_nodes.KbProfileTableBlock,
+        "kb_meanings": kb_nodes.KbMeaningsBlock,
+        "kb_relationships": kb_nodes.KbRelationshipsBlock,
+        "kb_rules": kb_nodes.KbRulesBlock,
+        "kb_trends": kb_nodes.KbTrendsBlock,
+        "kb_persist": kb_nodes.KbPersistBlock,
     }
     if node_type in mapping:
         return mapping[node_type]()
