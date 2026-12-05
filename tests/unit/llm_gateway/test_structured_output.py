@@ -6,6 +6,7 @@ from core.llm_gateway.structured_output import (
     NoJSONFound,
     extract_first_json_value,
     instruction_suffix,
+    make_strict,
     repair_message,
     strip_code_fences,
     validate,
@@ -65,3 +66,72 @@ def test_repair_message_lists_every_error() -> None:
     msg = repair_message(["a: bad", "b: also bad"])
     assert "a: bad" in msg
     assert "b: also bad" in msg
+
+
+# make_strict (reproduces a real bug: kb_meanings' hand-written RESPONSE_SCHEMA, same as every
+# other hand-written schema in the codebase, has optional properties and no
+# `additionalProperties: false` - a real Azure/OpenAI call 400'd immediately with "strict" mode
+# before the model ever ran, since OpenAI/Azure require every property required and
+# additionalProperties: false at every object level).
+NON_STRICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "table": {
+            "type": "object",
+            "properties": {
+                "description": {"type": "string"},
+                "role": {"type": "string", "enum": ["fact", "dimension"]},
+            },
+            "required": ["description", "role"],
+        },
+        "columns": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "unit": {"type": "string"},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    "required": ["table", "columns"],
+}
+
+
+def test_make_strict_sets_additional_properties_false_at_every_object_level() -> None:
+    strict = make_strict(NON_STRICT_SCHEMA)
+    assert strict["additionalProperties"] is False
+    assert strict["properties"]["table"]["additionalProperties"] is False
+    assert strict["properties"]["columns"]["items"]["additionalProperties"] is False
+
+
+def test_make_strict_requires_every_property_including_originally_optional_ones() -> None:
+    strict = make_strict(NON_STRICT_SCHEMA)
+    assert set(strict["properties"]["columns"]["items"]["required"]) == {"name", "unit"}
+
+
+def test_make_strict_widens_a_previously_optional_propertys_type_to_admit_null() -> None:
+    strict = make_strict(NON_STRICT_SCHEMA)
+    unit = strict["properties"]["columns"]["items"]["properties"]["unit"]
+    assert unit["type"] == ["string", "null"]
+
+
+def test_make_strict_leaves_an_originally_required_propertys_type_untouched() -> None:
+    strict = make_strict(NON_STRICT_SCHEMA)
+    name = strict["properties"]["columns"]["items"]["properties"]["name"]
+    assert name["type"] == "string"
+
+
+def test_make_strict_is_idempotent_on_an_already_strict_schema() -> None:
+    once = make_strict(NON_STRICT_SCHEMA)
+    assert make_strict(once) == once
+
+
+def test_make_strict_does_not_mutate_the_input_schema() -> None:
+    import copy
+
+    original = copy.deepcopy(NON_STRICT_SCHEMA)
+    make_strict(NON_STRICT_SCHEMA)
+    assert NON_STRICT_SCHEMA == original

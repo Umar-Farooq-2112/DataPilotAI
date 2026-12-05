@@ -1011,6 +1011,101 @@
         "title": "DecideBody",
         "type": "object"
       },
+      "DraftToolsRequest": {
+        "additionalProperties": false,
+        "description": "`POST /v1/mcp-endpoints/draft-tools` (SPEC-017 R1): no database write.",
+        "properties": {
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "existing_endpoint_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Endpoint Id"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "tables": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tables"
+          }
+        },
+        "required": [
+          "connection_id",
+          "prompt"
+        ],
+        "title": "DraftToolsRequest",
+        "type": "object"
+      },
+      "DraftToolsResponse": {
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/FailedDraftOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "tables_used": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tables Used",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolOut"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tools",
+          "tables_used",
+          "failed"
+        ],
+        "title": "DraftToolsResponse",
+        "type": "object"
+      },
+      "FailedDraftOut": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "intent": {
+            "title": "Intent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "intent",
+          "error"
+        ],
+        "title": "FailedDraftOut",
+        "type": "object"
+      },
       "GenerateRequest": {
         "properties": {
           "connection_id": {
@@ -1854,6 +1949,20 @@
               }
             ],
             "title": "Tool Enabled"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ToolIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
           }
         },
         "title": "McpEndpointPatchRequest",
@@ -3536,7 +3645,7 @@
       },
       "ToolIn": {
         "additionalProperties": false,
-        "description": "A hand-written or suggestion-derived write tool, as given to `POST /v1/mcp-endpoints`.",
+        "description": "A hand-written, suggestion-derived, or drafted (SPEC-017) tool, as given to\n`POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`. `kind` defaults to `\"write\"` so\nevery existing caller that omits it keeps its exact previous behavior (SPEC-017 R4).",
         "properties": {
           "columns": {
             "items": {
@@ -3547,6 +3656,15 @@
           },
           "description": {
             "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "default": "write",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "name": {
@@ -5849,6 +5967,39 @@
       }
     },
     "/v1/llm/providers/{name}": {
+      "delete": {
+        "operationId": "delete_provider_v1_llm_providers__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Provider",
+        "tags": [
+          "llm"
+        ]
+      },
       "put": {
         "operationId": "put_provider_v1_llm_providers__name__put",
         "parameters": [
@@ -6119,6 +6270,48 @@
           }
         },
         "summary": "Create Mcp Endpoint",
+        "tags": [
+          "mcp-endpoints"
+        ]
+      }
+    },
+    "/v1/mcp-endpoints/draft-tools": {
+      "post": {
+        "description": "SPEC-017 R1: no database write, no audit row -- drafts are reviewed and only ever applied\nthrough the existing, unchanged `POST /v1/mcp-endpoints` (R4) or `PATCH .../{id}` (R5).",
+        "operationId": "draft_mcp_tools_route_v1_mcp_endpoints_draft_tools_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftToolsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftToolsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Mcp Tools Route",
         "tags": [
           "mcp-endpoints"
         ]

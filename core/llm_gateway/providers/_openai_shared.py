@@ -107,6 +107,10 @@ def build_response_format(
 ) -> dict[str, Any] | openai.NotGiven:
     if req.response_schema is None or structured_output != "native":
         return openai.NOT_GIVEN
+    # `req.response_schema` already satisfies strict mode by the time it reaches here: the gateway
+    # (`core.llm_gateway.gateway.ModelGateway.generate`) normalizes it through `make_strict` first,
+    # using that same normalized schema for the post-call validation too - not repeated here, so
+    # there's exactly one place a hand-written schema gets tightened for strict mode.
     return {
         "type": "json_schema",
         "json_schema": {"name": "response", "schema": req.response_schema, "strict": True},
@@ -238,7 +242,11 @@ async def run_health_check(client: AsyncOpenAI, *, model: str) -> ProviderHealth
         await client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": "ping"}],
-            max_completion_tokens=1,
+            # A reasoning model (o1/o3/gpt-5-*) spends completion tokens on hidden reasoning
+            # before any visible output, so `max_completion_tokens=1` 400s with
+            # "Could not finish the message ... model output limit was reached" even on a
+            # perfectly healthy connection. 16 is enough headroom for that while staying cheap.
+            max_completion_tokens=16,
         )
         return ProviderHealth(ok=True, latency_ms=int((time.monotonic() - start) * 1000))
     except Exception as exc:  # noqa: BLE001 - health must never raise

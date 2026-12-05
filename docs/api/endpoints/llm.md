@@ -41,6 +41,30 @@ None beyond the standard envelope (`401 unauthenticated` if the admin dependency
 ### Notes
 Keys are write-only: `config` never contains `api_key` or `api_key_ref`.
 
+## DELETE /v1/llm/providers/{name}
+
+**Purpose:** remove one configured provider by name.
+**Auth:** admin.
+**Idempotency:** not naturally idempotent (a second call 404s); no `Idempotency-Key` needed for a
+delete-by-name.
+**Side effects:** deletes the `llm_providers` row; deletes its secret (`secret://llm/<name>`) from
+the secrets store if `api_key_ref` was set; writes an audit row; invalidates the gateway's cached
+routes for the tenant (R2). `model_routes` rows naming this provider are left as-is (`provider_name`
+is a plain string, not a foreign key - SPEC-004 R4) and will simply fail to resolve at call time.
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | name | string | yes | | The provider's name. |
+
+### Response 204
+No body.
+
+### Errors
+| HTTP | code | When | Client should |
+| --- | --- | --- | --- |
+| 404 | not_found | no provider with that name | check the name |
+
 ## PUT /v1/llm/providers/{name}
 
 **Purpose:** create or update one provider by name.
@@ -54,9 +78,9 @@ routes for the tenant (R2).
 ### Request
 | Where | Name | Type | Required | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
-| path | name | string | yes | | The provider's name. |
+| path | name | string | yes | `^[a-z0-9_-]+$` (it becomes `secret://llm/<name>`) | The provider's name. |
 | body | kind | string | yes | one of the 7 registered kinds | |
-| body | config | object | no | validated against the kind's config model | Non-secret config. |
+| body | config | object | no | validated against the kind's config model | Non-secret config. Every kind accepts an optional `model` (for `azure_openai`, the deployment name) used only by the health check below; a route's own `model` is unaffected. |
 | body | api_key | string | no | | Write-only; stored via the secrets store, never echoed back. |
 | body | enabled | boolean | no | default `true` | |
 
@@ -81,7 +105,7 @@ logic, which returns `400`): `{"detail": [...]}` (Pydantic's per-field error lis
 ### Errors
 | HTTP | code | When | Client should |
 | --- | --- | --- | --- |
-| 400 | validation_failed | unknown `kind`, or `config` fails that kind's schema | fix the request |
+| 400 | validation_failed | `name` isn't `^[a-z0-9_-]+$`, `kind` is unknown, or `config` fails that kind's schema | fix the request |
 
 ### Notes
 `has_key` is `true` immediately after a successful call with `api_key` set; the key itself is

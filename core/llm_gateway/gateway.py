@@ -39,6 +39,7 @@ from core.llm_gateway.structured_output import (
     NoJSONFound,
     extract_first_json_value,
     instruction_suffix,
+    make_strict,
     repair_message,
     validate,
 )
@@ -58,6 +59,15 @@ from core.llm_gateway.types import (
 from core.observability import metrics
 from core.observability.logging import get_logger
 from core.observability.tracing import llm_call_span
+
+# Kinds whose adapter sends `response_schema` under OpenAI/Azure "strict" JSON-schema mode
+# (`core.llm_gateway.providers._openai_shared.build_response_format`), which requires
+# `additionalProperties: false` and every property `required` at every object level - a
+# hand-written schema (every one in this codebase predates strict mode) almost never satisfies
+# that unassisted, so the gateway normalizes through `make_strict` before it ever reaches the
+# adapter. Gated to these three kinds (not Gemini, whose native structured output has no such
+# requirement) so a provider that doesn't need the rewrite doesn't get a needlessly widened schema.
+_STRICT_JSON_SCHEMA_KINDS = frozenset({"openai", "azure_openai", "openai_compatible"})
 
 logger = get_logger(__name__)
 
@@ -467,12 +477,21 @@ class LLMGateway:
                     )
                     return cached
 
+            # The schema actually used to validate the reply (below): for most paths this is just
+            # `req.response_schema`, but strict-JSON-schema kinds get the normalized version here
+            # too, so the model is never held to a validation schema stricter than what it was
+            # actually asked (and forced, by strict mode) to produce.
+            validation_schema = req.response_schema
             if needs_schema and caps.structured_output == "emulated":
                 assert req.response_schema is not None
                 augmented_system = (req.system or "") + instruction_suffix(req.response_schema)
                 outgoing = outgoing.model_copy(
                     update={"system": augmented_system, "response_schema": None}
                 )
+            elif needs_schema and provider_kind in _STRICT_JSON_SCHEMA_KINDS:
+                assert req.response_schema is not None
+                validation_schema = make_strict(req.response_schema)
+                outgoing = outgoing.model_copy(update={"response_schema": validation_schema})
 
             async def _attempt(
                 p: ModelProvider = provider, o: GenerateRequest = outgoing
@@ -502,7 +521,7 @@ class LLMGateway:
                     provider_kind=provider_kind,
                     outgoing=outgoing,
                     response=response,
-                    schema=req.response_schema,  # type: ignore[arg-type]
+                    schema=validation_schema,  # type: ignore[arg-type]
                     tenant_id=tenant_id,
                     context=req.context,
                 )

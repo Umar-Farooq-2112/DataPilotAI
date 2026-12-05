@@ -18,6 +18,8 @@ class OpenAIConfig(BaseModel):
     """`kind: openai`."""
 
     base_url: str | None = None
+    model: str | None = None
+    """Default model id this provider's health check calls; a route's own `model` is unaffected."""
 
 
 class AzureOpenAIConfig(BaseModel):
@@ -25,14 +27,23 @@ class AzureOpenAIConfig(BaseModel):
 
     endpoint: str
     api_version: str
+    model: str | None = None
+    """The deployment name this provider's health check calls; a route's own `model` is
+    unaffected."""
 
 
 class AnthropicConfig(BaseModel):
     """`kind: anthropic`."""
 
+    model: str | None = None
+    """Default model id this provider's health check calls; a route's own `model` is unaffected."""
+
 
 class GeminiConfig(BaseModel):
     """`kind: gemini`."""
+
+    model: str | None = None
+    """Default model id this provider's health check calls; a route's own `model` is unaffected."""
 
 
 class DeclaredCapabilities(BaseModel):
@@ -49,6 +60,8 @@ class OpenAICompatibleConfig(BaseModel):
     """`kind: openai_compatible`. Any server speaking the OpenAI chat API."""
 
     base_url: str
+    model: str | None = None
+    """The model id this provider's health check calls; a route's own `model` is unaffected."""
     capabilities: DeclaredCapabilities = Field(default_factory=DeclaredCapabilities)
 
 

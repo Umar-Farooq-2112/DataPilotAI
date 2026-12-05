@@ -250,4 +250,8 @@ class GeminiProvider:
 
 
 def build(name: str, config: GeminiConfig, api_key: str | None) -> GeminiProvider:
-    return GeminiProvider(name=name, _client=genai.Client(api_key=api_key))
+    return GeminiProvider(
+        name=name,
+        _client=genai.Client(api_key=api_key),
+        _health_model=config.model or "gemini-2.5-flash",
+    )

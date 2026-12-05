@@ -1,5 +1,6 @@
 """LLM provider/route/price settings and a one-click test call (R7): docs/api/endpoints/llm.md."""
 
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -20,6 +21,11 @@ from core.llm_gateway.models import CostEntry, LlmProvider, ModelPrice, ModelRou
 from core.llm_gateway.types import CallContext, GenerateRequest, Message, TextPart
 
 router = APIRouter(prefix="/v1/llm", tags=["llm"])
+
+# A provider's name becomes a secret reference (`secret://llm/<name>`, see put_provider below),
+# so it's constrained to that reference format's charset up front with a clear 400 - otherwise an
+# invalid name (spaces, uppercase, ...) reaches `validate_ref` and surfaces as an opaque 500.
+PROVIDER_NAME_RE = re.compile(r"^[a-z0-9_-]+$")
 
 TIERS: tuple[str, ...] = ("small", "mid", "top", "decide")
 # Only these provider kinds ever expose a native `decide` capability (R3); used to validate routes
@@ -99,6 +105,12 @@ async def list_providers(
 async def put_provider(
     name: str, body: ProviderIn, tenant_id: Annotated[str, Depends(current_tenant_id)]
 ) -> ProviderOut:
+    if not PROVIDER_NAME_RE.match(name):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "name must contain only lowercase letters, numbers, underscores or hyphens "
+            "(no spaces or uppercase letters)",
+        )
     if body.kind not in PROVIDER_CONFIG_MODELS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"unknown provider kind: {body.kind!r}")
     try:
@@ -149,6 +161,37 @@ async def put_provider(
         out = _provider_out(row)
     get_gateway().invalidate_routes(tenant_id)
     return out
+
+
+@router.delete("/providers/{name}", status_code=204, dependencies=[Depends(require_admin)])
+async def delete_provider(name: str, tenant_id: Annotated[str, Depends(current_tenant_id)]) -> None:
+    async with session_scope() as session:
+        row = (
+            (
+                await session.execute(
+                    select(LlmProvider).where(
+                        LlmProvider.tenant_id == tenant_id, LlmProvider.name == name
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no provider named {name!r}")
+        if row.api_key_ref:
+            await _secrets().delete(row.api_key_ref)
+        await session.delete(row)
+        await record_audit(
+            session,
+            actor="system:api",
+            action="llm_provider.delete",
+            subject_type="llm_provider",
+            subject_id=name,
+            details={},
+        )
+        await session.commit()
+    get_gateway().invalidate_routes(tenant_id)
 
 
 @router.post(

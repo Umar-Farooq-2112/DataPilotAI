@@ -55,4 +55,4 @@ class OpenAIProvider:
 
 def build(name: str, config: OpenAIConfig, api_key: str | None) -> OpenAIProvider:
     client = AsyncOpenAI(api_key=api_key, base_url=config.base_url)
-    return OpenAIProvider(name=name, _client=client)
+    return OpenAIProvider(name=name, _client=client, _health_model=config.model or "gpt-4o-mini")

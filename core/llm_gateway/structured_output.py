@@ -91,3 +91,39 @@ def repair_message(errors: list[str]) -> str:
         "Your previous reply did not match the required JSON Schema. Validation errors:\n"
         f"{joined}\n\nReply again with ONLY corrected JSON matching the schema."
     )
+
+
+def make_strict(schema: dict[str, Any]) -> dict[str, Any]:
+    """Recursively rewrites a JSON Schema so it satisfies OpenAI/Azure "strict" structured-output
+    mode: every object gets `additionalProperties: false` and every one of its properties listed
+    in `required`; a property that wasn't already required has its type widened to admit `null`
+    (strict mode still requires the key to be present in the reply, just allows a null value).
+
+    Callers hand-write schemas without strict mode in mind (every provider-config model, tool spec
+    or structured-output schema in this codebase predates it), so every adapter that turns on
+    `strict: true` (`core.llm_gateway.providers._openai_shared.build_response_format`) normalizes
+    through this first rather than requiring each caller to hand-satisfy the format itself -
+    fixing a real bug where a hand-written, non-strict schema 400'd before the model ever ran.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    result = dict(schema)
+    if result.get("type") == "object" and isinstance(result.get("properties"), dict):
+        properties: dict[str, Any] = {
+            name: make_strict(prop) for name, prop in result["properties"].items()
+        }
+        required = set(result.get("required", []))
+        for name, prop in properties.items():
+            if name in required or not isinstance(prop, dict):
+                continue
+            prop_type = prop.get("type")
+            if isinstance(prop_type, str) and prop_type != "null":
+                prop["type"] = [prop_type, "null"]
+            elif isinstance(prop_type, list) and "null" not in prop_type:
+                prop["type"] = [*prop_type, "null"]
+        result["properties"] = properties
+        result["required"] = list(properties)
+        result["additionalProperties"] = False
+    if isinstance(result.get("items"), dict):
+        result["items"] = make_strict(result["items"])
+    return result

@@ -60,7 +60,9 @@ def build(name: str, config: AzureOpenAIConfig, api_key: str | None) -> AzureOpe
         api_version=config.api_version,
         api_key=api_key,
     )
-    # Health-checks a deployment; there is no "list deployments" call usable generically, so the
-    # first configured route's deployment name is supplied by the gateway at construction time in
-    # practice. A conservative placeholder keeps the type simple; health() is still safe to call.
-    return AzureOpenAIProvider(name=name, _client=client, _health_deployment="health-check")
+    # Health-checks `config.model` (the deployment name) when set; there is no "list deployments"
+    # call usable generically, so a provider without one falls back to a placeholder that can't
+    # succeed against a real Azure resource - health() is still safe to call either way.
+    return AzureOpenAIProvider(
+        name=name, _client=client, _health_deployment=config.model or "health-check"
+    )

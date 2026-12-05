@@ -243,4 +243,8 @@ class AnthropicProvider:
 
 
 def build(name: str, config: AnthropicConfig, api_key: str | None) -> AnthropicProvider:
-    return AnthropicProvider(name=name, _client=AsyncAnthropic(api_key=api_key))
+    return AnthropicProvider(
+        name=name,
+        _client=AsyncAnthropic(api_key=api_key),
+        _health_model=config.model or "claude-haiku-4-5",
+    )

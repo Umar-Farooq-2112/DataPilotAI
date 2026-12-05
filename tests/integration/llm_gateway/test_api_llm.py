@@ -74,6 +74,16 @@ async def test_put_provider_unknown_kind_is_rejected(client: TestClient, tenant_
     assert resp.status_code == 400
 
 
+async def test_put_provider_invalid_name_is_rejected_cleanly(
+    client: TestClient, tenant_id: str
+) -> None:
+    """A name that can't become `secret://llm/<name>` (spaces, uppercase, ...) must 400 with a
+    clear message, not surface as an opaque 500 from `validate_ref` further down."""
+    resp = client.put("/v1/llm/providers/azure model talha", json={"kind": "azure_openai"})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "validation_failed"
+
+
 async def test_provider_health_check(client: TestClient, tenant_id: str) -> None:
     client.put("/v1/llm/providers/fake2", json={"kind": "fake"})
     resp = client.post("/v1/llm/providers/fake2/health")
@@ -87,6 +97,23 @@ async def test_provider_health_check(client: TestClient, tenant_id: str) -> None
 
 async def test_health_check_unknown_provider_404s(client: TestClient, tenant_id: str) -> None:
     resp = client.post("/v1/llm/providers/does-not-exist/health")
+    assert resp.status_code == 404
+
+
+async def test_delete_provider(client: TestClient, tenant_id: str) -> None:
+    client.put(
+        "/v1/llm/providers/to-delete",
+        json={"kind": "fake", "config": {}, "api_key": "sk-secret"},
+    )
+    resp = client.delete("/v1/llm/providers/to-delete")
+    assert resp.status_code == 204
+
+    resp = client.get("/v1/llm/providers")
+    assert "to-delete" not in [p["name"] for p in resp.json()]
+
+
+async def test_delete_unknown_provider_404s(client: TestClient, tenant_id: str) -> None:
+    resp = client.delete("/v1/llm/providers/does-not-exist")
     assert resp.status_code == 404
 
 

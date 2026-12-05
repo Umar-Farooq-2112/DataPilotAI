@@ -72,5 +72,5 @@ def build(
         max_output_tokens=config.capabilities.max_output_tokens,
     )
     return OpenAICompatibleProvider(
-        name=name, _client=client, _declared=declared, _health_model="health-check"
+        name=name, _client=client, _declared=declared, _health_model=config.model or "health-check"
     )

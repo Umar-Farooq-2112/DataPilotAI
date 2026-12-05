@@ -61,3 +61,30 @@ async def test_valid_first_reply_needs_no_repair() -> None:
     resp = await h.gateway.generate("small", make_request(response_schema=SCHEMA))
     assert resp.parsed == {"answer": "ok"}
     assert len(h.cost_ledger.entries) == 1
+
+
+# Reproduces a real bug (found testing the knowledge-map pipeline end to end against a live Azure
+# gpt-5-mini deployment): the gateway sent an openai-family ("strict" JSON schema) provider a
+# normalized schema (every property forced `required`, optional ones widened to admit `null`) but
+# then validated the reply against the *original*, un-widened schema - so a model forced by strict
+# mode to emit `"optional": null` for a property that was never required always failed validation,
+# exhausting every repair retry no matter what the model replied.
+OPTIONAL_FIELD_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}, "note": {"type": "string"}},
+    "required": ["answer"],
+}
+
+
+async def test_strict_kind_validates_against_the_same_normalized_schema_it_sent() -> None:
+    h = use_fake_gateway()
+    # Re-tag the already-routed "fake" provider as an openai-family kind so the gateway's
+    # strict-JSON-schema normalization branch fires, while still controlling its reply directly.
+    h.route_source.add_provider("fake", h.fake, kind="azure_openai")
+    # Strict mode forces every property present; a model with nothing to put in an originally-
+    # optional field emits `null` for it, exactly like a real strict-mode Azure/OpenAI reply would.
+    h.fake.queue_generate(_raw('{"answer": "ok", "note": null}'))
+
+    resp = await h.gateway.generate("small", make_request(response_schema=OPTIONAL_FIELD_SCHEMA))
+
+    assert resp.parsed == {"answer": "ok", "note": None}
