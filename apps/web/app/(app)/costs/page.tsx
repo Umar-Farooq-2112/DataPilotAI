@@ -242,7 +242,7 @@ export default function CostsPage() {
           {summary.price_coverage_warnings
             .map((w) => `${w.provider}/${w.model}`)
             .join(", ")}{" "}
-          -- <Link href="/settings/models" className="underline">fix in Settings → Models</Link>
+          -- <Link href="/models" className="underline">fix in Models</Link>
         </div>
       )}
 

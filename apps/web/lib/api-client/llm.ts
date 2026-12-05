@@ -29,6 +29,14 @@ export const llm = {
     );
   },
 
+  async deleteProvider(name: string): Promise<void> {
+    unwrap(
+      await apiClient.DELETE("/v1/llm/providers/{name}", {
+        params: { path: { name } },
+      }),
+    );
+  },
+
   async checkHealth(name: string): Promise<HealthOut> {
     return unwrap(
       await apiClient.POST("/v1/llm/providers/{name}/health", {
