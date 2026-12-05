@@ -3,7 +3,9 @@ import { cn } from "@/src/lib/cn";
 export interface FilterPillOption {
   key: string;
   label: string;
-  count: number;
+  /** Omitted when the count isn't cheaply known (e.g. a server-side-filtered list where only the
+   * selected filter's rows are ever fetched) - the pill just has no count badge then. */
+  count?: number;
 }
 
 export interface FilterPillsProps {
@@ -35,14 +37,16 @@ export function FilterPills({ options, value, onChange, className }: FilterPills
             )}
           >
             {opt.label}
-            <span
-              className={cn(
-                "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                active ? "bg-white/20 text-primary-foreground" : "bg-surface-muted text-muted-foreground",
-              )}
-            >
-              {opt.count}
-            </span>
+            {opt.count !== undefined ? (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+                  active ? "bg-white/20 text-primary-foreground" : "bg-surface-muted text-muted-foreground",
+                )}
+              >
+                {opt.count}
+              </span>
+            ) : null}
           </button>
         );
       })}

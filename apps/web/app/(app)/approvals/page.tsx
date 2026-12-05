@@ -3,8 +3,24 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApprovalOut, listApprovals } from "@/lib/api-client/approvals";
+import {
+  Badge,
+  type BadgeTone,
+  EmptyState,
+  ErrorState,
+  FilterPills,
+  PageHeader,
+  Table,
+} from "@/src/components/ui";
 
 const DECIDED_STATUSES = ["approved", "rejected", "expired"];
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
+  expired: "neutral",
+};
 
 interface DbWriteAction {
   table?: string;
@@ -41,7 +57,10 @@ export default function ApprovalsPage() {
                   ),
                 )
               ).flat();
-        if (!cancelled) setApprovals(rows);
+        if (!cancelled) {
+          setApprovals(rows);
+          setError(null);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -60,62 +79,65 @@ export default function ApprovalsPage() {
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="mb-6 text-2xl font-semibold">Approvals</h1>
+      <PageHeader title="Approvals" />
 
-      <div className="mb-4 flex gap-2 text-sm">
-        <button
-          className={`rounded px-3 py-1 ${tab === "pending" ? "bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900" : "border border-zinc-300 dark:border-zinc-700"}`}
-          onClick={() => setTab("pending")}
-        >
-          Pending
-        </button>
-        <button
-          className={`rounded px-3 py-1 ${tab === "decided" ? "bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900" : "border border-zinc-300 dark:border-zinc-700"}`}
-          onClick={() => setTab("decided")}
-        >
-          Decided
-        </button>
-      </div>
+      <FilterPills
+        className="mb-4"
+        value={tab}
+        onChange={(key) => setTab(key as "pending" | "decided")}
+        options={[
+          { key: "pending", label: "Pending" },
+          { key: "decided", label: "Decided" },
+        ]}
+      />
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mb-4">
+          <ErrorState description={error} />
+        </div>
+      ) : null}
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
-            <th className="py-2">Run</th>
-            <th className="py-2">Table</th>
-            <th className="py-2">Rows affected</th>
-            <th className="py-2">Status</th>
-            <th className="py-2">Time left</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(approvals ?? []).map((a) => (
-            <tr
-              key={a.id}
-              className="border-b border-zinc-200 dark:border-zinc-800"
-            >
-              <td className="py-2">
-                <Link href={`/approvals/${a.id}`} className="underline">
+      {approvals !== null && approvals.length === 0 ? (
+        <EmptyState title="No approvals here" />
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "run",
+              header: "Run",
+              render: (a: ApprovalOut) => (
+                <Link href={`/approvals/${a.id}`} className="font-medium text-primary hover:underline">
                   {a.run_id}
                 </Link>
-              </td>
-              <td className="py-2">
-                {(a.action as DbWriteAction).table ?? "—"}
-              </td>
-              <td className="py-2">
-                {(a.preview as WritePreview).affected_count ?? "—"}
-              </td>
-              <td className="py-2">{a.status}</td>
-              <td className="py-2">
-                {a.status === "pending" ? timeLeft(a.expires_at) : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {approvals !== null && approvals.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-500">No approvals here.</p>
+              ),
+            },
+            {
+              key: "table",
+              header: "Table",
+              render: (a: ApprovalOut) => (a.action as DbWriteAction).table ?? "—",
+            },
+            {
+              key: "rows_affected",
+              header: "Rows affected",
+              render: (a: ApprovalOut) => (a.preview as WritePreview).affected_count ?? "—",
+            },
+            {
+              key: "status",
+              header: "Status",
+              render: (a: ApprovalOut) => (
+                <Badge tone={STATUS_TONE[a.status] ?? "neutral"}>{a.status}</Badge>
+              ),
+            },
+            {
+              key: "time_left",
+              header: "Time left",
+              render: (a: ApprovalOut) => (a.status === "pending" ? timeLeft(a.expires_at) : "—"),
+            },
+          ]}
+          rows={approvals ?? []}
+          rowKey={(a) => a.id}
+          isLoading={approvals === null}
+        />
       )}
     </main>
   );

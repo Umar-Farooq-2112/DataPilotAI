@@ -3,44 +3,54 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { listRuns, ListRunsFilters, RunOut } from "@/lib/api-client/runs";
+import {
+  Badge,
+  type BadgeTone,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Select,
+  Table,
+} from "@/src/components/ui";
 
-function StatusBadge({ status }: { status: string }) {
-  const color =
-    status === "succeeded"
-      ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-      : status === "failed"
-        ? "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
-        : status === "cancelled"
-          ? "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-          : "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
-  return (
-    <span className={`rounded px-2 py-0.5 text-xs font-medium ${color}`}>
-      {status}
-    </span>
-  );
-}
+const STATUS_TONE: Record<string, BadgeTone> = {
+  succeeded: "success",
+  failed: "danger",
+  cancelled: "neutral",
+  queued: "primary",
+  running: "primary",
+  waiting_approval: "warning",
+};
 
 export default function RunsPage() {
   const [runs, setRuns] = useState<RunOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<ListRunsFilters>({});
 
-  useEffect(() => {
-    listRuns(filters)
+  function load() {
+    setError(null);
+    return listRuns(filters)
       .then(setRuns)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "failed to load runs"),
       );
+  }
+
+  useEffect(() => {
+    // load() awaits before calling setRuns/setError, so this is a normal fetch-on-mount/
+    // filter-change, not a synchronous cascading render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.status, filters.mode, filters.kind]);
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="mb-6 text-2xl font-semibold">Runs</h1>
+      <PageHeader title="Runs" />
 
-      <div className="mb-4 flex gap-2 text-sm">
-        <select
-          className="input"
+      <div className="mb-4 flex gap-2">
+        <Select
+          className="w-auto"
           value={filters.status ?? ""}
           onChange={(e) =>
             setFilters({ ...filters, status: e.target.value || undefined })
@@ -59,9 +69,9 @@ export default function RunsPage() {
               {s}
             </option>
           ))}
-        </select>
-        <select
-          className="input"
+        </Select>
+        <Select
+          className="w-auto"
           value={filters.mode ?? ""}
           onChange={(e) =>
             setFilters({ ...filters, mode: e.target.value || undefined })
@@ -70,46 +80,43 @@ export default function RunsPage() {
           <option value="">Any mode</option>
           <option value="live">live</option>
           <option value="practice">practice</option>
-        </select>
+        </Select>
       </div>
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mb-4">
+          <ErrorState description={error} onRetry={load} />
+        </div>
+      ) : null}
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
-            <th className="py-2">Run</th>
-            <th className="py-2">Kind</th>
-            <th className="py-2">Mode</th>
-            <th className="py-2">Status</th>
-            <th className="py-2">Started</th>
-            <th className="py-2">Cost</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(runs ?? []).map((r) => (
-            <tr
-              key={r.id}
-              className="border-b border-zinc-200 dark:border-zinc-800"
-            >
-              <td className="py-2">
-                <Link href={`/runs/${r.id}`} className="underline">
+      {runs !== null && runs.length === 0 ? (
+        <EmptyState title="No runs yet" />
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "id",
+              header: "Run",
+              render: (r: RunOut) => (
+                <Link href={`/runs/${r.id}`} className="font-medium text-primary hover:underline">
                   {r.id}
                 </Link>
-              </td>
-              <td className="py-2">{r.kind}</td>
-              <td className="py-2">{r.mode}</td>
-              <td className="py-2">
-                <StatusBadge status={r.status} />
-              </td>
-              <td className="py-2">{r.started_at ?? "—"}</td>
-              <td className="py-2">${r.cost_usd.toFixed(4)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {runs !== null && runs.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-500">No runs yet.</p>
+              ),
+            },
+            { key: "kind", header: "Kind", render: (r: RunOut) => r.kind },
+            { key: "mode", header: "Mode", render: (r: RunOut) => r.mode },
+            {
+              key: "status",
+              header: "Status",
+              render: (r: RunOut) => <Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status}</Badge>,
+            },
+            { key: "started_at", header: "Started", render: (r: RunOut) => r.started_at ?? "—" },
+            { key: "cost", header: "Cost", render: (r: RunOut) => `$${r.cost_usd.toFixed(4)}` },
+          ]}
+          rows={runs ?? []}
+          rowKey={(r) => r.id}
+          isLoading={runs === null}
+        />
       )}
     </main>
   );

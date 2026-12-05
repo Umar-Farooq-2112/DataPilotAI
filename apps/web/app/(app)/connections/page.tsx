@@ -238,7 +238,7 @@ export default function ConnectionsPage() {
             <Button variant="secondary" disabled={saving} onClick={() => handleSave(false)}>
               Save
             </Button>
-            <Button disabled={saving} onClick={() => handleSave(true)}>
+            <Button loading={saving} onClick={() => handleSave(true)}>
               Save and test
             </Button>
           </div>

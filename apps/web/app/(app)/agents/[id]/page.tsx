@@ -13,6 +13,17 @@ import {
   validateWorkflow,
 } from "@/lib/api-client/agents";
 import { listRuns, RunOut } from "@/lib/api-client/runs";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  Skeleton,
+  Table,
+  Textarea,
+} from "@/src/components/ui";
 import { StatusRow } from "@/src/components/ui/StatusRow";
 import { describeSteps } from "@/src/lib/workflow/steps";
 import type { WorkflowDefinition } from "@/src/lib/workflow/types";
@@ -22,6 +33,31 @@ import type { WorkflowDefinition } from "@/src/lib/workflow/types";
 // canvas: the workflow tab's "json"/"versions" sub-tabs, and the runs list.
 type Tab = "workflow" | "runs";
 type WorkflowSubTab = "steps" | "json" | "versions";
+
+const RUN_STATUS_TONE: Record<string, BadgeTone> = {
+  succeeded: "success",
+  failed: "danger",
+  cancelled: "neutral",
+  queued: "primary",
+  running: "primary",
+  waiting_approval: "warning",
+};
+
+/** Splits `describeSteps()`'s flat line list - `"1. node (id)"` steps interleaved with indented
+ * `"— when x →"` condition lines - into steps each carrying their own condition lines, so the
+ * workflow can render as a numbered stepper instead of a monospace text dump. */
+function groupStepLines(lines: string[]): { title: string; conditions: string[] }[] {
+  const steps: { title: string; conditions: string[] }[] = [];
+  for (const line of lines) {
+    const stepMatch = /^\d+\.\s(.+)$/.exec(line);
+    if (stepMatch) {
+      steps.push({ title: stepMatch[1], conditions: [] });
+    } else if (steps.length > 0) {
+      steps[steps.length - 1].conditions.push(line.trim());
+    }
+  }
+  return steps;
+}
 
 export default function AgentDetailPage({
   params,
@@ -140,7 +176,12 @@ export default function AgentDetailPage({
   }
 
   if (!agent) {
-    return <main className="mx-auto max-w-4xl p-8">Loading…</main>;
+    return (
+      <main className="mx-auto max-w-4xl p-8">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="mt-2 h-4 w-72" />
+      </main>
+    );
   }
 
   const publishedDefinition = agent.current_workflow?.definition as
@@ -151,24 +192,32 @@ export default function AgentDetailPage({
     JSON.stringify(publishedDefinition, null, 2) !== draftText
       ? "differs from the published version"
       : "matches the published version";
+  const steps = groupStepLines(describeSteps(agent.current_workflow?.definition));
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="text-2xl font-semibold">{agent.name}</h1>
-      <p className="mt-1 text-sm text-zinc-500">
+      <h1 className="text-2xl font-semibold text-foreground">{agent.name}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
         Status: {agent.status} · Connection: {agent.connection_id}
       </p>
 
-      {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mt-4">
+          <ErrorState description={error} />
+        </div>
+      ) : null}
 
-      <nav className="mt-6 flex gap-4 border-b border-zinc-300 text-sm dark:border-zinc-700">
+      <nav role="tablist" className="mt-6 flex gap-4 border-b border-border text-sm">
         {(["workflow", "runs"] as Tab[]).map((t) => (
           <button
             key={t}
-            className={`-mb-px border-b-2 px-2 py-2 capitalize ${
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={`-mb-px border-b-2 px-2 py-2 capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               tab === t
-                ? "border-black font-medium dark:border-zinc-100"
-                : "border-transparent text-zinc-500"
+                ? "border-primary font-medium text-foreground"
+                : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
             }`}
             onClick={() => setTab(t)}
           >
@@ -182,14 +231,17 @@ export default function AgentDetailPage({
           {/* SPEC-016 R12: the visual canvas is now its own full-page route; "json" stays here as
               the explicit escape hatch, both editing the same in-memory `definition` (R6). */}
           <div className="flex items-center justify-between gap-4">
-            <nav className="flex gap-4 text-sm">
+            <nav role="tablist" className="flex gap-4 text-sm">
               {(["steps", "json", "versions"] as WorkflowSubTab[]).map((t) => (
                 <button
                   key={t}
-                  className={`-mb-px border-b-2 px-2 py-1 capitalize ${
+                  type="button"
+                  role="tab"
+                  aria-selected={workflowSubTab === t}
+                  className={`-mb-px border-b-2 px-2 py-1 capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     workflowSubTab === t
-                      ? "border-black font-medium dark:border-zinc-100"
-                      : "border-transparent text-zinc-500"
+                      ? "border-primary font-medium text-foreground"
+                      : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
                   }`}
                   onClick={() => setWorkflowSubTab(t)}
                 >
@@ -197,45 +249,49 @@ export default function AgentDetailPage({
                 </button>
               ))}
             </nav>
-            <Link
-              href={`/agents/${id}/canvas`}
-              className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-            >
-              Open canvas
+            <Link href={`/agents/${id}/canvas`}>
+              <Button>Open canvas</Button>
             </Link>
           </div>
 
-          {workflowSubTab === "steps" && (
-            <ol className="mt-4 space-y-1 whitespace-pre-wrap font-mono text-xs">
-              {describeSteps(agent.current_workflow?.definition).map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-              {!agent.current_workflow && (
-                <li className="font-sans text-zinc-500">No published workflow yet.</li>
-              )}
-            </ol>
-          )}
+          {workflowSubTab === "steps" &&
+            (steps.length > 0 ? (
+              <ol className="mt-4 space-y-3">
+                {steps.map((step, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface-muted text-xs font-semibold text-foreground">
+                      {i + 1}
+                    </span>
+                    <div>
+                      <p className="font-medium text-foreground">{step.title}</p>
+                      {step.conditions.map((c, j) => (
+                        <p key={j} className="text-xs text-muted-foreground">
+                          {c}
+                        </p>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-4 text-sm text-muted-foreground">No published workflow yet.</p>
+            ))}
 
           {workflowSubTab === "json" && (
             <div className="mt-4">
-              <p className="mb-2 text-xs text-zinc-500">
+              <p className="mb-2 text-xs text-muted-foreground">
                 Draft {publishedDefinition ? diffCount : "(no published version yet)"}.
               </p>
-              <textarea
-                className="input h-80 w-full font-mono text-xs"
+              <Textarea
+                className="h-80 font-mono text-xs"
                 value={draftText}
                 onChange={(e) => handleDraftTextChange(e.target.value)}
                 spellCheck={false}
               />
-              <div className="mt-2 flex gap-2">
-                <button
-                  className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-                  onClick={handleSaveDraft}
-                >
-                  Save draft
-                </button>
-                <button
-                  className="rounded border border-zinc-400 px-4 py-2 text-sm"
+              <div className="mt-2 flex items-center gap-2">
+                <Button onClick={handleSaveDraft}>Save draft</Button>
+                <Button
+                  variant="secondary"
                   onClick={() => {
                     if (!agent.current_workflow) return;
                     setDraftText(JSON.stringify(agent.current_workflow.definition, null, 2));
@@ -243,12 +299,12 @@ export default function AgentDetailPage({
                   }}
                 >
                   Discard
-                </button>
-                {validating && <span className="self-center text-xs text-zinc-500">Validating…</span>}
+                </Button>
+                {validating && (
+                  <span className="text-xs text-muted-foreground">Validating…</span>
+                )}
               </div>
-              {saveMessage && (
-                <p className="mt-2 text-sm text-green-700 dark:text-green-400">{saveMessage}</p>
-              )}
+              {saveMessage && <p className="mt-2 text-sm text-success">{saveMessage}</p>}
               {validation && (
                 <div className="mt-3">
                   {validation.errors.map((e, i) => (
@@ -277,50 +333,64 @@ export default function AgentDetailPage({
             </div>
           )}
 
-          {workflowSubTab === "versions" && (
-            <ul className="mt-4 text-sm">
-              {(versions ?? []).map((v) => (
-                <li
-                  key={v.id}
-                  className="flex items-center justify-between border-b border-zinc-200 py-2 dark:border-zinc-800"
-                >
-                  <span>
-                    v{v.version} — {v.status}
-                    {v.published_at ? ` (published ${v.published_at})` : ""}
-                  </span>
-                  <span className="flex gap-2">
-                    <button className="underline" onClick={() => handleOpenVersion(v)}>
-                      Open
-                    </button>
-                    <button className="underline" onClick={() => handleRestoreAsDraft(v)}>
-                      Restore as new draft
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {workflowSubTab === "versions" &&
+            (versions && versions.length === 0 ? (
+              <EmptyState title="No versions yet" />
+            ) : (
+              <div className="mt-4 space-y-2">
+                {(versions ?? []).map((v) => (
+                  <Card key={v.id} className="flex items-center justify-between">
+                    <span className="text-sm text-foreground">
+                      v{v.version} — {v.status}
+                      {v.published_at ? ` (published ${v.published_at})` : ""}
+                    </span>
+                    <span className="flex gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => handleOpenVersion(v)}>
+                        Open
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleRestoreAsDraft(v)}>
+                        Restore as new draft
+                      </Button>
+                    </span>
+                  </Card>
+                ))}
+              </div>
+            ))}
         </div>
       )}
 
-      {tab === "runs" && (
-        <ul className="mt-6 text-sm">
-          {(runs ?? []).map((r) => (
-            <li
-              key={r.id}
-              className="border-b border-zinc-200 py-2 dark:border-zinc-800"
-            >
-              <Link href={`/runs/${r.id}`} className="underline">
-                {r.id}
-              </Link>{" "}
-              — {r.status}
-            </li>
-          ))}
-          {runs !== null && runs.length === 0 && (
-            <p className="text-zinc-500">No runs yet.</p>
-          )}
-        </ul>
-      )}
+      {tab === "runs" &&
+        (runs !== null && runs.length === 0 ? (
+          <div className="mt-6">
+            <EmptyState title="No runs yet" />
+          </div>
+        ) : (
+          <div className="mt-6">
+            <Table
+              columns={[
+                {
+                  key: "id",
+                  header: "Run",
+                  render: (r: RunOut) => (
+                    <Link href={`/runs/${r.id}`} className="font-medium text-primary hover:underline">
+                      {r.id}
+                    </Link>
+                  ),
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  render: (r: RunOut) => (
+                    <Badge tone={RUN_STATUS_TONE[r.status] ?? "neutral"}>{r.status}</Badge>
+                  ),
+                },
+              ]}
+              rows={runs ?? []}
+              rowKey={(r) => r.id}
+              isLoading={runs === null}
+            />
+          </div>
+        ))}
     </main>
   );
 }

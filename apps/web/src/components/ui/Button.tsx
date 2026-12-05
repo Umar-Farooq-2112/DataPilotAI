@@ -1,6 +1,7 @@
 import { type ButtonHTMLAttributes, forwardRef } from "react";
 
 import { cn } from "@/src/lib/cn";
+import { Spinner } from "./Spinner";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "sm" | "md";
@@ -8,6 +9,9 @@ export type ButtonSize = "sm" | "md";
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Shows a spinner in place of the label and disables clicks, without the button's width
+   * jumping around - children stay rendered (invisible) so the button keeps its size. */
+  loading?: boolean;
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
@@ -29,23 +33,45 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   function Button(
-    { className, variant = "primary", size = "md", type = "button", ...props },
+    {
+      className,
+      variant = "primary",
+      size = "md",
+      type = "button",
+      loading = false,
+      disabled,
+      children,
+      ...props
+    },
     ref,
   ) {
     return (
       <button
         ref={ref}
         type={type}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
         className={cn(
-          "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-150",
-          "disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none",
+          "relative inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-150 active:scale-[0.97]",
+          "disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none disabled:active:scale-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          "motion-reduce:transition-none motion-reduce:active:scale-100",
           VARIANT_CLASSES[variant],
           SIZE_CLASSES[size],
           className,
         )}
         {...props}
-      />
+      >
+        {loading ? (
+          <Spinner className="absolute" label="Working" />
+        ) : null}
+        <span
+          aria-hidden={loading || undefined}
+          className={cn("inline-flex items-center gap-2", loading && "invisible")}
+        >
+          {children}
+        </span>
+      </button>
     );
   },
 );

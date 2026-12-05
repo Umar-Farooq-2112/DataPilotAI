@@ -9,9 +9,26 @@ import {
   markRead,
   type NotificationOut,
 } from "@/lib/api-client/notifications";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  EmptyState,
+  ErrorState,
+  FilterPills,
+  PageHeader,
+  Table,
+} from "@/src/components/ui";
 
 const STATUS_FILTERS = ["all", "unread", "read", "sent", "failed"] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+const STATUS_TONE: Record<string, BadgeTone> = {
+  unread: "primary",
+  read: "neutral",
+  sent: "success",
+  failed: "danger",
+};
 
 function linkFor(n: NotificationOut): string | null {
   const link = n.payload["link"];
@@ -27,6 +44,7 @@ export default function NotificationsPage() {
 
   async function load() {
     try {
+      setError(null);
       const data = await listNotifications(
         filter === "all" ? { limit: 200 } : { status: filter, limit: 200 },
       );
@@ -66,73 +84,76 @@ export default function NotificationsPage() {
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Notifications</h1>
-        <button
-          type="button"
-          onClick={onMarkAllRead}
-          className="rounded px-3 py-1 text-sm border border-zinc-300 dark:border-zinc-700"
-        >
-          Mark all read
-        </button>
-      </div>
+      <PageHeader
+        title="Notifications"
+        actions={
+          <Button variant="secondary" onClick={onMarkAllRead}>
+            Mark all read
+          </Button>
+        }
+      />
 
-      <div className="mb-4 flex gap-2 text-sm">
-        {STATUS_FILTERS.map((status) => (
-          <button
-            key={status}
-            className={`rounded px-3 py-1 ${filter === status ? "bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900" : "border border-zinc-300 dark:border-zinc-700"}`}
-            onClick={() => setFilter(status)}
-          >
-            {status}
-          </button>
-        ))}
-      </div>
+      <FilterPills
+        className="mb-4"
+        value={filter}
+        onChange={(key) => setFilter(key as StatusFilter)}
+        options={STATUS_FILTERS.map((status) => ({
+          key: status,
+          label: status[0].toUpperCase() + status.slice(1),
+        }))}
+      />
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mb-4">
+          <ErrorState description={error} onRetry={load} />
+        </div>
+      ) : null}
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
-            <th className="py-2">Title</th>
-            <th className="py-2">Channel</th>
-            <th className="py-2">Status</th>
-            <th className="py-2">When</th>
-            <th className="py-2"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {(rows ?? []).map((n) => (
-            <tr key={n.id} className="border-b border-zinc-200 dark:border-zinc-800">
-              <td className="py-2">
-                {linkFor(n) ? (
-                  <Link href={linkFor(n) as string} className="underline">
+      {rows !== null && rows.length === 0 ? (
+        <EmptyState title="No notifications here" />
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "title",
+              header: "Title",
+              render: (n: NotificationOut) =>
+                linkFor(n) ? (
+                  <Link href={linkFor(n) as string} className="font-medium text-primary hover:underline">
                     {n.title}
                   </Link>
                 ) : (
                   n.title
-                )}
-              </td>
-              <td className="py-2">{n.channel_type}</td>
-              <td className="py-2">{n.status}</td>
-              <td className="py-2">{new Date(n.created_at).toLocaleString()}</td>
-              <td className="py-2">
-                {n.status === "unread" && (
-                  <button
-                    type="button"
-                    onClick={() => onMarkRead(n.id)}
-                    className="underline"
-                  >
+                ),
+            },
+            { key: "channel", header: "Channel", render: (n: NotificationOut) => n.channel_type },
+            {
+              key: "status",
+              header: "Status",
+              render: (n: NotificationOut) => (
+                <Badge tone={STATUS_TONE[n.status] ?? "neutral"}>{n.status}</Badge>
+              ),
+            },
+            {
+              key: "when",
+              header: "When",
+              render: (n: NotificationOut) => new Date(n.created_at).toLocaleString(),
+            },
+            {
+              key: "actions",
+              header: "",
+              render: (n: NotificationOut) =>
+                n.status === "unread" ? (
+                  <Button variant="ghost" size="sm" onClick={() => onMarkRead(n.id)}>
                     Mark read
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows !== null && rows.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-500">No notifications here.</p>
+                  </Button>
+                ) : null,
+            },
+          ]}
+          rows={rows ?? []}
+          rowKey={(n) => n.id}
+          isLoading={rows === null}
+        />
       )}
     </main>
   );

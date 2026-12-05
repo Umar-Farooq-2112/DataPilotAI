@@ -13,6 +13,16 @@ import {
   listSuggestions,
   refreshSuggestions,
 } from "@/lib/api-client/suggestions";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Select,
+  Textarea,
+} from "@/src/components/ui";
 
 const TERMINAL_STATUSES = ["succeeded", "failed", "cancelled"];
 const POLL_MS = 2_000;
@@ -145,15 +155,15 @@ export default function SuggestionsPage() {
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="mb-6 text-2xl font-semibold">Suggestions</h1>
+      <PageHeader title="Suggestions" />
 
-      <div className="mb-4 flex items-center gap-3 text-sm">
-        <label htmlFor="connection" className="font-medium">
+      <div className="mb-4 flex items-center gap-3">
+        <label htmlFor="connection" className="text-sm font-medium text-foreground">
           Connection
         </label>
-        <select
+        <Select
           id="connection"
-          className="input"
+          className="w-auto"
           value={connectionId}
           onChange={(e) => setConnectionId(e.target.value)}
         >
@@ -162,53 +172,48 @@ export default function SuggestionsPage() {
               {c.name}
             </option>
           ))}
-        </select>
-        <button
-          className="rounded bg-black px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-black"
-          onClick={handleRefresh}
-          disabled={!connectionId || refreshing}
-        >
-          {refreshing ? "Refreshing…" : "Refresh suggestions"}
-        </button>
+        </Select>
+        <Button onClick={handleRefresh} disabled={!connectionId} loading={refreshing}>
+          Refresh suggestions
+        </Button>
       </div>
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mb-4">
+          <ErrorState description={error} />
+        </div>
+      ) : null}
 
-      {connections !== null && connections.length === 0 && (
-        <p className="text-sm text-zinc-500">
-          No connections yet.{" "}
-          <Link href="/connections" className="underline">
-            Add one
-          </Link>{" "}
-          and analyze it first.
-        </p>
-      )}
+      {connections !== null && connections.length === 0 ? (
+        <EmptyState
+          title="No connections yet"
+          description="Add one and analyze it first."
+          action={
+            <Link href="/connections">
+              <Button variant="secondary">Add a connection</Button>
+            </Link>
+          }
+        />
+      ) : null}
 
       <div className="space-y-3">
         {(suggestions ?? []).map((s) => (
-          <div
-            key={s.id}
-            className="rounded border border-zinc-300 p-4 dark:border-zinc-700"
-          >
+          <Card key={s.id}>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <span className="mr-2 rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium uppercase dark:bg-zinc-800">
-                  {s.kind}
-                </span>
-                <span className="font-medium">{s.title}</span>
+                <Badge className="mr-2 uppercase">{s.kind}</Badge>
+                <span className="font-medium text-foreground">{s.title}</span>
                 {s.description && (
-                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-                    {s.description}
-                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">{s.description}</p>
                 )}
                 {s.rationale && (
-                  <p className="mt-1 text-xs text-zinc-500">{s.rationale}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{s.rationale}</p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-2">
                   {evidenceChips(s.evidence).map((chip) => (
                     <span
                       key={chip}
-                      className="rounded bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-900"
+                      className="rounded bg-surface-muted px-2 py-0.5 text-xs text-foreground"
                       title={`score ${s.score?.toFixed(2) ?? "?"} (impact ${s.evidence.impact}, confidence ${s.evidence.confidence}, feasibility ${s.evidence.feasibility})`}
                     >
                       {chip}
@@ -217,53 +222,47 @@ export default function SuggestionsPage() {
                 </div>
               </div>
               <div className="flex shrink-0 gap-2">
-                <button
-                  className="rounded bg-black px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-black"
+                <Button
+                  size="sm"
                   onClick={() => handleBuild(s.id)}
-                  disabled={buildingId === s.id}
+                  loading={buildingId === s.id}
                 >
-                  {buildingId === s.id ? "Building…" : "Build"}
-                </button>
-                <button
-                  className="rounded border border-zinc-400 px-3 py-1.5 text-sm"
-                  onClick={() => handleDismiss(s.id)}
-                >
+                  Build
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => handleDismiss(s.id)}>
                   Dismiss
-                </button>
+                </Button>
               </div>
             </div>
-          </div>
+          </Card>
         ))}
         {suggestions !== null && suggestions.length === 0 && (
-          <p className="text-sm text-zinc-500">
-            No suggestions yet. Analyze this connection, then refresh suggestions.
-          </p>
+          <EmptyState
+            title="No suggestions yet"
+            description="Analyze this connection, then refresh suggestions."
+          />
         )}
       </div>
 
-      <div className="mt-10 rounded border border-zinc-300 p-4 dark:border-zinc-700">
-        <h2 className="mb-2 text-sm font-medium">Ask for something else</h2>
-        <textarea
-          className="input h-20 w-full text-sm"
+      <Card className="mt-10">
+        <h2 className="mb-2 text-sm font-semibold text-foreground">Ask for something else</h2>
+        <Textarea
+          className="h-20"
           placeholder="e.g. Follow up on customers who haven't ordered in 30 days"
           value={request}
           onChange={(e) => setRequest(e.target.value)}
         />
-        <button
-          className="mt-2 rounded bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-black"
-          onClick={handleAsk}
-          disabled={asking || !request.trim()}
-        >
-          {asking ? "Building…" : "Build it"}
-        </button>
+        <Button className="mt-2" onClick={handleAsk} disabled={!request.trim()} loading={asking}>
+          Build it
+        </Button>
 
         {askResult && (
-          <div className="mt-4 space-y-2 text-sm">
-            {askResult.explanation && <p>{askResult.explanation}</p>}
+          <div className="mt-4 space-y-3 text-sm">
+            {askResult.explanation && <p className="text-foreground">{askResult.explanation}</p>}
             {askResult.assumptions && askResult.assumptions.length > 0 && (
-              <div>
-                <p className="font-medium">Assumptions</p>
-                <ul className="list-inside list-disc text-zinc-600 dark:text-zinc-400">
+              <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
+                <p className="font-medium text-foreground">Assumptions</p>
+                <ul className="mt-1 list-inside list-disc text-muted-foreground">
                   {askResult.assumptions.map((a, i) => (
                     <li key={i}>{a}</li>
                   ))}
@@ -271,9 +270,9 @@ export default function SuggestionsPage() {
               </div>
             )}
             {askResult.warnings && askResult.warnings.length > 0 && (
-              <div>
-                <p className="font-medium">Warnings</p>
-                <ul className="list-inside list-disc text-zinc-600 dark:text-zinc-400">
+              <div className="rounded-lg border border-warning/30 bg-warning/5 p-3">
+                <p className="font-medium text-warning">Warnings</p>
+                <ul className="mt-1 list-inside list-disc text-muted-foreground">
                   {askResult.warnings.map((w, i) => (
                     <li key={i}>{w.message}</li>
                   ))}
@@ -281,7 +280,7 @@ export default function SuggestionsPage() {
               </div>
             )}
             {askResult.review && (
-              <p className="text-zinc-600 dark:text-zinc-400">
+              <p className="text-muted-foreground">
                 Review: {askResult.review.satisfies ? "looks right" : "has concerns"}
                 {askResult.review.concerns.length > 0 &&
                   ` — ${askResult.review.concerns.join("; ")}`}
@@ -290,14 +289,14 @@ export default function SuggestionsPage() {
             {askResult.agent_id && (
               <Link
                 href={`/agents/${askResult.agent_id}`}
-                className="inline-block font-medium underline"
+                className="inline-block font-medium text-primary hover:underline"
               >
                 Open the agent
               </Link>
             )}
           </div>
         )}
-      </div>
+      </Card>
     </main>
   );
 }

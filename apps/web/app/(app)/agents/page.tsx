@@ -12,8 +12,20 @@ import {
 import { listConnections } from "@/lib/api-client/connections";
 import type { ConnectionOut } from "@/lib/api-client/connections";
 import { getCosts } from "@/lib/api-client/costs";
-import { EmptyState } from "@/src/components/ui/EmptyState";
-import { FilterPills } from "@/src/components/ui/FilterPills";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  FilterPills,
+  Input,
+  PageHeader,
+  Select,
+  Table,
+  Textarea,
+} from "@/src/components/ui";
 import { SegmentedProgress } from "@/src/components/ui/SegmentedProgress";
 
 /** SPEC-016 R11: the agent list has no existing "N of M steps done" concept, so the segmented
@@ -48,19 +60,10 @@ const EXAMPLE_DEFINITION = {
   edges: [],
 };
 
-function StatusBadge({ status }: { status: string }) {
-  const color =
-    status === "live"
-      ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-      : status === "paused"
-        ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200"
-        : "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300";
-  return (
-    <span className={`rounded px-2 py-0.5 text-xs font-medium ${color}`}>
-      {status}
-    </span>
-  );
-}
+const STATUS_TONE: Record<string, BadgeTone> = {
+  live: "success",
+  paused: "warning",
+};
 
 export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentOut[] | null>(null);
@@ -153,84 +156,73 @@ export default function AgentsPage() {
     }
   }
 
+  const filteredAgents = (agents ?? []).filter(
+    (a) => statusFilter === "all" || a.status === statusFilter,
+  );
+
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Agents</h1>
-        <button
-          className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-          onClick={() => setShowForm((v) => !v)}
-        >
-          {showForm ? "Cancel" : "New agent"}
-        </button>
-      </div>
+      <PageHeader
+        title="Agents"
+        actions={
+          <Button variant={showForm ? "secondary" : "primary"} onClick={() => setShowForm((v) => !v)}>
+            {showForm ? "Cancel" : "New agent"}
+          </Button>
+        }
+      />
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error ? (
+        <div className="mb-4">
+          <ErrorState description={error} />
+        </div>
+      ) : null}
 
-      {showForm && (
-        <div className="mb-8 rounded border border-zinc-300 p-4 dark:border-zinc-700">
+      {showForm ? (
+        <Card className="mb-8">
           <div className="grid grid-cols-2 gap-3">
-            <input
-              className="input"
-              placeholder="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <select
-              className="input"
-              value={connectionId}
-              onChange={(e) => setConnectionId(e.target.value)}
-            >
+            <Input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Select value={connectionId} onChange={(e) => setConnectionId(e.target.value)}>
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="mt-3 flex items-center justify-between">
-            <label className="text-sm font-medium">Workflow JSON</label>
-            <button
-              className="text-xs underline"
-              onClick={() =>
-                setDefinitionText(JSON.stringify(EXAMPLE_DEFINITION, null, 2))
-              }
+            <label className="text-sm font-medium text-foreground">Workflow JSON</label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDefinitionText(JSON.stringify(EXAMPLE_DEFINITION, null, 2))}
             >
               Load example
-            </button>
+            </Button>
           </div>
-          <textarea
-            className="input mt-1 h-64 w-full font-mono text-xs"
+          <Textarea
+            className="mt-1 h-64 font-mono text-xs"
             value={definitionText}
             onChange={(e) => setDefinitionText(e.target.value)}
           />
           {validationErrors && validationErrors.length > 0 && (
-            <ul className="mt-2 list-disc pl-5 text-xs text-red-600">
+            <ul className="mt-2 list-disc pl-5 text-xs text-danger">
               {validationErrors.map((issue, i) => (
                 <li key={i}>
-                  <code>{issue.path || "/"}</code>: {issue.code} —{" "}
-                  {issue.message}
+                  <code>{issue.path || "/"}</code>: {issue.code} — {issue.message}
                 </li>
               ))}
             </ul>
           )}
           <div className="mt-4 flex gap-2">
-            <button
-              className="rounded border border-zinc-400 px-4 py-2 text-sm"
-              onClick={handleValidate}
-            >
+            <Button variant="secondary" onClick={handleValidate}>
               Validate
-            </button>
-            <button
-              disabled={saving || !name || !connectionId}
-              className="rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-              onClick={handleCreate}
-            >
+            </Button>
+            <Button disabled={!name || !connectionId} loading={saving} onClick={handleCreate}>
               Create
-            </button>
+            </Button>
           </div>
-        </div>
-      )}
+        </Card>
+      ) : null}
 
       <FilterPills
         className="mb-4"
@@ -246,66 +238,61 @@ export default function AgentsPage() {
         ]}
       />
 
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-zinc-300 text-left dark:border-zinc-700">
-            <th className="py-2">Name</th>
-            <th className="py-2">Status</th>
-            <th className="py-2">Trigger</th>
-            <th className="py-2">Next run</th>
-            <th className="py-2">Workflow</th>
-            <th className="py-2 text-right">Cost (7d)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(agents ?? [])
-            .filter((a) => statusFilter === "all" || a.status === statusFilter)
-            .map((a) => {
-              const wiring = workflowWiring(a);
-              return (
-                <tr
-                  key={a.id}
-                  className="border-b border-zinc-200 dark:border-zinc-800"
-                >
-                  <td className="py-2">
-                    <Link href={`/agents/${a.id}/canvas`} className="underline">
-                      {a.name}
-                    </Link>
-                  </td>
-                  <td className="py-2">
-                    <StatusBadge status={a.status} />
-                  </td>
-                  <td className="py-2">{a.trigger?.type ?? "—"}</td>
-                  <td className="py-2">{a.trigger?.next_fire_at ?? "—"}</td>
-                  <td className="py-2">
-                    {wiring.total > 0 ? (
-                      <SegmentedProgress total={wiring.total} filled={wiring.filled} />
-                    ) : (
-                      <span className="text-xs text-zinc-500">—</span>
-                    )}
-                  </td>
-                  <td className="py-2 text-right text-xs text-zinc-500">
-                    ${(costByAgent[a.id] ?? 0).toFixed(2)}
-                  </td>
-                </tr>
-              );
-            })}
-        </tbody>
-      </table>
-      {agents !== null && agents.length === 0 && (
+      {agents !== null && agents.length === 0 ? (
         <EmptyState
           title="No agents yet"
           description="Create an agent to wire a workflow up to one of your connections."
         />
+      ) : agents !== null && filteredAgents.length === 0 ? (
+        <EmptyState title="No agents with this status" description="Try a different filter above." />
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "name",
+              header: "Name",
+              render: (a: AgentOut) => (
+                <Link href={`/agents/${a.id}/canvas`} className="font-medium text-primary hover:underline">
+                  {a.name}
+                </Link>
+              ),
+            },
+            {
+              key: "status",
+              header: "Status",
+              render: (a: AgentOut) => (
+                <Badge tone={STATUS_TONE[a.status] ?? "neutral"}>{a.status}</Badge>
+              ),
+            },
+            { key: "trigger", header: "Trigger", render: (a: AgentOut) => a.trigger?.type ?? "—" },
+            {
+              key: "next_run",
+              header: "Next run",
+              render: (a: AgentOut) => a.trigger?.next_fire_at ?? "—",
+            },
+            {
+              key: "workflow",
+              header: "Workflow",
+              render: (a: AgentOut) => {
+                const wiring = workflowWiring(a);
+                return wiring.total > 0 ? (
+                  <SegmentedProgress total={wiring.total} filled={wiring.filled} />
+                ) : (
+                  <span className="text-xs text-muted-foreground">—</span>
+                );
+              },
+            },
+            {
+              key: "cost",
+              header: "Cost (7d)",
+              render: (a: AgentOut) => `$${(costByAgent[a.id] ?? 0).toFixed(2)}`,
+            },
+          ]}
+          rows={filteredAgents}
+          rowKey={(a) => a.id}
+          isLoading={agents === null}
+        />
       )}
-      {agents !== null &&
-        agents.length > 0 &&
-        agents.filter((a) => statusFilter === "all" || a.status === statusFilter).length === 0 && (
-          <EmptyState
-            title="No agents with this status"
-            description="Try a different filter above."
-          />
-        )}
     </main>
   );
 }

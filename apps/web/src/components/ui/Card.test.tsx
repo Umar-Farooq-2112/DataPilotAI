@@ -16,4 +16,16 @@ describe("Card", () => {
     expect(screen.getByText("Connections")).toBeInTheDocument();
     expect(screen.getByText("Your database connections.")).toBeInTheDocument();
   });
+
+  it("only applies hover/clickable affordance classes when interactive", () => {
+    const { rerender } = render(<Card data-testid="card">Plain</Card>);
+    expect(screen.getByTestId("card").className).not.toContain("cursor-pointer");
+
+    rerender(
+      <Card data-testid="card" interactive>
+        Clickable
+      </Card>,
+    );
+    expect(screen.getByTestId("card").className).toContain("cursor-pointer");
+  });
 });

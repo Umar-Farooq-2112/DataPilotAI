@@ -14,6 +14,18 @@ import {
   runQuery,
   testConnection,
 } from "@/lib/api-client/connections";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  CodeBlock,
+  ErrorState,
+  Input,
+  Skeleton,
+  Table,
+  Textarea,
+} from "@/src/components/ui";
 
 type Tab = "test" | "schema" | "query";
 
@@ -38,35 +50,39 @@ GRANT USAGE ON SCHEMA public TO dp_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO dp_reader;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO dp_reader;`;
 
+const CHECK_TONE: Record<"pass" | "warning" | "fail", BadgeTone> = {
+  pass: "success",
+  warning: "warning",
+  fail: "danger",
+};
+
 function CheckRow({ check }: { check: CheckResultOut }) {
   const state = check.is_warning ? "warning" : check.ok ? "pass" : "fail";
-  const color =
-    state === "pass"
-      ? "text-green-700 dark:text-green-400"
-      : state === "warning"
-        ? "text-amber-700 dark:text-amber-400"
-        : "text-red-700 dark:text-red-400";
   return (
-    <li className="border-b border-zinc-200 py-2 dark:border-zinc-800">
-      <div className={`font-medium ${color}`}>
-        {state.toUpperCase()} — {check.name}
+    <Card>
+      <div className="flex items-center gap-2">
+        <Badge tone={CHECK_TONE[state]}>{state.toUpperCase()}</Badge>
+        <span className="font-medium text-foreground">{check.name}</span>
       </div>
-      <div className="text-sm text-zinc-600 dark:text-zinc-400">
-        {check.detail}
-      </div>
+      <p className="mt-1 text-sm text-muted-foreground">{check.detail}</p>
       {!check.ok && FIX_HINTS[check.name] && (
-        <div className="mt-1 text-sm text-zinc-500">
-          Fix: {FIX_HINTS[check.name]}
+        <div className="mt-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">Fix: </span>
+          {FIX_HINTS[check.name]}
           {check.name === "no_table_write_privilege" && (
-            <pre className="mt-2 overflow-x-auto rounded bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
-              {SAFE_ROLE_SQL}
-            </pre>
+            <CodeBlock className="mt-2" code={SAFE_ROLE_SQL} language="sql" />
           )}
         </div>
       )}
-    </li>
+    </Card>
   );
 }
+
+const TAB_LABEL: Record<Tab, string> = {
+  test: "Test results",
+  schema: "Schema",
+  query: "Query",
+};
 
 export default function ConnectionDetailPage({
   params,
@@ -149,7 +165,12 @@ export default function ConnectionDetailPage({
   }
 
   if (!connection) {
-    return <main className="p-8">Loading…</main>;
+    return (
+      <main className="mx-auto max-w-4xl p-8">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="mt-2 h-4 w-96" />
+      </main>
+    );
   }
 
   const tables =
@@ -170,48 +191,49 @@ export default function ConnectionDetailPage({
 
   return (
     <main className="mx-auto max-w-4xl p-8">
-      <h1 className="text-2xl font-semibold">{connection.name}</h1>
-      <p className="mb-6 text-sm text-zinc-500">
+      <h1 className="text-2xl font-semibold text-foreground">{connection.name}</h1>
+      <p className="mb-6 text-sm text-muted-foreground">
         {connection.host}:{connection.port}/{connection.database} (
         {connection.ssl_mode})
       </p>
 
-      <div className="mb-4 flex gap-4 border-b border-zinc-300 dark:border-zinc-700">
+      <div role="tablist" className="mb-4 flex gap-4 border-b border-border">
         {(["test", "schema", "query"] as Tab[]).map((t) => (
           <button
             key={t}
-            className={`border-b-2 px-2 py-2 text-sm capitalize ${
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={`border-b-2 px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               tab === t
-                ? "border-black font-medium dark:border-white"
-                : "border-transparent"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
             }`}
             onClick={() => {
               setTab(t);
               if (t === "schema" && !snapshot) loadSchema();
             }}
           >
-            {t === "test" ? "Test results" : t}
+            {TAB_LABEL[t]}
           </button>
         ))}
       </div>
 
       {tab === "test" && (
         <div>
-          <button
-            disabled={testing}
-            className="mb-4 rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-            onClick={handleTest}
-          >
-            {testing ? "Testing…" : "Run test"}
-          </button>
+          <Button className="mb-4" loading={testing} onClick={handleTest}>
+            Run test
+          </Button>
           {testResult && (
             <div>
-              <p className="mb-2 font-medium">Overall: {testResult.status}</p>
-              <ul>
-                {testResult.checks.map((c) => (
-                  <CheckRow key={c.name} check={c} />
+              <p className="mb-2 font-medium text-foreground">Overall: {testResult.status}</p>
+              <div className="space-y-3">
+                {testResult.checks.map((c, i) => (
+                  // The backend legitimately runs some checks (e.g. "not_superuser") once per
+                  // login, so `c.name` alone isn't a unique key.
+                  <CheckRow key={`${c.name}-${i}`} check={c} />
                 ))}
-              </ul>
+              </div>
             </div>
           )}
         </div>
@@ -219,31 +241,31 @@ export default function ConnectionDetailPage({
 
       {tab === "schema" && (
         <div>
-          <input
-            className="input mb-4 w-full"
+          <Input
+            className="mb-4"
             placeholder="Search tables…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {snapshotError && (
-            <p className="text-sm text-red-600">{snapshotError}</p>
-          )}
+          {snapshotError ? (
+            <div className="mb-4">
+              <ErrorState description={snapshotError} />
+            </div>
+          ) : null}
           {filteredTables.map((t) => (
             <div key={`${t.schema_name}.${t.name}`} className="mb-4">
-              <div className="font-medium">
+              <div className="font-medium text-foreground">
                 {t.schema_name}.{t.name}{" "}
-                <span className="text-xs text-zinc-500">
+                <span className="text-xs text-muted-foreground">
                   (~{t.estimated_row_count ?? 0} rows)
                 </span>
               </div>
-              <ul className="ml-4 text-sm">
+              <ul className="ml-4 text-sm text-muted-foreground">
                 {t.columns.map((c) => (
                   <li key={c.name}>
                     {c.name} — {c.data_type}
                     {t.primary_key?.columns.includes(c.name) && (
-                      <span className="ml-1 rounded bg-zinc-200 px-1 text-xs dark:bg-zinc-800">
-                        PK
-                      </span>
+                      <Badge className="ml-1">PK</Badge>
                     )}
                   </li>
                 ))}
@@ -255,57 +277,36 @@ export default function ConnectionDetailPage({
 
       {tab === "query" && (
         <div>
-          <textarea
-            className="input mb-2 w-full font-mono"
+          <Textarea
+            className="mb-2 font-mono"
             rows={4}
             value={sql}
             onChange={(e) => setSql(e.target.value)}
           />
-          <button
-            disabled={running}
-            className="mb-4 rounded bg-black px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black"
-            onClick={handleRunQuery}
-          >
-            {running ? "Running…" : "Run"}
-          </button>
-          {queryError && (
-            <p className="mb-4 text-sm text-red-600">Rejected: {queryError}</p>
-          )}
+          <Button className="mb-4" loading={running} onClick={handleRunQuery}>
+            Run
+          </Button>
+          {queryError ? (
+            <div className="mb-4">
+              <ErrorState title="Rejected" description={queryError} />
+            </div>
+          ) : null}
           {queryResult && (
             <div>
               {queryResult.truncated && (
-                <p className="mb-2 text-xs text-amber-600">
+                <p className="mb-2 text-xs text-warning">
                   Results truncated at {queryResult.row_count} rows.
                 </p>
               )}
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr>
-                    {queryResult.columns.map((c) => (
-                      <th
-                        key={c.name}
-                        className="border-b border-zinc-300 text-left dark:border-zinc-700"
-                      >
-                        {c.name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {queryResult.rows.map((row, i) => (
-                    <tr key={i}>
-                      {row.map((value, j) => (
-                        <td
-                          key={j}
-                          className="border-b border-zinc-200 dark:border-zinc-800"
-                        >
-                          {JSON.stringify(value)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <Table
+                columns={queryResult.columns.map((c, colIndex) => ({
+                  key: c.name,
+                  header: c.name,
+                  render: (entry: { row: unknown[] }) => JSON.stringify(entry.row[colIndex]),
+                }))}
+                rows={queryResult.rows.map((row, i) => ({ row, i }))}
+                rowKey={(entry) => String(entry.i)}
+              />
             </div>
           )}
         </div>

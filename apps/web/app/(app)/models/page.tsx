@@ -185,7 +185,12 @@ export default function ModelsPage() {
                   </span>
                 ) : (
                   <span className="flex items-center justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => handleTest(p.name)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={rowStatus[p.name] === "testing..."}
+                      onClick={() => handleTest(p.name)}
+                    >
                       Test
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
@@ -279,7 +284,7 @@ function AddModelDialog({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={saving || !canSave}>
+          <Button onClick={handleSave} disabled={!canSave} loading={saving}>
             {isEdit ? "Save" : "Add model"}
           </Button>
         </>
