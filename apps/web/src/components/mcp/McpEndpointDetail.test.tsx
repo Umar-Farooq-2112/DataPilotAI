@@ -130,6 +130,8 @@ describe("McpEndpointDetail", () => {
     await waitFor(() => expect(testCallMcpEndpoint).toHaveBeenCalledWith("ep_1", { tool: "get_orders", arguments: {} }));
     expect(await screen.findByText("Status: ok")).toBeInTheDocument();
     expect(screen.getByText('"shipped"')).toBeInTheDocument();
+    expect(screen.getByText("Raw request/response")).toBeInTheDocument();
+    expect(screen.getByText('"get_orders"')).toBeInTheDocument();
   });
 
   it("paginates the calls log using next_before_id", async () => {

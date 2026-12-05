@@ -26,6 +26,7 @@ import {
   ConfirmDialog,
   ErrorState,
   Input,
+  JsonViewer,
   PageHeader,
   Select,
   Skeleton,
@@ -235,6 +236,9 @@ export function McpEndpointDetail({ id }: { id: string }) {
   const [testResult, setTestResult] = useState<Awaited<ReturnType<typeof testCallMcpEndpoint>> | null>(
     null,
   );
+  const [testRequest, setTestRequest] = useState<{ tool: string; arguments: unknown } | null>(
+    null,
+  );
 
   const [promptEditorOpen, setPromptEditorOpen] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
@@ -359,8 +363,10 @@ export function McpEndpointDetail({ id }: { id: string }) {
     setTestRunning(true);
     setTestError(null);
     setTestResult(null);
+    setTestRequest(null);
     try {
       const args = testArgs.trim() ? JSON.parse(testArgs) : {};
+      setTestRequest({ tool: testTool, arguments: args });
       const result = await testCallMcpEndpoint(id, { tool: testTool, arguments: args });
       setTestResult(result);
     } catch (err) {
@@ -617,6 +623,10 @@ export function McpEndpointDetail({ id }: { id: string }) {
             {testResult.approval_id ? (
               <p className="text-xs text-foreground">Approval id: {testResult.approval_id}</p>
             ) : null}
+            <div>
+              <h3 className="mb-1 text-xs font-semibold text-foreground">Raw request/response</h3>
+              <JsonViewer data={{ request: testRequest, response: testResult }} />
+            </div>
           </div>
         ) : null}
       </Card>
