@@ -144,6 +144,9 @@ class McpEndpointPatchRequest(BaseModel):
     tool_descriptions: dict[str, str] | None = None
     tool_enabled: dict[str, bool] | None = None
     tools: list[ToolIn] | None = None
+    #: Names of existing tools to drop from this endpoint entirely (SPEC-017 R9) - distinct from
+    #: `tool_enabled`, which only disables a tool without removing it from the endpoint's scope.
+    remove_tools: list[str] | None = None
 
 
 class RotateTokenResponse(BaseModel):
@@ -220,6 +223,11 @@ class DraftToolsResponse(BaseModel):
     tools: list[ToolOut]
     tables_used: list[str]
     failed: list[FailedDraftOut]
+    #: Existing tool names the model proposed removing (validated to actually exist).
+    deletions: list[str] = Field(default_factory=list)
+    #: The model's own free-text note - set whenever it has something to say beyond the
+    #: tools/failed lists (e.g. why part of the request couldn't be done). Empty if nothing to say.
+    message: str = ""
 
 
 # ---- Helpers ---------------------------------------------------------------------------------
@@ -442,6 +450,10 @@ async def patch_mcp_endpoint_route(
     scope = dict(endpoint.scope)
     tools = list(scope.get("tools", []))
 
+    if body.remove_tools:
+        remove = frozenset(body.remove_tools)
+        tools = [t for t in tools if t["name"] not in remove]
+
     if body.enabled is not None:
         endpoint.enabled = body.enabled
     if body.rate_limit_per_min is not None:
@@ -654,6 +666,8 @@ async def draft_mcp_tools_route(
         tools=[_draft_tool_out(t) for t in result.tools],
         tables_used=result.tables_used,
         failed=[FailedDraftOut(intent=f.intent, error=f.error) for f in result.failed],
+        deletions=result.deletions,
+        message=result.message,
     )
 
 

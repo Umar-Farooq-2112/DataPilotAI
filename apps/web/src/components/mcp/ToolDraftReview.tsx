@@ -8,8 +8,19 @@ export interface ToolDraft extends ToolOut {
   included: boolean;
 }
 
+/** An existing tool the model proposed removing (SPEC-017 R9), plus whether to go through with
+ * it - reviewed the same way as an added/updated tool, never applied silently. */
+export interface DeletionDraft {
+  name: string;
+  included: boolean;
+}
+
 export function draftToolsFromResponse(tools: ToolOut[]): ToolDraft[] {
   return tools.map((t) => ({ ...t, included: true }));
+}
+
+export function deletionsFromResponse(names: string[]): DeletionDraft[] {
+  return names.map((name) => ({ name, included: true }));
 }
 
 /** SPEC-017 R6/R7: the review screen shown after a prompt-driven draft - shared by the wizard's
@@ -19,18 +30,51 @@ export function draftToolsFromResponse(tools: ToolOut[]): ToolDraft[] {
 export function ToolDraftReview({
   value,
   onChange,
+  deletions = [],
+  onDeletionsChange,
+  message,
   failed,
 }: {
   value: ToolDraft[];
   onChange: (next: ToolDraft[]) => void;
+  deletions?: DeletionDraft[];
+  onDeletionsChange?: (next: DeletionDraft[]) => void;
+  message?: string;
   failed: McpDraftToolFailure[];
 }) {
   function update(index: number, patch: Partial<ToolDraft>) {
     onChange(value.map((t, i) => (i === index ? { ...t, ...patch } : t)));
   }
 
+  function updateDeletion(index: number, included: boolean) {
+    onDeletionsChange?.(deletions.map((d, i) => (i === index ? { ...d, included } : d)));
+  }
+
   return (
     <div className="space-y-3">
+      {message ? (
+        <Card className="border-primary/30 bg-primary/5">
+          <p className="text-sm text-foreground">{message}</p>
+        </Card>
+      ) : null}
+
+      {deletions.map((deletion, i) => (
+        <Card key={`delete-${i}`} className={!deletion.included ? "opacity-60" : undefined}>
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={deletion.included}
+                onChange={(e) => updateDeletion(i, e.target.checked)}
+              />
+              Include
+            </label>
+            <Badge tone="danger">remove</Badge>
+          </div>
+          <p className="mt-2 text-sm text-foreground">{deletion.name}</p>
+        </Card>
+      ))}
+
       {value.map((tool, i) => (
         <Card key={i} className={!tool.included ? "opacity-60" : undefined}>
           <div className="flex items-start justify-between gap-3">
@@ -75,7 +119,7 @@ export function ToolDraftReview({
           ) : null}
         </Card>
       ))}
-      {value.length === 0 ? (
+      {value.length === 0 && deletions.length === 0 ? (
         <p className="text-sm text-muted-foreground">No tools were drafted.</p>
       ) : null}
 

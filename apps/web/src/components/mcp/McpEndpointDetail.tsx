@@ -37,7 +37,9 @@ import {
 } from "@/src/components/ui";
 import {
   ToolDraftReview,
+  deletionsFromResponse,
   draftToolsFromResponse,
+  type DeletionDraft,
   type ToolDraft,
 } from "./ToolDraftReview";
 
@@ -245,6 +247,8 @@ export function McpEndpointDetail({ id }: { id: string }) {
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [draftTools, setDraftTools] = useState<ToolDraft[] | null>(null);
+  const [draftDeletions, setDraftDeletions] = useState<DeletionDraft[]>([]);
+  const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [draftFailed, setDraftFailed] = useState<McpDraftToolFailure[]>([]);
   const [applyingDraft, setApplyingDraft] = useState(false);
 
@@ -277,6 +281,8 @@ export function McpEndpointDetail({ id }: { id: string }) {
         existing_endpoint_id: id,
       });
       setDraftTools(draftToolsFromResponse(response.tools));
+      setDraftDeletions(deletionsFromResponse(response.deletions ?? []));
+      setDraftMessage(response.message || null);
       setDraftFailed(response.failed);
     } catch (err) {
       setDraftError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
@@ -291,9 +297,12 @@ export function McpEndpointDetail({ id }: { id: string }) {
     setActionError(null);
     try {
       const tools = draftTools.filter((t) => t.included).map((t) => toolOutToToolIn(t));
-      await patchMcpEndpoint(id, { tools });
+      const remove_tools = draftDeletions.filter((d) => d.included).map((d) => d.name);
+      await patchMcpEndpoint(id, { tools, ...(remove_tools.length > 0 ? { remove_tools } : {}) });
       invalidate();
       setDraftTools(null);
+      setDraftDeletions([]);
+      setDraftMessage(null);
       setDraftFailed([]);
       setEditPrompt("");
       setPromptEditorOpen(false);
@@ -448,6 +457,8 @@ export function McpEndpointDetail({ id }: { id: string }) {
               onClick={() => {
                 setPromptEditorOpen(false);
                 setDraftTools(null);
+                setDraftDeletions([]);
+                setDraftMessage(null);
                 setDraftFailed([]);
                 setEditPrompt("");
               }}
@@ -464,7 +475,14 @@ export function McpEndpointDetail({ id }: { id: string }) {
 
           {draftTools ? (
             <div className="space-y-3 border-t border-border pt-3">
-              <ToolDraftReview value={draftTools} onChange={setDraftTools} failed={draftFailed} />
+              <ToolDraftReview
+                value={draftTools}
+                onChange={setDraftTools}
+                deletions={draftDeletions}
+                onDeletionsChange={setDraftDeletions}
+                message={draftMessage ?? undefined}
+                failed={draftFailed}
+              />
               <Button disabled={applyingDraft} onClick={handleApplyDraft}>
                 {applyingDraft ? "Applying..." : "Apply changes"}
               </Button>

@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.channels.mcp import synthesize
+from core.channels.models import ChannelEndpoint
 from core.connectors.base import (
     ColumnSnapshot,
     PrimaryKeySnapshot,
@@ -109,11 +110,25 @@ def _patch_knowledge_map(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(synthesize, "load_knowledge_map", _load)
 
 
+def _endpoint(tool_names: list[str]) -> ChannelEndpoint:
+    return ChannelEndpoint(
+        id="ep_1",
+        tenant_id="ten_1",
+        project_id="prj_1",
+        connection_id="conn_1",
+        type="mcp",
+        scope={"tables": ["public.orders"], "tools": [{"name": name} for name in tool_names]},
+        token_hash="x",
+        enabled=True,
+    )
+
+
 def _session() -> AsyncSession:
     return cast(AsyncSession, None)  # never touched: both its callers above are monkeypatched
 
 
 def _generate_response(payload: dict[str, Any]) -> GenerateResponse:
+    payload = {"message": "", **payload}
     return GenerateResponse(
         text=json.dumps(payload),
         parsed=None,
@@ -139,6 +154,7 @@ GOOD_TOOL = {
         {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     ),
     "write_policy": "always",
+    "action": "add",
 }
 
 
@@ -251,6 +267,76 @@ async def test_degrades_gracefully_with_no_knowledge_map() -> None:
 
     assert result.failed == []
     assert len(result.tools) == 1
+
+
+async def test_delete_action_removes_an_existing_tool() -> None:
+    handle = use_fake_gateway()
+    delete_candidate = {**GOOD_TOOL, "name": "list_categories", "action": "delete"}
+    handle.fake.queue_generate(_generate_response({"tools": [delete_candidate]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="remove this tool: list_categories",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=_endpoint(["list_categories", "get_order"]),
+    )
+
+    assert result.deletions == ["list_categories"]
+    assert result.tools == []
+    assert result.failed == []
+
+
+async def test_delete_action_on_a_nonexistent_tool_is_a_meaningful_failure_not_a_crash() -> None:
+    handle = use_fake_gateway()
+    delete_candidate = {**GOOD_TOOL, "name": "list_categories", "action": "delete"}
+    handle.fake.queue_generate(_generate_response({"tools": [delete_candidate]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="remove this tool: list_categories",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=_endpoint(["get_order"]),  # list_categories isn't actually on it
+    )
+
+    assert result.deletions == []
+    assert len(result.failed) == 1
+    assert "list_categories" in result.failed[0].error
+
+
+async def test_empty_response_surfaces_the_models_own_message_instead_of_the_generic_fallback() -> (
+    None
+):
+    """Reproduces the real gap found end to end: asking to "remove this tool: list_categories" on
+    an endpoint that has no such tool (or asking for something that isn't a tool change at all,
+    e.g. "change the rate limit") made the model correctly return zero tools, but the caller only
+    ever reported the generic, unhelpful "the model did not return any candidate tools" - hiding
+    whatever the model actually said about why."""
+    handle = use_fake_gateway()
+    handle.fake.queue_generate(
+        _generate_response(
+            {"tools": [], "message": "Changing the rate limit isn't a tool; use endpoint settings."}
+        )
+    )
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="change the rate limit to 10",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=_endpoint(["get_order"]),
+    )
+
+    assert len(result.failed) == 1
+    assert result.failed[0].error == "Changing the rate limit isn't a tool; use endpoint settings."
+    assert result.message == "Changing the rate limit isn't a tool; use endpoint settings."
 
 
 def _assert_strict_mode_compliant(schema: dict[str, Any]) -> None:

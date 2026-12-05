@@ -1058,12 +1058,24 @@
       },
       "DraftToolsResponse": {
         "properties": {
+          "deletions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deletions",
+            "type": "array"
+          },
           "failed": {
             "items": {
               "$ref": "#/components/schemas/FailedDraftOut"
             },
             "title": "Failed",
             "type": "array"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
           },
           "tables_used": {
             "items": {
@@ -1921,6 +1933,20 @@
               }
             ],
             "title": "Rate Limit Per Min"
+          },
+          "remove_tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remove Tools"
           },
           "tool_descriptions": {
             "anyOf": [

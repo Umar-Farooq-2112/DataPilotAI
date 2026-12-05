@@ -213,6 +213,57 @@ describe("McpEndpointDetail", () => {
     );
   });
 
+  it("'Edit with prompt' can draft a tool removal and applies it via PATCH's remove_tools", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [],
+      tables_used: [],
+      failed: [],
+      deletions: ["get_orders"],
+      message: "",
+    });
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "remove this tool: get_orders" },
+    });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    expect(await screen.findByText("remove")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Apply changes"));
+
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith("ep_1", {
+        tools: [],
+        remove_tools: ["get_orders"],
+      }),
+    );
+  });
+
+  it("shows the model's own message instead of hiding an empty draft", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [],
+      tables_used: [],
+      failed: [],
+      deletions: [],
+      message: "Changing the rate limit isn't a tool; use this endpoint's settings instead.",
+    });
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "change the rate limit to 10" },
+    });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    expect(
+      await screen.findByText("Changing the rate limit isn't a tool; use this endpoint's settings instead."),
+    ).toBeInTheDocument();
+  });
+
   it("shows failed drafts (not hidden) during Edit with prompt", async () => {
     draftMcpEndpointTools.mockResolvedValueOnce({
       tools: [],

@@ -167,7 +167,7 @@ On `422` a malformed `endpoint_id` instead gets FastAPI's own `detail` array.
 ## PATCH /v1/mcp-endpoints/{endpoint_id}
 
 **Purpose:** enable/disable the endpoint, edit tool descriptions, toggle tools, change the rate
-limit (R10); add or replace tool specs, hand-written or drafted (SPEC-017 R5).
+limit (R10); add, replace or remove tool specs, hand-written or drafted (SPEC-017 R5/R9).
 **Auth:** admin session.
 **Idempotency:** `Idempotency-Key` header.
 **Side effects:** updates the `channel_endpoints` row; writes an `audit_log` row
@@ -182,12 +182,16 @@ limit (R10); add or replace tool specs, hand-written or drafted (SPEC-017 R5).
 | body | tool_descriptions | object | no | `{tool_name: new_description}`. |
 | body | tool_enabled | object | no | `{tool_name: true\|false}`. |
 | body | tools | object[] | no | `ToolIn[]` (see `POST /v1/mcp-endpoints` above); each entry upserts by `name` (replaces an existing tool with that name, else appends a new one). |
+| body | remove_tools | string[] | no | Tool names to drop from this endpoint entirely (SPEC-017 R9). Distinct from `tool_enabled`, which only disables a tool without removing it from the endpoint's scope. Applied before `tools`, so the same request can remove one tool and add/replace another. |
 
 Every entry in `tools` is validated exactly as in `POST /v1/mcp-endpoints` (`validate_sql` for
 `kind: "read"`, `validate_write` for `kind: "write"`) - but against this endpoint's own, already-
 declared `tables` scope (read from the endpoint row itself, never from the request body). A tool
 naming a table outside that scope is rejected with `table_not_allowed`: this endpoint's table
 scope can only be widened by creating a new endpoint, never through this route.
+
+A `remove_tools` entry naming a tool that doesn't exist on this endpoint is silently a no-op (not
+an error) - the endpoint ends up in the state the caller asked for either way.
 
 ### Response `200`
 Same fields as `GET /v1/mcp-endpoints/{endpoint_id}`:
@@ -214,13 +218,16 @@ On `422` a malformed body field instead gets FastAPI's own `detail` array.
 
 ## POST /v1/mcp-endpoints/draft-tools
 
-**Purpose:** draft MCP tools from a plain-English prompt (SPEC-017 R1): loads the connection's
-schema (and its knowledge map, if analyzed), asks the LLM for candidate tools, validates each
-candidate's SQL through the exact same `validate_sql`/`validate_write` every hand-written tool
-goes through (repairing an invalid candidate up to `BUILDER_MAX_REPAIRS` times before giving up on
-it), and returns the result for review - nothing is created yet. Apply the reviewed tools through
-the existing `POST /v1/mcp-endpoints` (for a new endpoint) or `PATCH /v1/mcp-endpoints/{id}` (to
-add to or edit an existing one, when `existing_endpoint_id` was given).
+**Purpose:** draft changes to MCP tools from a plain-English prompt (SPEC-017 R1/R9): loads the
+connection's schema (and its knowledge map, if analyzed), asks the LLM to add, update or delete
+tools, validates each add/update candidate's SQL through the exact same `validate_sql`/
+`validate_write` every hand-written tool goes through (repairing an invalid candidate up to
+`BUILDER_MAX_REPAIRS` times before giving up on it), checks each delete candidate actually names an
+existing tool on `existing_endpoint_id`, and returns the result for review - nothing is created,
+changed or removed yet. Apply the reviewed result through the existing `POST /v1/mcp-endpoints`
+(for a new endpoint's `tools`) or `PATCH /v1/mcp-endpoints/{id}` (`tools` to add/replace, and
+`remove_tools` for anything in `deletions` the reviewer kept, when `existing_endpoint_id` was
+given - deleting only makes sense against an existing endpoint).
 **Auth:** admin session.
 **Idempotency:** not applicable (no side effects; safe to retry).
 **Side effects:** none. No database write, no audit row.
@@ -236,9 +243,11 @@ add to or edit an existing one, when `existing_endpoint_id` was given).
 ### Response `200`
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
-| tools | object[] | yes | `ToolOut` entries (as in the create response) for every candidate that validated, with or without repair. |
+| tools | object[] | yes | `ToolOut` entries (as in the create response) for every add/update candidate that validated, with or without repair. |
 | tables_used | string[] | yes | Every table the returned tools actually, provably touch (the validator's own `referenced_tables`, never the model's unverified claim). |
-| failed | object[] | yes | `{intent, error}` for every candidate that could not be made to validate within the repair budget - never silently dropped. |
+| failed | object[] | yes | `{intent, error}` for every candidate that could not be made to validate within the repair budget, or a delete candidate naming a tool that doesn't exist - never silently dropped. |
+| deletions | string[] | yes | Existing tool names the model proposed removing, confirmed to actually exist on `existing_endpoint_id`. Empty when there's no `existing_endpoint_id` (there's nothing to delete on a not-yet-created endpoint). |
+| message | string | yes | The model's own plain-English note - set whenever it couldn't fully satisfy the request (out of scope, ambiguous, names a tool that doesn't exist) or has something else worth saying; empty string otherwise. When `tools` and `deletions` are both empty, this is usually more useful than the generic entry in `failed`. |
 
 Example response:
 ```json
@@ -247,7 +256,13 @@ Example response:
             "columns": ["order_id", "status"], "write_policy": "always", "enabled": true,
             "params_schema": {"type": "object", "properties": {}, "additionalProperties": false,
                                "required": []}, "sql": "SELECT ...", "warnings": []}],
- "tables_used": ["public.orders"], "failed": []}
+ "tables_used": ["public.orders"], "failed": [], "deletions": [], "message": ""}
+```
+
+Example response for "remove this tool: list_categories" on an endpoint that doesn't have one:
+```json
+{"tools": [], "tables_used": [], "failed": [], "deletions": [],
+ "message": "There's no tool named 'list_categories' on this endpoint."}
 ```
 
 On `422` a malformed body instead gets FastAPI's own `detail` array.

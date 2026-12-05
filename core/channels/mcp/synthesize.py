@@ -55,7 +55,10 @@ def _prompt(name: str) -> str:
 
 class CandidateTool(BaseModel):
     """One LLM-drafted tool, before validation. `tables` is the LLM's own claim - advisory input
-    used only to pick which tables to try validating against, never trusted as authorization."""
+    used only to pick which tables to try validating against, never trusted as authorization.
+    `action` says what this candidate does to the endpoint's tool set: `"add"` a new tool,
+    `"update"` an existing one (by `name`), or `"delete"` one (by `name` alone - every other field
+    is irrelevant and the model is told to leave them blank)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -66,6 +69,7 @@ class CandidateTool(BaseModel):
     tables: list[str] = Field(default_factory=list)
     params_schema: dict[str, Any] = Field(default_factory=dict)
     write_policy: str = "always"
+    action: Literal["add", "update", "delete"] = "add"
 
     @field_validator("params_schema", mode="before")
     @classmethod
@@ -88,6 +92,11 @@ class _DraftResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tools: list[CandidateTool] = Field(default_factory=list)
+    #: The model's own explanation, always read (never just discarded) when `tools` ends up empty
+    #: or a candidate can't be applied - e.g. "renaming a connection isn't a tool, use the
+    #: Connections page instead" or "there's no tool named 'list_categories' on this endpoint to
+    #: delete" - so the caller gets that instead of a generic "nothing usable" message.
+    message: str = ""
 
 
 #: Strict-mode compliant for OpenAI/Azure's native structured output (R2): every object declares
@@ -116,6 +125,7 @@ RESPONSE_SCHEMA: dict[str, Any] = {
                     "tables": {"type": "array", "items": {"type": "string"}},
                     "params_schema": {"type": "string"},
                     "write_policy": {"type": "string"},
+                    "action": {"type": "string", "enum": ["add", "update", "delete"]},
                 },
                 "required": [
                     "name",
@@ -125,12 +135,14 @@ RESPONSE_SCHEMA: dict[str, Any] = {
                     "tables",
                     "params_schema",
                     "write_policy",
+                    "action",
                 ],
                 "additionalProperties": False,
             },
-        }
+        },
+        "message": {"type": "string"},
     },
-    "required": ["tools"],
+    "required": ["tools", "message"],
     "additionalProperties": False,
 }
 
@@ -149,6 +161,12 @@ class SynthesizeResult:
     tools: list[GeneratedTool] = field(default_factory=list)
     tables_used: list[str] = field(default_factory=list)
     failed: list[FailedDraft] = field(default_factory=list)
+    #: Names of existing tools the model proposed removing (`action: "delete"`), validated to
+    #: actually exist on `existing_endpoint` - applied via `PATCH .../{id}`'s `remove_tools`.
+    deletions: list[str] = field(default_factory=list)
+    #: The model's own free-text note, if any - surfaced alongside `tools`/`failed` even on a
+    #: partial success, not just when everything failed.
+    message: str = ""
 
 
 # ---- Prompt building --------------------------------------------------------------------------
@@ -216,7 +234,7 @@ def _build_repair_prompt(
 
 async def _call_llm(
     llm_gateway: LLMGateway, *, tenant_id: str, prompt: str, purpose: str
-) -> list[CandidateTool] | None:
+) -> _DraftResponse | None:
     """Best-effort structured call (mirrors `core/builder/nodes.py`'s `_llm_json`): returns `None`
     on any failure rather than raising, so the caller can report "the model gave nothing usable"
     as a failed draft instead of a 500."""
@@ -234,10 +252,9 @@ async def _call_llm(
     if response.parsed is None:
         return None
     try:
-        parsed = _DraftResponse.model_validate(response.parsed)
+        return _DraftResponse.model_validate(response.parsed)
     except Exception:  # noqa: BLE001 - malformed structured output degrades the same way
         return None
-    return parsed.tools
 
 
 # ---- Validation (the one path every candidate's SQL must pass) --------------------------------
@@ -355,19 +372,55 @@ async def synthesize_tools(
         knowledge_map=knowledge_map,
         existing_endpoint=existing_endpoint,
     )
-    candidates = await _call_llm(
+    response = await _call_llm(
         llm_gateway, tenant_id=tenant_id, prompt=initial_prompt, purpose="mcp.synthesize_tools"
     )
-    if not candidates:
+    if response is None:
         return SynthesizeResult(
             failed=[
                 FailedDraft(intent=prompt, error="the model did not return any candidate tools")
             ]
         )
+    candidates = response.tools
+    if not candidates:
+        # The model's own explanation (e.g. "that's not a tool I can add/edit/remove here") beats
+        # the generic fallback whenever it gave one - surfaced both as the one failed-draft entry
+        # (so a caller that only reads `failed` never sees silence) and as `message` (so a caller
+        # that shows it as a standalone note, like the UI's drafting panel, can use that instead).
+        message = response.message.strip()
+        return SynthesizeResult(
+            failed=[
+                FailedDraft(
+                    intent=prompt, error=message or "the model did not return any candidate tools"
+                )
+            ],
+            message=message,
+        )
+
+    existing_tool_names = (
+        {t.get("name") for t in existing_endpoint.scope.get("tools", [])}
+        if existing_endpoint is not None
+        else set()
+    )
+    delete_candidates = [c for c in candidates if c.action == "delete"]
+    build_candidates = [c for c in candidates if c.action != "delete"]
+
+    deletions: list[str] = []
+    delete_failures: list[FailedDraft] = []
+    for candidate in delete_candidates:
+        if candidate.name not in existing_tool_names:
+            delete_failures.append(
+                FailedDraft(
+                    intent=f"delete {candidate.name!r}",
+                    error=f"there is no tool named {candidate.name!r} on this endpoint to delete",
+                )
+            )
+        else:
+            deletions.append(candidate.name)
 
     successes: dict[str, GeneratedTool] = {}
     errors: dict[str, tuple[str, str]] = {}
-    pending: dict[str, CandidateTool] = {c.name: c for c in candidates}
+    pending: dict[str, CandidateTool] = {c.name: c for c in build_candidates}
 
     repairs = 0
     while pending:
@@ -397,19 +450,19 @@ async def synthesize_tools(
         repair_prompt = _build_repair_prompt(
             request=prompt, tables=pickable_tables, errors=next_errors
         )
-        repaired = await _call_llm(
+        repair_response = await _call_llm(
             llm_gateway,
             tenant_id=tenant_id,
             prompt=repair_prompt,
             purpose="mcp.synthesize_tools_repair",
         )
         repairs += 1
-        if not repaired:
+        if not repair_response or not repair_response.tools:
             break
-        repaired_by_name = {c.name: c for c in repaired}
+        repaired_by_name = {c.name: c for c in repair_response.tools}
         pending = {name: repaired_by_name[name] for name in next_errors if name in repaired_by_name}
 
-    failed = [
+    failed = delete_failures + [
         FailedDraft(intent=f"tool {name!r}", error=f"[{code}] {message}")
         for name, (code, message) in errors.items()
         if name not in successes
@@ -417,7 +470,13 @@ async def synthesize_tools(
 
     tools = [successes[name] for name in successes]
     tables_used = sorted({t for generated in tools for t in generated.spec.tables})
-    return SynthesizeResult(tools=tools, tables_used=tables_used, failed=failed)
+    return SynthesizeResult(
+        tools=tools,
+        tables_used=tables_used,
+        failed=failed,
+        deletions=deletions,
+        message=response.message,
+    )
 
 
 __all__ = [

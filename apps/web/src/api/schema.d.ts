@@ -1565,8 +1565,15 @@ export interface components {
         };
         /** DraftToolsResponse */
         DraftToolsResponse: {
+            /** Deletions */
+            deletions?: string[];
             /** Failed */
             failed: components["schemas"]["FailedDraftOut"][];
+            /**
+             * Message
+             * @default
+             */
+            message: string;
             /** Tables Used */
             tables_used: string[];
             /** Tools */
@@ -1860,6 +1867,8 @@ export interface components {
             enabled?: boolean | null;
             /** Rate Limit Per Min */
             rate_limit_per_min?: number | null;
+            /** Remove Tools */
+            remove_tools?: string[] | null;
             /** Tool Descriptions */
             tool_descriptions?: {
                 [key: string]: string;

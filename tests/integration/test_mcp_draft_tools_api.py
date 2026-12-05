@@ -169,10 +169,11 @@ async def api_client(
                 "required": ["status"],
             },
             "write_policy": "always",
+            "action": "add",
         }
         handle.fake.queue_generate(
             GenerateResponse(
-                text=json.dumps({"tools": [drafted_tool]}),
+                text=json.dumps({"tools": [drafted_tool], "message": ""}),
                 parsed=None,
                 tool_calls=[],
                 finish_reason="stop",
@@ -253,3 +254,19 @@ async def test_draft_create_and_run_a_drafted_read_tool(
     assert call_body["status"] == "ok"
     assert call_body["row_count"] == 2
     assert call_body["columns"] == ["order_id", "status"]
+
+    # SPEC-017 R9: PATCH's `remove_tools` actually drops a tool from the endpoint's scope -
+    # distinct from `tool_enabled`, which only disables one without removing it.
+    patch_resp = client.patch(
+        f"/v1/mcp-endpoints/{endpoint_id}",
+        json={"remove_tools": ["list_orders_by_status"]},
+    )
+    assert patch_resp.status_code == 200, patch_resp.text
+    assert patch_resp.json()["tools"] == []
+    assert patch_resp.json()["read_tool_count"] == 0
+
+    call_after_removal = client.post(
+        f"/v1/mcp-endpoints/{endpoint_id}/test-call",
+        json={"tool": "list_orders_by_status", "arguments": {"status": "pending"}},
+    )
+    assert call_after_removal.status_code == 404, call_after_removal.text
