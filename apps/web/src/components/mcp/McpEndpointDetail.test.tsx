@@ -165,6 +165,17 @@ describe("McpEndpointDetail", () => {
     );
   });
 
+  it("'Try this tool' selects that tool in the Try it console", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    const tryButtons = screen.getAllByText("Try this tool");
+    fireEvent.click(tryButtons[0]);
+
+    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
+    expect(select.value).toBe("get_orders");
+  });
+
   it("'Edit with prompt' calls draft with existing_endpoint_id and applies the reviewed tools via PATCH", async () => {
     draftMcpEndpointTools.mockResolvedValueOnce({
       tools: [
@@ -189,11 +200,11 @@ describe("McpEndpointDetail", () => {
     renderDetail();
     await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.click(screen.getByText("Edit with AI"));
     fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
       target: { value: "also add a tool that cancels an order" },
     });
-    fireEvent.click(screen.getByText("Draft tools with AI"));
+    fireEvent.click(screen.getByText("Send"));
 
     await waitFor(() =>
       expect(draftMcpEndpointTools).toHaveBeenCalledWith({
@@ -225,11 +236,11 @@ describe("McpEndpointDetail", () => {
     renderDetail();
     await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.click(screen.getByText("Edit with AI"));
     fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
       target: { value: "remove this tool: get_orders" },
     });
-    fireEvent.click(screen.getByText("Draft tools with AI"));
+    fireEvent.click(screen.getByText("Send"));
 
     expect(await screen.findByText("remove")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Apply changes"));
@@ -253,15 +264,16 @@ describe("McpEndpointDetail", () => {
 
     renderDetail();
     await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.click(screen.getByText("Edit with AI"));
     fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
       target: { value: "change the rate limit to 10" },
     });
-    fireEvent.click(screen.getByText("Draft tools with AI"));
+    fireEvent.click(screen.getByText("Send"));
 
     expect(
       await screen.findByText("Changing the rate limit isn't a tool; use this endpoint's settings instead."),
     ).toBeInTheDocument();
+    expect(screen.queryByText("Apply changes")).not.toBeInTheDocument();
   });
 
   it("shows failed drafts (not hidden) during Edit with prompt", async () => {
@@ -273,11 +285,11 @@ describe("McpEndpointDetail", () => {
 
     renderDetail();
     await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.click(screen.getByText("Edit with AI"));
     fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
       target: { value: "drop the orders table" },
     });
-    fireEvent.click(screen.getByText("Draft tools with AI"));
+    fireEvent.click(screen.getByText("Send"));
 
     expect(await screen.findByText("drop the orders table")).toBeInTheDocument();
     expect(screen.getByText("destructive statement rejected")).toBeInTheDocument();
@@ -293,7 +305,7 @@ describe("McpEndpointDetail", () => {
     renderDetail();
     await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByText("Copy as JSON"));
+    fireEvent.click(screen.getByText("Copy tool config (JSON)"));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
     const copied = JSON.parse(
       (navigator.clipboard.writeText as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0],
@@ -312,7 +324,7 @@ describe("McpEndpointDetail", () => {
       el.click = clickSpy;
       return el;
     });
-    fireEvent.click(screen.getByText("Download JSON"));
+    fireEvent.click(screen.getByText("Download tool config (JSON)"));
     expect(createObjectURL).toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalled();
   });

@@ -383,17 +383,23 @@ async def synthesize_tools(
         )
     candidates = response.tools
     if not candidates:
-        # The model's own explanation (e.g. "that's not a tool I can add/edit/remove here") beats
-        # the generic fallback whenever it gave one - surfaced both as the one failed-draft entry
-        # (so a caller that only reads `failed` never sees silence) and as `message` (so a caller
-        # that shows it as a standalone note, like the UI's drafting panel, can use that instead).
+        # The model's own explanation (e.g. "that's not a tool I can add/edit/remove here", or a
+        # plain answer to a question) beats the generic fallback whenever it gave one. It is
+        # surfaced only as `message`, not also duplicated into `failed` - nothing was actually
+        # attempted and failed here, so a "Could not be drafted" card repeating it back would be
+        # misleading. `failed` only gets the generic fallback when the model gave no message at
+        # all, so a caller that only reads `failed` never sees silence.
         message = response.message.strip()
         return SynthesizeResult(
-            failed=[
-                FailedDraft(
-                    intent=prompt, error=message or "the model did not return any candidate tools"
-                )
-            ],
+            failed=(
+                []
+                if message
+                else [
+                    FailedDraft(
+                        intent=prompt, error="the model did not return any candidate tools"
+                    )
+                ]
+            ),
             message=message,
         )
 

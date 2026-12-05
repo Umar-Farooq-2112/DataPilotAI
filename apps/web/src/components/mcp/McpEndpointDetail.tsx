@@ -96,11 +96,13 @@ function ToolCard({
   onToggle,
   onDescriptionChange,
   onSqlSave,
+  onTest,
 }: {
   tool: ToolOut;
   onToggle: (name: string, enabled: boolean) => void;
   onDescriptionChange: (name: string, description: string) => void;
   onSqlSave: (tool: ToolOut, sql: string) => void;
+  onTest: (name: string) => void;
 }) {
   const [description, setDescription] = useState(tool.description);
   const [editingSql, setEditingSql] = useState(false);
@@ -200,9 +202,14 @@ function ToolCard({
             </div>
           </div>
         ) : (
-          <Button size="sm" variant="secondary" onClick={() => setEditingSql(true)}>
-            Edit SQL
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditingSql(true)}>
+              Edit SQL
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => onTest(tool.name)}>
+              Try this tool
+            </Button>
+          </div>
         )}
       </div>
     </Card>
@@ -368,6 +375,13 @@ export function McpEndpointDetail({ id }: { id: string }) {
     }
   }
 
+  function handleTestThisTool(name: string) {
+    setTestTool(name);
+    setTestResult(null);
+    setTestError(null);
+    document.getElementById("try-it-card")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }
+
   async function handleTestCall() {
     setTestRunning(true);
     setTestError(null);
@@ -417,13 +431,13 @@ export function McpEndpointDetail({ id }: { id: string }) {
               Rotate token
             </Button>
             <Button variant="secondary" onClick={() => setPromptEditorOpen((v) => !v)}>
-              Edit with prompt
+              Edit with AI
             </Button>
             <Button variant="secondary" onClick={() => handleCopyJson(endpoint)}>
-              Copy as JSON
+              Copy tool config (JSON)
             </Button>
             <Button variant="secondary" onClick={() => handleDownloadJson(endpoint)}>
-              Download JSON
+              Download tool config (JSON)
             </Button>
             <Button variant="danger" onClick={() => setConfirmDelete(true)}>
               Delete
@@ -434,7 +448,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
 
       {promptEditorOpen ? (
         <Card className="mb-6 space-y-3">
-          <h2 className="text-sm font-semibold text-foreground">Edit with prompt</h2>
+          <h2 className="text-sm font-semibold text-foreground">Edit with AI</h2>
           <p className="text-xs text-muted-foreground">
             Describe a change (e.g. &quot;also add a tool that cancels an order&quot;). The AI
             sees this endpoint&apos;s current tools as context and stays within its existing
@@ -469,7 +483,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
               disabled={!editPrompt.trim() || drafting}
               onClick={() => handleDraftWithPrompt(endpoint.connection_id)}
             >
-              {drafting ? "Drafting tools..." : "Draft tools with AI"}
+              {drafting ? "Sending..." : "Send"}
             </Button>
           </div>
 
@@ -483,9 +497,11 @@ export function McpEndpointDetail({ id }: { id: string }) {
                 message={draftMessage ?? undefined}
                 failed={draftFailed}
               />
-              <Button disabled={applyingDraft} onClick={handleApplyDraft}>
-                {applyingDraft ? "Applying..." : "Apply changes"}
-              </Button>
+              {draftTools.length > 0 || draftDeletions.length > 0 ? (
+                <Button disabled={applyingDraft} onClick={handleApplyDraft}>
+                  {applyingDraft ? "Applying..." : "Apply changes"}
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </Card>
@@ -562,6 +578,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
               handlePatch({ tool_descriptions: { [name]: description } })
             }
             onSqlSave={handleSqlSave}
+            onTest={handleTestThisTool}
           />
         ))}
         {readTools.length === 0 ? (
@@ -580,6 +597,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
               handlePatch({ tool_descriptions: { [name]: description } })
             }
             onSqlSave={handleSqlSave}
+            onTest={handleTestThisTool}
           />
         ))}
         {writeTools.length === 0 ? (
@@ -587,7 +605,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
         ) : null}
       </div>
 
-      <h2 className="mb-2 text-sm font-semibold text-foreground">Try it</h2>
+      <h2 id="try-it-card" className="mb-2 text-sm font-semibold text-foreground">Try it</h2>
       <Card className="mb-6 space-y-3">
         <Select value={testTool} onChange={(e) => setTestTool(e.target.value)}>
           <option value="">Select a tool...</option>

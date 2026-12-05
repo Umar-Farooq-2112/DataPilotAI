@@ -314,9 +314,11 @@ async def test_empty_response_surfaces_the_models_own_message_instead_of_the_gen
 ):
     """Reproduces the real gap found end to end: asking to "remove this tool: list_categories" on
     an endpoint that has no such tool (or asking for something that isn't a tool change at all,
-    e.g. "change the rate limit") made the model correctly return zero tools, but the caller only
-    ever reported the generic, unhelpful "the model did not return any candidate tools" - hiding
-    whatever the model actually said about why."""
+    e.g. "change the rate limit", or just a question like "how many tools are here") made the
+    model correctly return zero tools, but the caller only ever reported the generic, unhelpful
+    "the model did not return any candidate tools" - hiding whatever the model actually said. That
+    message is surfaced as `result.message` only, not also duplicated into `result.failed` - the
+    model answered fine, nothing actually failed."""
     handle = use_fake_gateway()
     handle.fake.queue_generate(
         _generate_response(
@@ -334,8 +336,7 @@ async def test_empty_response_surfaces_the_models_own_message_instead_of_the_gen
         existing_endpoint=_endpoint(["get_order"]),
     )
 
-    assert len(result.failed) == 1
-    assert result.failed[0].error == "Changing the rate limit isn't a tool; use endpoint settings."
+    assert result.failed == []
     assert result.message == "Changing the rate limit isn't a tool; use endpoint settings."
 
 
