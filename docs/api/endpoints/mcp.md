@@ -1,8 +1,8 @@
 ---
 status: implemented
 owner: core/channels
-last_reviewed: 2026-12-01
-purpose: The MCP endpoint management API (SPEC-013 R4) - create/list/get/patch/delete, token rotation, the calls log and the test-call console.
+last_reviewed: 2026-12-03
+purpose: The MCP endpoint management API (SPEC-013 R4) - create/list/get/patch/delete, token rotation, the calls log and the test-call console - plus SPEC-017's prompt-driven tool drafting.
 ---
 # MCP endpoints API
 
@@ -10,7 +10,8 @@ Every route below is served by `apps/api` under `require_admin` (`apps/api/route
 the actual MCP protocol surface (the Streamable HTTP server real clients connect to) is documented
 separately in `docs/architecture/mcp.md`, not here (this file is the management/admin API only).
 Every route accepts the standard `Idempotency-Key` header for `POST`s per `docs/api/README.md`.
-Audit rows (`audit_log`) are written for create, patch, rotate-token and delete.
+Audit rows (`audit_log`) are written for create, patch, rotate-token and delete. `draft-tools`
+(SPEC-017) is the one exception: it writes nothing and has no audit row (see below).
 
 ## POST /v1/mcp-endpoints
 
@@ -38,10 +39,15 @@ Each entry in `tools` (`ToolIn`):
 | --- | --- | --- | --- |
 | name | string | yes | `^[a-z][a-z0-9_]{0,63}$`, unique per endpoint. |
 | description | string | yes | Shown to the MCP client and in the UI. |
-| sql | string | yes | A single parameterized `UPDATE`/`INSERT`, checked by `validate_write`. |
+| kind | string | no | `"read"` or `"write"`, default `"write"` (SPEC-017 R4; omitting it keeps every existing caller's behavior unchanged). |
+| sql | string | yes | A single parameterized statement: a `SELECT` for `kind: "read"` (checked by `validate_sql`), or an `UPDATE`/`INSERT` for `kind: "write"` (checked by `validate_write`). |
 | params_schema | object | no | JSON Schema; tightened server-side (R2) if untyped. |
 | columns | string[] | no | Explicit output columns. |
-| write_policy | string | no | `always` or `auto_if_rows_under:N` (N <= 10), default `always`. |
+| write_policy | string | no | `always` or `auto_if_rows_under:N` (N <= 10), default `always`; ignored for a `"read"` tool. |
+
+A `"read"` entry in `tools` never needs `acknowledge_write_tools` or a write login on the
+connection; those are only required when at least one entry is `kind: "write"` (unchanged from
+before SPEC-017, since every entry defaulted to a write tool then).
 
 Example request:
 ```json
@@ -161,7 +167,7 @@ On `422` a malformed `endpoint_id` instead gets FastAPI's own `detail` array.
 ## PATCH /v1/mcp-endpoints/{endpoint_id}
 
 **Purpose:** enable/disable the endpoint, edit tool descriptions, toggle tools, change the rate
-limit (R10).
+limit (R10); add or replace tool specs, hand-written or drafted (SPEC-017 R5).
 **Auth:** admin session.
 **Idempotency:** `Idempotency-Key` header.
 **Side effects:** updates the `channel_endpoints` row; writes an `audit_log` row
@@ -175,6 +181,13 @@ limit (R10).
 | body | rate_limit_per_min | integer | no | 1-6000. |
 | body | tool_descriptions | object | no | `{tool_name: new_description}`. |
 | body | tool_enabled | object | no | `{tool_name: true\|false}`. |
+| body | tools | object[] | no | `ToolIn[]` (see `POST /v1/mcp-endpoints` above); each entry upserts by `name` (replaces an existing tool with that name, else appends a new one). |
+
+Every entry in `tools` is validated exactly as in `POST /v1/mcp-endpoints` (`validate_sql` for
+`kind: "read"`, `validate_write` for `kind: "write"`) - but against this endpoint's own, already-
+declared `tables` scope (read from the endpoint row itself, never from the request body). A tool
+naming a table outside that scope is rejected with `table_not_allowed`: this endpoint's table
+scope can only be widened by creating a new endpoint, never through this route.
 
 ### Response `200`
 Same fields as `GET /v1/mcp-endpoints/{endpoint_id}`:
@@ -189,7 +202,7 @@ Same fields as `GET /v1/mcp-endpoints/{endpoint_id}`:
 | read_tool_count | integer | yes | — |
 | write_tool_count | integer | yes | — |
 | created_at | string (ISO 8601) | yes | — |
-| tools | object[] | yes | Updated per `tool_descriptions`/`tool_enabled`, if given. |
+| tools | object[] | yes | Updated per `tool_descriptions`/`tool_enabled`/`tools`, if given. |
 
 On `422` a malformed body field instead gets FastAPI's own `detail` array.
 
@@ -197,6 +210,59 @@ On `422` a malformed body field instead gets FastAPI's own `detail` array.
 | HTTP | code | When |
 | --- | --- | --- |
 | 404 | not_found | unknown `endpoint_id` |
+| 422 | (validator code) | a `tools` entry's `sql` fails `validate_sql`/`validate_write` (e.g. `table_not_allowed` for a table outside this endpoint's scope) |
+
+## POST /v1/mcp-endpoints/draft-tools
+
+**Purpose:** draft MCP tools from a plain-English prompt (SPEC-017 R1): loads the connection's
+schema (and its knowledge map, if analyzed), asks the LLM for candidate tools, validates each
+candidate's SQL through the exact same `validate_sql`/`validate_write` every hand-written tool
+goes through (repairing an invalid candidate up to `BUILDER_MAX_REPAIRS` times before giving up on
+it), and returns the result for review - nothing is created yet. Apply the reviewed tools through
+the existing `POST /v1/mcp-endpoints` (for a new endpoint) or `PATCH /v1/mcp-endpoints/{id}` (to
+add to or edit an existing one, when `existing_endpoint_id` was given).
+**Auth:** admin session.
+**Idempotency:** not applicable (no side effects; safe to retry).
+**Side effects:** none. No database write, no audit row.
+
+### Request
+| Where | Name | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| body | connection_id | string | yes | The connection to draft tools for. |
+| body | tables | string[] | no | Restricts drafting to these tables; omit to let the model pick from every table in the connection's schema. |
+| body | prompt | string | yes | The plain-English request, e.g. "find overdue orders and a tool to mark one shipped". |
+| body | existing_endpoint_id | string | no | An existing endpoint's id: its current tools are given to the model as context, and its own declared `tables` becomes the ceiling candidate tables must stay within (overrides `tables` above). |
+
+### Response `200`
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| tools | object[] | yes | `ToolOut` entries (as in the create response) for every candidate that validated, with or without repair. |
+| tables_used | string[] | yes | Every table the returned tools actually, provably touch (the validator's own `referenced_tables`, never the model's unverified claim). |
+| failed | object[] | yes | `{intent, error}` for every candidate that could not be made to validate within the repair budget - never silently dropped. |
+
+Example response:
+```json
+{"tools": [{"name": "find_overdue_orders", "description": "Finds orders overdue for shipment.",
+            "kind": "read", "tables": ["public.orders"], "max_rows": 50,
+            "columns": ["order_id", "status"], "write_policy": "always", "enabled": true,
+            "params_schema": {"type": "object", "properties": {}, "additionalProperties": false,
+                               "required": []}, "sql": "SELECT ...", "warnings": []}],
+ "tables_used": ["public.orders"], "failed": []}
+```
+
+On `422` a malformed body instead gets FastAPI's own `detail` array.
+
+### Errors
+| HTTP | code | When |
+| --- | --- | --- |
+| 404 | not_found | `connection_id` or `existing_endpoint_id` does not resolve for this tenant |
+
+### Notes
+Every table a candidate tool is validated against is the model's own claimed tables intersected
+with the connection's real schema and, when `tables`/`existing_endpoint_id` is given, with that
+scope too - the model's claim is only ever used to pick which tables to try, never trusted as
+authorization. A candidate naming a table outside the given scope is rejected (and, if it cannot be
+repaired to fit, reported in `failed`) rather than ever widening the scope.
 
 ## DELETE /v1/mcp-endpoints/{endpoint_id}
 

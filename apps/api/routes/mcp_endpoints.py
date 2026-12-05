@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,13 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.deps import AuthenticatedUser, require_admin, tenant_db_session
 from apps.api.errors import ApiError
-from core.analyzer.models import KnowledgeItem
-from core.builder.knowledge_map import KnowledgeMap, build_knowledge_map
 from core.channels.mcp import execute as mcp_execute
 from core.channels.mcp import generator
 from core.channels.mcp.calls import CallStatus, record_call
+from core.channels.mcp.knowledge import load_knowledge_map
+from core.channels.mcp.synthesize import synthesize_tools
 from core.channels.mcp.token import generate_token, hash_token
-from core.channels.mcp.tool_spec import ToolSpec
+from core.channels.mcp.tool_spec import (
+    ToolSpec,
+    normalize_params_schema,
+    tool_spec_from_scope_entry,
+)
 from core.channels.models import ChannelEndpoint, McpCall
 from core.common.audit import record_audit
 from core.common.db import get_session_factory
@@ -28,7 +32,8 @@ from core.common.tenancy import get_tenant_id, tenant_select
 from core.connectors.base import SchemaSnapshot
 from core.db_gateway import gateway
 from core.db_gateway.gateway import ConnectionNotFound
-from core.db_gateway.validator import SqlRejected, validate_write
+from core.db_gateway.validator import SqlRejected, validate_sql, validate_write
+from core.llm_gateway import get_gateway
 
 router = APIRouter(
     prefix="/v1/mcp-endpoints", tags=["mcp-endpoints"], dependencies=[Depends(require_admin)]
@@ -48,12 +53,15 @@ class EndpointNotFound(LookupError):
 
 
 class ToolIn(BaseModel):
-    """A hand-written or suggestion-derived write tool, as given to `POST /v1/mcp-endpoints`."""
+    """A hand-written, suggestion-derived, or drafted (SPEC-017) tool, as given to
+    `POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`. `kind` defaults to `"write"` so
+    every existing caller that omits it keeps its exact previous behavior (SPEC-017 R4)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str
     description: str
+    kind: Literal["read", "write"] = "write"
     sql: str
     params_schema: dict[str, Any] = Field(default_factory=dict)
     columns: list[str] = Field(default_factory=list)
@@ -135,6 +143,7 @@ class McpEndpointPatchRequest(BaseModel):
     rate_limit_per_min: int | None = Field(default=None, ge=1, le=MAX_RATE_LIMIT_PER_MIN)
     tool_descriptions: dict[str, str] | None = None
     tool_enabled: dict[str, bool] | None = None
+    tools: list[ToolIn] | None = None
 
 
 class RotateTokenResponse(BaseModel):
@@ -191,6 +200,28 @@ class TestCallResponse(BaseModel):
     duration_ms: int = 0
 
 
+class DraftToolsRequest(BaseModel):
+    """`POST /v1/mcp-endpoints/draft-tools` (SPEC-017 R1): no database write."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: str
+    tables: list[str] | None = None
+    prompt: str
+    existing_endpoint_id: str | None = None
+
+
+class FailedDraftOut(BaseModel):
+    intent: str
+    error: str
+
+
+class DraftToolsResponse(BaseModel):
+    tools: list[ToolOut]
+    tables_used: list[str]
+    failed: list[FailedDraftOut]
+
+
 # ---- Helpers ---------------------------------------------------------------------------------
 
 
@@ -205,19 +236,40 @@ async def _get_endpoint_or_404(session: AsyncSession, endpoint_id: str) -> Chann
 
 
 def _tool_specs_from_scope(endpoint: ChannelEndpoint) -> list[ToolSpec]:
-    return [ToolSpec.model_validate(t) for t in endpoint.scope.get("tools", [])]
+    return [tool_spec_from_scope_entry(t) for t in endpoint.scope.get("tools", [])]
 
 
-async def _load_knowledge_map(
-    session: AsyncSession, connection_id: str, snapshot_id: str | None
-) -> KnowledgeMap | None:
-    items_result = await session.execute(
-        tenant_select(KnowledgeItem).where(KnowledgeItem.connection_id == connection_id)
+def _validate_and_build_tool(
+    tool_in: ToolIn,
+    *,
+    allowed_tables: frozenset[str],
+    writable_tables: dict[str, tuple[str, ...]],
+) -> ToolSpec:
+    """The one validate-then-construct path every hand-written/drafted `ToolIn` goes through
+    (SPEC-017 R2/R5): a read tool's `sql` through `validate_sql`, a write tool's through
+    `validate_write` - the exact same `core/db_gateway/validator.py` functions, never bypassed.
+    Raises `SqlRejected` on failure; `allowed_tables` doubles as `validate_sql`'s `allowed_tables`
+    and `validate_write`'s `readable_tables` (both "every table this tool may read")."""
+    params: dict[str, object] = {k: None for k in tool_in.params_schema.get("properties", {})}
+    if tool_in.kind == "read":
+        validate_sql(tool_in.sql, allowed_tables=allowed_tables, params=params)
+    else:
+        validate_write(
+            tool_in.sql,
+            writable_tables=writable_tables,
+            readable_tables=allowed_tables,
+            params=params,
+        )
+    return ToolSpec(
+        name=tool_in.name,
+        description=tool_in.description,
+        kind=tool_in.kind,
+        sql=tool_in.sql,
+        params_schema=normalize_params_schema(tool_in.params_schema),
+        tables=tuple(allowed_tables),
+        columns=tuple(tool_in.columns),
+        write_policy=tool_in.write_policy,
     )
-    items = items_result.scalars().all()
-    if not items:
-        return None
-    return build_knowledge_map(connection_id, snapshot_id, items)
 
 
 # ---- Routes ----------------------------------------------------------------------------------
@@ -247,7 +299,7 @@ async def create_mcp_endpoint_route(
             raise ApiError(422, "unknown_table", f"table {table_name!r} is not in this connection")
     allowed_tables = frozenset(body.tables)
 
-    knowledge_map = await _load_knowledge_map(session, connection.id, snapshot_row.id)
+    knowledge_map = await load_knowledge_map(session, connection.id, snapshot_row.id)
 
     generated: list[ToolSpec] = []
     warnings_by_tool: dict[str, tuple[str, ...]] = {}
@@ -262,14 +314,20 @@ async def create_mcp_endpoint_route(
     if body.include_query_tool:
         generated.append(generator.build_query_tool(tuple(body.tables)))
 
-    write_tools: list[ToolSpec] = []
+    input_tools: list[ToolSpec] = []
     if body.tools:
-        if not body.acknowledge_write_tools:
-            raise ApiError(
-                422, "acknowledgment_required", "set acknowledge_write_tools to add write tools"
-            )
-        if connection.write_secret_ref is None:
-            raise ApiError(422, "no_write_login", "this connection has no write login configured")
+        has_write_tool = any(t.kind == "write" for t in body.tools)
+        if has_write_tool:
+            if not body.acknowledge_write_tools:
+                raise ApiError(
+                    422,
+                    "acknowledgment_required",
+                    "set acknowledge_write_tools to add write tools",
+                )
+            if connection.write_secret_ref is None:
+                raise ApiError(
+                    422, "no_write_login", "this connection has no write login configured"
+                )
         writable_tables = {
             t.qualified_name: (t.primary_key.columns if t.primary_key else ())
             for t in snapshot.tables
@@ -278,29 +336,17 @@ async def create_mcp_endpoint_route(
         readable_tables = snapshot.allowed_tables & allowed_tables
         for tool_in in body.tools:
             try:
-                validate_write(
-                    tool_in.sql,
-                    writable_tables=writable_tables,
-                    readable_tables=readable_tables,
-                    params={k: None for k in tool_in.params_schema.get("properties", {})},
+                input_tools.append(
+                    _validate_and_build_tool(
+                        tool_in, allowed_tables=readable_tables, writable_tables=writable_tables
+                    )
                 )
             except SqlRejected as exc:
                 raise ApiError(422, exc.code, f"tool {tool_in.name!r}: {exc.message}") from exc
-            write_tools.append(
-                ToolSpec(
-                    name=tool_in.name,
-                    description=tool_in.description,
-                    kind="write",
-                    sql=tool_in.sql,
-                    params_schema=_normalize_params_schema(tool_in.params_schema),
-                    tables=tuple(allowed_tables),
-                    columns=tuple(tool_in.columns),
-                    write_policy=tool_in.write_policy,
-                )
-            )
-        write_tools.append(generator.build_write_status_tool())
+        if has_write_tool:
+            input_tools.append(generator.build_write_status_tool())
 
-    all_tools = generated + write_tools
+    all_tools = generated + input_tools
     token = generate_token()
     endpoint = ChannelEndpoint(
         id=_new_endpoint_id(),
@@ -358,29 +404,6 @@ def _tool_out(tool: ToolSpec, endpoint: ChannelEndpoint) -> ToolOut:
     )
 
 
-def _normalize_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """Tightens a hand-written/suggestion-derived `params_schema` to R2's shape
-    (`additionalProperties: false`, typed/bounded properties) when it isn't already: an untyped
-    property (`{}`, as `status_update_tool`'s suggestion spec produces for an id column) becomes
-    a bounded string."""
-    properties = dict(schema.get("properties", {}))
-    for name, prop in list(properties.items()):
-        if not prop:
-            properties[name] = {"type": "string", "maxLength": 255}
-        elif prop.get("type") == "string" and "maxLength" not in prop:
-            properties[name] = {**prop, "maxLength": 255}
-        elif prop.get("type") in ("integer", "number") and not (
-            "minimum" in prop or "maximum" in prop
-        ):
-            properties[name] = {**prop, "minimum": -(2**63), "maximum": 2**63 - 1}
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": schema.get("required", list(properties)),
-        "additionalProperties": False,
-    }
-
-
 def _new_endpoint_id() -> str:
     from core.common.ids import new_id
 
@@ -431,6 +454,38 @@ async def patch_mcp_endpoint_route(
         for tool in tools:
             if tool["name"] in body.tool_enabled:
                 tool["enabled"] = body.tool_enabled[tool["name"]]
+    if body.tools is not None:
+        # R5: a tool may only be validated against this endpoint's own already-declared `tables`
+        # scope (read from the endpoint row, never from the request) -- broadening scope is out of
+        # scope for this spec; a tool naming a table outside it is rejected, not silently granted.
+        connection = await gateway.get_connection(session, endpoint.connection_id)
+        snapshot_row = await gateway.get_latest_schema_snapshot(session, connection.id)
+        if snapshot_row is None:
+            snapshot_row = await gateway.create_schema_snapshot(
+                session, get_secrets_store(), connection
+            )
+        snapshot = SchemaSnapshot.model_validate(snapshot_row.snapshot)
+        endpoint_tables = frozenset(scope.get("tables", []))
+        allowed_tables = snapshot.allowed_tables & endpoint_tables
+        writable_tables = {
+            t.qualified_name: (t.primary_key.columns if t.primary_key else ())
+            for t in snapshot.tables
+            if t.qualified_name in allowed_tables
+        }
+        by_name = {t["name"]: i for i, t in enumerate(tools)}
+        for tool_in in body.tools:
+            try:
+                spec = _validate_and_build_tool(
+                    tool_in, allowed_tables=allowed_tables, writable_tables=writable_tables
+                )
+            except SqlRejected as exc:
+                raise ApiError(422, exc.code, f"tool {tool_in.name!r}: {exc.message}") from exc
+            dumped = {**spec.model_dump(mode="json"), "warnings": []}
+            if spec.name in by_name:
+                tools[by_name[spec.name]] = dumped
+            else:
+                by_name[spec.name] = len(tools)
+                tools.append(dumped)
     scope["tools"] = tools
     endpoint.scope = scope
     await session.flush()
@@ -551,6 +606,54 @@ async def test_call_mcp_endpoint_route(
         message=outcome.message,
         error_code=outcome.error_code,
         duration_ms=duration_ms,
+    )
+
+
+def _draft_tool_out(generated: generator.GeneratedTool) -> ToolOut:
+    tool = generated.spec
+    return ToolOut(
+        name=tool.name,
+        description=tool.description,
+        kind=tool.kind,
+        tables=list(tool.tables),
+        max_rows=tool.max_rows,
+        columns=list(tool.columns),
+        write_policy=tool.write_policy,
+        enabled=tool.enabled,
+        params_schema=tool.params_schema,
+        sql=tool.sql,
+        warnings=list(generated.warnings),
+    )
+
+
+@router.post("/draft-tools", response_model=DraftToolsResponse)
+async def draft_mcp_tools_route(
+    body: DraftToolsRequest, session: SessionDep, user: UserDep
+) -> DraftToolsResponse:
+    """SPEC-017 R1: no database write, no audit row -- drafts are reviewed and only ever applied
+    through the existing, unchanged `POST /v1/mcp-endpoints` (R4) or `PATCH .../{id}` (R5)."""
+    try:
+        connection = await gateway.get_connection(session, body.connection_id)
+    except ConnectionNotFound as exc:
+        raise ApiError(404, "not_found", f"connection {body.connection_id!r} not found") from exc
+
+    existing_endpoint: ChannelEndpoint | None = None
+    if body.existing_endpoint_id is not None:
+        existing_endpoint = await _get_endpoint_or_404(session, body.existing_endpoint_id)
+
+    result = await synthesize_tools(
+        session,
+        get_gateway(),
+        connection=connection,
+        prompt=body.prompt,
+        tenant_id=get_tenant_id(),
+        tables=body.tables,
+        existing_endpoint=existing_endpoint,
+    )
+    return DraftToolsResponse(
+        tools=[_draft_tool_out(t) for t in result.tools],
+        tables_used=result.tables_used,
+        failed=[FailedDraftOut(intent=f.intent, error=f.error) for f in result.failed],
     )
 
 

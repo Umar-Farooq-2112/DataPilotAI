@@ -142,8 +142,19 @@ def generate_tools_for_table(
     filter_columns = _filter_columns(table)
     select_cols = ", ".join(f'"{c}"' for c in columns)
     order_by = ", ".join(f'"{c}"' for c in pk_columns) if pk_columns else '"' + columns[0] + '"'
+    columns_by_name = {c.name: c for c in table.columns}
+    # Every `list_*` tool's optional filter is bindable to NULL (the caller just omits it), and
+    # these generated tools run through a named server-side cursor (`PostgresConnector._fetch_rows`
+    # names it "dp_read"): reproduced directly against a real Postgres, a NULL-valued parameter
+    # used only in an `x IS NULL OR col = x` comparison leaves its type as "unknown" at DECLARE
+    # time, which then fails with `psycopg.errors.DatatypeMismatch: type of parameter ... does not
+    # match that when preparing the plan (unknown)` -- an uncaught 500 on what should be the most
+    # common call shape (any optional filter left out). Casting the parameter to the column's own
+    # type removes the ambiguity Postgres can't otherwise resolve.
     list_where = " AND ".join(
-        f'(:{c} IS NULL OR "{c}" = :{c})' for c in filter_columns
+        f"(CAST(:{c} AS {columns_by_name[c].data_type}) IS NULL "
+        f'OR "{c}" = CAST(:{c} AS {columns_by_name[c].data_type}))'
+        for c in filter_columns
     )
     list_sql = f"SELECT {select_cols} FROM {table_name}"
     if list_where:

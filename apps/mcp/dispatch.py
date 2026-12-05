@@ -33,7 +33,7 @@ from core.channels.mcp.rate_limit import (
     concurrency_slot,
 )
 from core.channels.mcp.token import token_matches
-from core.channels.mcp.tool_spec import ToolSpec
+from core.channels.mcp.tool_spec import ToolSpec, tool_spec_from_scope_entry
 from core.channels.models import ChannelEndpoint
 from core.common.db import get_session_factory
 from core.common.redis import get_redis
@@ -108,8 +108,15 @@ async def _handle_call(
             except RateLimited as exc:
                 status = "rate_limited"
                 await record_call(
-                    session, endpoint_id=endpoint_id, tool=name, source="mcp", status=status,
-                    duration_ms=0, row_count=None, error_code="rate_limited", arguments=arguments,
+                    session,
+                    endpoint_id=endpoint_id,
+                    tool=name,
+                    source="mcp",
+                    status=status,
+                    duration_ms=0,
+                    row_count=None,
+                    error_code="rate_limited",
+                    arguments=arguments,
                 )
                 await session.commit()
                 return types.CallToolResult(
@@ -122,15 +129,28 @@ async def _handle_call(
                 ):
                     connection = await get_connection(session, endpoint.connection_id)
                     outcome = await mcp_execute.dispatch_tool_call(
-                        session, session_factory, secrets, settings, connection,
-                        endpoint_id=endpoint_id, tool=tool, arguments=arguments,
+                        session,
+                        session_factory,
+                        secrets,
+                        settings,
+                        connection,
+                        endpoint_id=endpoint_id,
+                        tool=tool,
+                        arguments=arguments,
                     )
             except ConcurrencyLimitReached as exc:
                 status = "rate_limited"
                 error_code = "busy"
                 await record_call(
-                    session, endpoint_id=endpoint_id, tool=name, source="mcp", status=status,
-                    duration_ms=0, row_count=None, error_code=error_code, arguments=arguments,
+                    session,
+                    endpoint_id=endpoint_id,
+                    tool=name,
+                    source="mcp",
+                    status=status,
+                    duration_ms=0,
+                    row_count=None,
+                    error_code=error_code,
+                    arguments=arguments,
                 )
                 await session.commit()
                 return types.CallToolResult(
@@ -141,10 +161,15 @@ async def _handle_call(
             error_code = outcome.error_code
             duration_ms = int((time.monotonic() - started) * 1000)
             await record_call(
-                session, endpoint_id=endpoint_id, tool=name, source="mcp",
+                session,
+                endpoint_id=endpoint_id,
+                tool=name,
+                source="mcp",
                 status=status,
-                duration_ms=duration_ms, row_count=outcome.row_count,
-                error_code=error_code, arguments=arguments,
+                duration_ms=duration_ms,
+                row_count=outcome.row_count,
+                error_code=error_code,
+                arguments=arguments,
             )
             await session.commit()
 
@@ -196,7 +221,7 @@ async def _get_or_build_app(endpoint: ChannelEndpoint) -> StreamableHTTPASGIApp:
     if cached is not None:
         await cached.stack.aclose()
 
-    tools = tuple(ToolSpec.model_validate(t) for t in endpoint.scope.get("tools", []))
+    tools = tuple(tool_spec_from_scope_entry(t) for t in endpoint.scope.get("tools", []))
     server = _build_server(endpoint.id, tools)
     allowed_hosts, allowed_origins = _allowed_hosts_and_origins()
     manager = StreamableHTTPSessionManager(

@@ -1,0 +1,266 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { McpEndpointDetail } from "./McpEndpointDetail";
+import type { McpEndpointDetailOut, TestCallResponse } from "@/lib/api-client/mcp";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+const detail: McpEndpointDetailOut = {
+  id: "ep_1",
+  connection_id: "conn_1",
+  name: "Support bot",
+  enabled: true,
+  url: "http://localhost:8001/mcp/ep_1",
+  rate_limit_per_min: 60,
+  read_tool_count: 1,
+  write_tool_count: 1,
+  created_at: "2026-01-01T00:00:00Z",
+  tools: [
+    {
+      name: "get_orders",
+      description: "Gets one order by primary key.",
+      kind: "read",
+      tables: ["public.orders"],
+      max_rows: 1,
+      columns: ["order_id", "status"],
+      write_policy: "always",
+      enabled: true,
+      params_schema: {},
+      sql: "SELECT ...",
+      warnings: ["no knowledge map: PII detection did not run"],
+    },
+    {
+      name: "update_order_status",
+      description: "Updates an order's status.",
+      kind: "write",
+      tables: ["public.orders"],
+      max_rows: 0,
+      columns: [],
+      write_policy: "always",
+      enabled: true,
+      params_schema: {},
+      sql: "UPDATE ...",
+      warnings: [],
+    },
+  ],
+};
+
+const getMcpEndpoint = vi.fn(async () => detail);
+const listMcpCalls = vi.fn(async () => ({
+  calls: [
+    {
+      id: "mcp_1",
+      tool: "get_orders",
+      source: "ui",
+      status: "ok",
+      duration_ms: 12,
+      row_count: 1,
+      error_code: null,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  next_before_id: "mcp_0",
+}));
+const testCallMcpEndpoint = vi.fn(
+  async (): Promise<TestCallResponse> => ({
+    status: "ok",
+    rows: [[1, "shipped"]],
+    columns: ["order_id", "status"],
+    row_count: 1,
+    truncated: false,
+    duration_ms: 5,
+  }),
+);
+const patchMcpEndpoint = vi.fn(async () => detail);
+const draftMcpEndpointTools = vi.fn();
+
+vi.mock("@/lib/api-client/mcp", () => ({
+  ApiError: class ApiError extends Error {},
+  getMcpEndpoint: (...args: unknown[]) => getMcpEndpoint(...(args as [])),
+  listMcpCalls: (...args: unknown[]) => listMcpCalls(...(args as [])),
+  testCallMcpEndpoint: (...args: unknown[]) => testCallMcpEndpoint(...(args as [])),
+  patchMcpEndpoint: (...args: unknown[]) => patchMcpEndpoint(...(args as [])),
+  draftMcpEndpointTools: (...args: unknown[]) => draftMcpEndpointTools(...args),
+  rotateMcpEndpointToken: vi.fn(),
+  deleteMcpEndpoint: vi.fn(),
+}));
+
+function renderDetail() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <McpEndpointDetail id="ep_1" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("McpEndpointDetail", () => {
+  beforeEach(() => {
+    getMcpEndpoint.mockClear();
+    listMcpCalls.mockClear();
+    testCallMcpEndpoint.mockClear();
+    patchMcpEndpoint.mockClear();
+    draftMcpEndpointTools.mockClear();
+    draftMcpEndpointTools.mockReset();
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+  });
+
+  it("renders read and write tools in distinct groups with warnings visible", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    expect(screen.getByText("Read tools")).toBeInTheDocument();
+    expect(screen.getByText("Write tools")).toBeInTheDocument();
+    expect(screen.getByText("update_order_status")).toBeInTheDocument();
+    expect(screen.getByText("no knowledge map: PII detection did not run")).toBeInTheDocument();
+    expect(screen.getByText("1 warning")).toBeInTheDocument();
+  });
+
+  it("runs a test-call against the selected tool and renders the result", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    const select = screen.getAllByRole("combobox")[0];
+    fireEvent.change(select, { target: { value: "get_orders" } });
+    fireEvent.click(screen.getByText("Run"));
+
+    await waitFor(() => expect(testCallMcpEndpoint).toHaveBeenCalledWith("ep_1", { tool: "get_orders", arguments: {} }));
+    expect(await screen.findByText("Status: ok")).toBeInTheDocument();
+    expect(screen.getByText('"shipped"')).toBeInTheDocument();
+  });
+
+  it("paginates the calls log using next_before_id", async () => {
+    renderDetail();
+    await waitFor(() => expect(listMcpCalls).toHaveBeenCalledWith("ep_1", { before_id: undefined }));
+
+    const olderButton = await screen.findByText("Older");
+    fireEvent.click(olderButton);
+
+    await waitFor(() => expect(listMcpCalls).toHaveBeenCalledWith("ep_1", { before_id: "mcp_0" }));
+  });
+
+  it("edits a tool's SQL and saves it through the PATCH tools path", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    const editButtons = screen.getAllByText("Edit SQL");
+    fireEvent.click(editButtons[0]);
+
+    const sqlBox = screen.getByDisplayValue("SELECT ...");
+    fireEvent.change(sqlBox, { target: { value: "SELECT 1" } });
+    const saveButtons = screen.getAllByText("Save");
+    fireEvent.click(saveButtons[saveButtons.length - 1]);
+
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith("ep_1", {
+        tools: [
+          expect.objectContaining({ name: "get_orders", sql: "SELECT 1", kind: "read" }),
+        ],
+      }),
+    );
+  });
+
+  it("'Edit with prompt' calls draft with existing_endpoint_id and applies the reviewed tools via PATCH", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [
+        {
+          name: "cancel_order",
+          description: "Cancels an order.",
+          kind: "write",
+          tables: ["public.orders"],
+          max_rows: 0,
+          columns: [],
+          write_policy: "always",
+          enabled: true,
+          params_schema: {},
+          sql: "UPDATE orders SET status = 'cancelled'",
+          warnings: [],
+        },
+      ],
+      tables_used: ["public.orders"],
+      failed: [],
+    });
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "also add a tool that cancels an order" },
+    });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    await waitFor(() =>
+      expect(draftMcpEndpointTools).toHaveBeenCalledWith({
+        connection_id: "conn_1",
+        prompt: "also add a tool that cancels an order",
+        existing_endpoint_id: "ep_1",
+      }),
+    );
+
+    expect(await screen.findByDisplayValue("cancel_order")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Apply changes"));
+
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith("ep_1", {
+        tools: [expect.objectContaining({ name: "cancel_order", kind: "write" })],
+      }),
+    );
+  });
+
+  it("shows failed drafts (not hidden) during Edit with prompt", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [],
+      tables_used: [],
+      failed: [{ intent: "drop the orders table", error: "destructive statement rejected" }],
+    });
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText("Edit with prompt"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "drop the orders table" },
+    });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    expect(await screen.findByText("drop the orders table")).toBeInTheDocument();
+    expect(screen.getByText("destructive statement rejected")).toBeInTheDocument();
+  });
+
+  it("copies and downloads the endpoint as JSON, with no token field", async () => {
+    const createElementSpy = vi.spyOn(document, "createElement");
+    const clickSpy = vi.fn();
+    const createObjectURL = vi.fn(() => "blob:fake");
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByText("Copy as JSON"));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalled());
+    const copied = JSON.parse(
+      (navigator.clipboard.writeText as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0],
+    );
+    expect(copied).toEqual({
+      id: "ep_1",
+      name: "Support bot",
+      url: "http://localhost:8001/mcp/ep_1",
+      rate_limit_per_min: 60,
+      tools: detail.tools,
+    });
+    expect(copied.token).toBeUndefined();
+
+    createElementSpy.mockImplementationOnce((tag: string) => {
+      const el = document.createElement(tag);
+      el.click = clickSpy;
+      return el;
+    });
+    fireEvent.click(screen.getByText("Download JSON"));
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
+  });
+});

@@ -8,8 +8,14 @@ purpose: The MCP protocol surface (SPEC-013) - SDK/spec versions, transport, too
 
 SPEC-013 exposes scoped, typed database tools to MCP clients (Claude, Cursor, chatbots). This doc
 is the MCP *protocol* surface - the server real clients connect to. The admin management API
-(create/list/patch/delete an endpoint, rotate its token, view its calls log, try a tool) is
-`docs/api/endpoints/mcp.md`.
+(create/list/patch/delete an endpoint, rotate its token, view its calls log, try a tool, and -
+SPEC-017 - draft tools from a plain-English prompt) is `docs/api/endpoints/mcp.md`.
+
+SPEC-017's draft path (`POST /v1/mcp-endpoints/draft-tools`, `core/channels/mcp/synthesize.py`)
+only ever *proposes* `ToolSpec`s for review; nothing on this page changes. A drafted tool reaches
+a real endpoint - and this page's transport, auth and call-dispatch - only once it is accepted
+through the unchanged `POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`, at which point it
+runs through the exact same read/write call paths as any hand-written or per-table-generated tool.
 
 ## Versions
 

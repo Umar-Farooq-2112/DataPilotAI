@@ -54,7 +54,11 @@ and `Host` against `MCP_ALLOWED_HOSTS` (DNS-rebinding protection). The server li
 **R6 Read call path.** Validate arguments against `params_schema` (reject extras and oversize values) → bind parameters → validate SQL with the DB gateway validator using
 `allowed_tables = endpoint tables` → `run_read` with the tool's `max_rows`, statement timeout `MCP_STATEMENT_TIMEOUT_MS` (default 10,000) and the plan-cost cap → return MCP content as JSON text plus
 `structuredContent` `{rows, row_count, truncated}`. Columns are exactly the tool's `columns`. Errors map to MCP tool errors with stable codes (`invalid_arguments`, `query_blocked`, `query_timeout`,
-`rate_limited`, `internal_error`) and never leak SQL text, connection details or stack traces.
+`rate_limited`, `credentials_unavailable`, `internal_error`) and never leak SQL text, connection details or stack traces. `credentials_unavailable` is a bug-fix addition: the connection's stored
+login secret is missing or undecryptable (e.g. the secrets store was reset or rotated out from
+under an existing connection row) -- previously this raised an uncaught exception straight out of
+`core/db_gateway/gateway.py`'s `build_connector`, surfacing as a generic `internal_error` 500
+instead of a specific, actionable error.
 
 **R7 Write call path.** A write tool call creates an internal engine run (`kind='tool'`, `subject_type='mcp_endpoint'`) with one internal node `mcp_write` that performs `validate_write` →
 `PolicyRule` evaluation (adds `McpWritePolicy`: writes need approval unless the tool's `write_policy` allows auto and the preview is under N rows; **writes from MCP never exceed the

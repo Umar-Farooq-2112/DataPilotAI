@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from core.channels.mcp.tool_spec import ToolSpec, is_secret_column_name
+from core.channels.mcp.tool_spec import (
+    ToolSpec,
+    is_secret_column_name,
+    tool_spec_from_scope_entry,
+)
 
 
 def _schema(**properties: dict[str, object]) -> dict[str, object]:
@@ -29,6 +33,28 @@ def test_valid_read_tool() -> None:
     )
     assert tool.max_rows == 50
     assert tool.enabled is True
+
+
+def test_tool_spec_from_scope_entry_strips_the_tacked_on_warnings_key() -> None:
+    """Reproduces a real bug (found calling a generated MCP endpoint end to end): endpoint.scope
+    stores a ToolSpec dump plus a "warnings" key for the UI, but ToolSpec forbids extra fields, so
+    parsing a stored entry straight back into ToolSpec 500'd every real call with "Extra inputs are
+    not permitted"."""
+    entry = {
+        "name": "get_orders",
+        "description": "Gets one order by id.",
+        "kind": "read",
+        "sql": "SELECT id FROM public.orders WHERE id = :id",
+        "params_schema": _schema(id={"type": "integer", "minimum": 0, "maximum": 1000}),
+        "tables": ["public.orders"],
+        "max_rows": 1,
+        "columns": ["id"],
+        "write_policy": "always",
+        "enabled": True,
+        "warnings": ["no knowledge map for public.orders: PII detection did not run"],
+    }
+    spec = tool_spec_from_scope_entry(entry)
+    assert spec.name == "get_orders"
 
 
 @pytest.mark.parametrize("name", ["Get_Orders", "1get", "get-orders", "a" * 65])
@@ -95,8 +121,14 @@ def test_max_rows_bounds() -> None:
 
 @pytest.mark.parametrize(
     "name,expected",
-    [("password", True), ("api_key", True), ("session_token", True), ("secret_notes", True),
-     ("order_id", False), ("status", False)],
+    [
+        ("password", True),
+        ("api_key", True),
+        ("session_token", True),
+        ("secret_notes", True),
+        ("order_id", False),
+        ("status", False),
+    ],
 )
 def test_is_secret_column_name(name: str, expected: bool) -> None:
     assert is_secret_column_name(name) is expected

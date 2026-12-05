@@ -1,0 +1,297 @@
+"""Unit tests for `core/channels/mcp/synthesize.py` (SPEC-017 R1/R2/R3): the LLM-drafted-tool
+path, exercised entirely through the `fake` LLM provider - no network, no database. Every
+candidate's SQL still goes through the real `validate_sql`/`validate_write`, which is the thing
+these tests are really pinning down (repair-on-failure, scope never widening, graceful
+no-knowledge-map fallback)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, cast
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.channels.mcp import synthesize
+from core.connectors.base import (
+    ColumnSnapshot,
+    PrimaryKeySnapshot,
+    SchemaSnapshot,
+    TableSnapshot,
+)
+from core.connectors.models import Connection
+from core.llm_gateway.testing import use_fake_gateway
+from core.llm_gateway.types import GenerateResponse, Usage
+
+pytestmark = pytest.mark.usefixtures("base_env")
+
+
+def _column(name: str, data_type: str = "text") -> ColumnSnapshot:
+    return ColumnSnapshot(
+        name=name,
+        data_type=data_type,
+        nullable=True,
+        has_default=False,
+        is_identity=False,
+        is_generated=False,
+    )
+
+
+def _orders_table() -> TableSnapshot:
+    return TableSnapshot(
+        schema_name="public",
+        name="orders",
+        kind="table",
+        columns=(
+            _column("order_id", "integer"),
+            _column("status", "text"),
+        ),
+        primary_key=PrimaryKeySnapshot(name="pk_orders", columns=("order_id",)),
+    )
+
+
+def _secret_table() -> TableSnapshot:
+    """A table that exists in the connection's real schema but outside whatever scope a test
+    gives `synthesize_tools` - used to prove a candidate naming it is rejected, never granted."""
+    return TableSnapshot(
+        schema_name="public",
+        name="payroll",
+        kind="table",
+        columns=(_column("employee_id", "integer"), _column("salary", "numeric")),
+        primary_key=PrimaryKeySnapshot(name="pk_payroll", columns=("employee_id",)),
+    )
+
+
+def _snapshot() -> SchemaSnapshot:
+    return SchemaSnapshot(schemas=("public",), tables=(_orders_table(), _secret_table()))
+
+
+class _FakeSnapshotRow:
+    def __init__(self, snapshot: SchemaSnapshot) -> None:
+        self.id = "snap_1"
+        self.snapshot = snapshot.model_dump(mode="json")
+
+
+def _connection() -> Connection:
+    return Connection(
+        id="conn_1",
+        tenant_id="ten_1",
+        project_id="prj_1",
+        name="c1",
+        engine="postgres",
+        host="localhost",
+        port=5432,
+        database="d",
+        read_secret_ref="secret://connections/conn_1/read",
+        write_secret_ref="secret://connections/conn_1/write",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _patch_schema_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _FakeSnapshotRow(_snapshot())
+
+    async def _get_latest(session: object, connection_id: str) -> _FakeSnapshotRow:
+        return row
+
+    async def _create(session: object, secrets: object, connection: object) -> _FakeSnapshotRow:
+        raise AssertionError("a snapshot already exists; create_schema_snapshot should not run")
+
+    monkeypatch.setattr(synthesize.db_gateway, "get_latest_schema_snapshot", _get_latest)
+    monkeypatch.setattr(synthesize.db_gateway, "create_schema_snapshot", _create)
+
+
+@pytest.fixture(autouse=True)
+def _patch_knowledge_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _load(session: object, connection_id: str, snapshot_id: str | None) -> None:
+        return None
+
+    monkeypatch.setattr(synthesize, "load_knowledge_map", _load)
+
+
+def _session() -> AsyncSession:
+    return cast(AsyncSession, None)  # never touched: both its callers above are monkeypatched
+
+
+def _generate_response(payload: dict[str, Any]) -> GenerateResponse:
+    return GenerateResponse(
+        text=json.dumps(payload),
+        parsed=None,
+        tool_calls=[],
+        finish_reason="stop",
+        usage=Usage(input_tokens=10, output_tokens=10),
+        provider="fake",
+        model="fake-model",
+        latency_ms=1,
+    )
+
+
+GOOD_TOOL = {
+    "name": "get_order",
+    "description": "Gets one order by id.",
+    "kind": "read",
+    "sql": "SELECT order_id, status FROM public.orders WHERE order_id = :id",
+    "tables": ["public.orders"],
+    # A JSON-encoded string, not a nested object: `RESPONSE_SCHEMA`'s wire contract (strict-mode
+    # structured output can't declare an arbitrary/open object, see `synthesize.py`'s
+    # `CandidateTool._parse_params_schema`).
+    "params_schema": json.dumps(
+        {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    ),
+    "write_policy": "always",
+}
+
+
+async def test_fully_valid_response_needs_no_repair() -> None:
+    handle = use_fake_gateway()
+    handle.fake.queue_generate(_generate_response({"tools": [GOOD_TOOL]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="find an order by id",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+
+    assert result.failed == []
+    assert [t.spec.name for t in result.tools] == ["get_order"]
+    assert result.tools[0].spec.kind == "read"
+    assert result.tables_used == ["public.orders"]
+    assert len(handle.fake.call_log) == 1  # no repair call was needed
+
+
+async def test_invalid_candidate_is_repaired_once_then_succeeds() -> None:
+    handle = use_fake_gateway()
+    bad_tool = {**GOOD_TOOL, "sql": "SELECT * FROM public.does_not_exist"}
+    handle.fake.queue_generate(_generate_response({"tools": [bad_tool]}))
+    handle.fake.queue_generate(_generate_response({"tools": [GOOD_TOOL]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="find an order by id",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+
+    assert result.failed == []
+    assert [t.spec.name for t in result.tools] == ["get_order"]
+    assert len(handle.fake.call_log) == 2  # the initial attempt plus exactly one repair
+
+
+async def test_candidate_that_never_validates_ends_up_failed_not_dropped() -> None:
+    handle = use_fake_gateway()
+    bad_tool = {**GOOD_TOOL, "sql": "SELECT * FROM public.does_not_exist"}
+    for _ in range(10):  # comfortably more than the repair budget
+        handle.fake.queue_generate(_generate_response({"tools": [bad_tool]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="find an order by id",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+
+    assert result.tools == []
+    assert len(result.failed) == 1
+    assert result.failed[0].intent == "tool 'get_order'"
+    assert "table_not_allowed" in result.failed[0].error
+
+
+async def test_candidate_outside_given_tables_scope_is_rejected_not_expanded() -> None:
+    handle = use_fake_gateway()
+    out_of_scope_tool = {
+        **GOOD_TOOL,
+        "name": "get_salary",
+        "sql": "SELECT employee_id, salary FROM public.payroll WHERE employee_id = :id",
+        "tables": ["public.payroll"],
+    }
+    handle.fake.queue_generate(_generate_response({"tools": [out_of_scope_tool]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="look up someone's salary",
+        tenant_id="ten_1",
+        tables=["public.orders"],  # the user's own scope: payroll is deliberately excluded
+        existing_endpoint=None,
+    )
+
+    assert result.tools == []
+    assert "public.payroll" not in result.tables_used
+    assert len(result.failed) == 1
+    assert "table_not_allowed" in result.failed[0].error
+
+
+async def test_degrades_gracefully_with_no_knowledge_map() -> None:
+    # `_patch_knowledge_map` above already makes `load_knowledge_map` return `None`, matching a
+    # connection that has never been analyzed (`core/channels/mcp/generator.py`'s own tested
+    # fallback) -- this just confirms a normal draft still succeeds in that state.
+    handle = use_fake_gateway()
+    handle.fake.queue_generate(_generate_response({"tools": [GOOD_TOOL]}))
+
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="find an order by id",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+
+    assert result.failed == []
+    assert len(result.tools) == 1
+
+
+def _assert_strict_mode_compliant(schema: dict[str, Any]) -> None:
+    """Every object node in a `"strict": true` structured-output schema must declare
+    `additionalProperties: false` and list every one of its own `properties` keys in `required`
+    -- Azure/OpenAI reject the whole request with a 400 otherwise, which `synthesize.py`'s
+    `_call_llm` then degrades into "the model did not return any candidate tools", hiding a real
+    integration bug (reproduced directly against a real Azure gpt-5-mini deployment: "Invalid
+    schema for response_format 'response': ... 'additionalProperties' is required to be supplied
+    and to be false")."""
+    if schema.get("type") == "object":
+        assert schema.get("additionalProperties") is False, schema
+        properties = schema.get("properties", {})
+        assert set(properties) == set(schema.get("required", [])), schema
+        for value in properties.values():
+            _assert_strict_mode_compliant(value)
+    elif schema.get("type") == "array":
+        _assert_strict_mode_compliant(schema["items"])
+
+
+def test_response_schema_is_strict_mode_compliant() -> None:
+    _assert_strict_mode_compliant(synthesize.RESPONSE_SCHEMA)
+
+
+def _candidate_tool(*, params_schema: str) -> synthesize.CandidateTool:
+    # `model_validate` (unlike the constructor) takes `Any`, matching what the wire payload
+    # actually is before the `mode="before"` validator runs -- the field's own static type is
+    # `dict[str, Any]` (its shape *after* validation), so the constructor itself correctly
+    # rejects a bare `str` under `mypy --strict`.
+    return synthesize.CandidateTool.model_validate(
+        {"name": "t", "sql": "SELECT 1", "params_schema": params_schema}
+    )
+
+
+def test_candidate_tool_parses_params_schema_from_a_json_string() -> None:
+    tool = _candidate_tool(
+        params_schema=json.dumps({"type": "object", "properties": {"id": {"type": "integer"}}})
+    )
+    assert tool.params_schema == {"type": "object", "properties": {"id": {"type": "integer"}}}
+
+
+def test_candidate_tool_defaults_an_empty_or_malformed_params_schema_string_to_empty() -> None:
+    assert _candidate_tool(params_schema="").params_schema == {}
+    assert _candidate_tool(params_schema="not json").params_schema == {}

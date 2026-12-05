@@ -73,6 +73,23 @@ def test_generates_get_list_and_search_tools_for_a_table_with_a_primary_key() ->
     assert "api_key" not in get_tool.columns
 
 
+def test_list_tool_casts_its_optional_filter_params_so_a_null_filter_does_not_crash() -> None:
+    """Reproduces a real bug found calling the generated `list_orders` tool: with the optional
+    `order_id` filter omitted (bound as NULL), the old `(:order_id IS NULL OR "order_id" =
+    :order_id)` left that parameter's type ambiguous to Postgres when run through the MCP
+    read path's named server-side cursor (`PostgresConnector._fetch_rows`), raising a raw
+    `psycopg.errors.DatatypeMismatch: ... does not match that when preparing the plan (unknown)`
+    that surfaced as a generic 500. Casting the parameter to the column's own type on both
+    occurrences removes the ambiguity (confirmed against a real Postgres)."""
+    list_tool = next(
+        t.spec
+        for t in generate_tools_for_table(_orders_table(), knowledge_map=None)
+        if t.spec.name == "list_orders"
+    )
+    assert "CAST(:order_id AS integer)" in list_tool.sql
+    assert ":order_id IS NULL" not in list_tool.sql  # the old, unqualified form must be gone
+
+
 def test_no_primary_key_skips_the_get_tool() -> None:
     table = _orders_table().model_copy(update={"primary_key": None})
     tools = generate_tools_for_table(table, knowledge_map=None)

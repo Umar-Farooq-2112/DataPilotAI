@@ -10,6 +10,7 @@ at creation time (`core/channels/mcp/generator.py`/`apps/api/routes/mcp_endpoint
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -76,8 +77,40 @@ class ToolSpec(BaseModel):
         return self
 
 
+def tool_spec_from_scope_entry(entry: dict[str, Any]) -> ToolSpec:
+    """Parses one `endpoint.scope["tools"]` entry back into a `ToolSpec`. Entries are a `ToolSpec`
+    dump with a "warnings" key tacked on for the UI (`apps/api/routes/mcp_endpoints.py`'s
+    `_tool_out`) - `ToolSpec` is `extra="forbid"`, so that key must be stripped before re-parsing,
+    here and in `apps/mcp/dispatch.py` (both need the same parse; neither app layer owns it)."""
+    return ToolSpec.model_validate({k: v for k, v in entry.items() if k != "warnings"})
+
+
 def _empty_object_schema() -> dict[str, object]:
     return {"type": "object", "properties": {}, "additionalProperties": False, "required": []}
+
+
+def normalize_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Tightens a hand-written/suggestion-derived/LLM-drafted `params_schema` to `ToolSpec`'s
+    required shape (`additionalProperties: false`, typed/bounded properties) when it isn't already
+    (an untyped property - `{}` - becomes a bounded string). Shared by
+    `apps/api/routes/mcp_endpoints.py` (hand-written tools) and `core/channels/mcp/synthesize.py`
+    (LLM-drafted tools) so neither re-implements this."""
+    properties = dict(schema.get("properties", {}))
+    for name, prop in list(properties.items()):
+        if not isinstance(prop, dict) or not prop:
+            properties[name] = {"type": "string", "maxLength": 255}
+        elif prop.get("type") == "string" and "maxLength" not in prop:
+            properties[name] = {**prop, "maxLength": 255}
+        elif prop.get("type") in ("integer", "number") and not (
+            "minimum" in prop or "maximum" in prop
+        ):
+            properties[name] = {**prop, "minimum": -(2**63), "maximum": 2**63 - 1}
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": schema.get("required", list(properties)),
+        "additionalProperties": False,
+    }
 
 
 __all__ = [
@@ -89,4 +122,6 @@ __all__ = [
     "MAX_AUTO_ROWS_THRESHOLD",
     "ToolSpec",
     "is_secret_column_name",
+    "normalize_params_schema",
+    "tool_spec_from_scope_entry",
 ]

@@ -27,13 +27,19 @@ from core.connectors.base import (
 )
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
+from core.db_gateway.gateway import ConnectionCredentialsUnavailable
 from core.db_gateway.validator import SqlRejected, validate_sql
 from core.engine import service as engine_service
 from core.engine.models import Run, Step
 from core.policy.approvals import get_approval
 
 ToolErrorCode = Literal[
-    "invalid_arguments", "query_blocked", "query_timeout", "rate_limited", "internal_error"
+    "invalid_arguments",
+    "query_blocked",
+    "query_timeout",
+    "rate_limited",
+    "credentials_unavailable",
+    "internal_error",
 ]
 
 WRITE_POLL_INTERVAL_S = 0.1
@@ -101,7 +107,10 @@ async def execute_read_tool(
     except SqlRejected as exc:
         raise ToolCallError("query_blocked", exc.message) from exc
 
-    connector = await db_gateway.build_connector(secrets, connection)
+    try:
+        connector = await db_gateway.build_connector(secrets, connection)
+    except ConnectionCredentialsUnavailable as exc:
+        raise ToolCallError("credentials_unavailable", str(exc)) from exc
     limits = Limits(
         max_rows=tool.max_rows,
         max_plan_cost=settings.db_max_plan_cost,
