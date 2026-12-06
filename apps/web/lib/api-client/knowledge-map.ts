@@ -43,3 +43,13 @@ export async function listAllKnowledgeItems(
   } while (cursor);
   return items;
 }
+
+/** Starts an analysis run for a connection (`POST /v1/connections/{id}/analyze`, 202). */
+export async function analyzeConnection(connectionId: string): Promise<{ run_id: string }> {
+  return unwrap(
+    await apiClient.POST("/v1/connections/{connection_id}/analyze", {
+      params: { path: { connection_id: connectionId } },
+      body: {},
+    }),
+  );
+}

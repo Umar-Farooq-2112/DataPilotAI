@@ -41,6 +41,11 @@ import {
   type StatusRowTone,
 } from "@/src/components/ui";
 import {
+  AnalysisGateNotice,
+  analysisGateCode,
+  type AnalysisGateCode,
+} from "./AnalysisGateNotice";
+import {
   ToolDraftReview,
   deletionsFromResponse,
   draftToolsFromResponse,
@@ -264,6 +269,8 @@ export function McpEndpointDetail({ id }: { id: string }) {
   const [editPrompt, setEditPrompt] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  //: SPEC-018 R6: set when draft-tools is blocked by the analysis gate (shown instead of the error).
+  const [analysisGate, setAnalysisGate] = useState<AnalysisGateCode | null>(null);
   const [draftTools, setDraftTools] = useState<ToolDraft[] | null>(null);
   const [draftDeletions, setDraftDeletions] = useState<DeletionDraft[]>([]);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
@@ -298,6 +305,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
     if (!editPrompt.trim()) return;
     setDrafting(true);
     setDraftError(null);
+    setAnalysisGate(null);
     try {
       const response = await draftMcpEndpointTools({
         connection_id: connectionId,
@@ -309,6 +317,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
       setDraftMessage(response.message || null);
       setDraftFailed(response.failed);
     } catch (err) {
+      setAnalysisGate(analysisGateCode(err));
       setDraftError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
     } finally {
       setDrafting(false);
@@ -518,7 +527,9 @@ export function McpEndpointDetail({ id }: { id: string }) {
             onChange={(e) => setEditPrompt(e.target.value)}
             placeholder="e.g. also add a tool that cancels an order"
           />
-          {draftError ? (
+          {analysisGate ? (
+            <AnalysisGateNotice code={analysisGate} connectionId={endpoint.connection_id} />
+          ) : draftError ? (
             <p role="alert" className="text-sm text-danger">
               {draftError}
             </p>

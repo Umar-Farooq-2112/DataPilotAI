@@ -105,6 +105,8 @@ On `422` a malformed body instead gets FastAPI's own `detail` array (one entry p
 | HTTP | code | When | Client should |
 | --- | --- | --- | --- |
 | 404 | not_found | `connection_id` does not exist | fix the id |
+| 422 | analysis_required | `REQUIRE_CONNECTION_ANALYSIS` is on and the connection has no `succeeded` analysis run, and none is running (never run, or the latest `failed`/`cancelled`) (SPEC-018 R5) | analyze the connection (`POST /v1/connections/{id}/analyze`), then retry |
+| 422 | analysis_in_progress | `REQUIRE_CONNECTION_ANALYSIS` is on and the connection's latest analysis run is `queued`/`running`/`waiting_approval` (SPEC-018 R5) | wait for it to finish, then retry |
 | 422 | unknown_table | a table in `tables` is not in the connection's schema | fix `tables` |
 | 422 | acknowledgment_required | `tools` is non-empty without `acknowledge_write_tools: true` | set the flag |
 | 422 | no_write_login | `tools` is non-empty but the connection has no write login | add a write login to the connection first |
@@ -275,6 +277,8 @@ On `422` a malformed body instead gets FastAPI's own `detail` array.
 | HTTP | code | When |
 | --- | --- | --- |
 | 404 | not_found | `connection_id` or `existing_endpoint_id` does not resolve for this tenant |
+| 422 | analysis_required | `REQUIRE_CONNECTION_ANALYSIS` is on and the connection has no `succeeded` analysis run, and none is running (SPEC-018 R5) |
+| 422 | analysis_in_progress | `REQUIRE_CONNECTION_ANALYSIS` is on and the connection's latest analysis run is still `queued`/`running`/`waiting_approval` (SPEC-018 R5) |
 
 ### Notes
 Every table a candidate tool is validated against is the model's own claimed tables intersected

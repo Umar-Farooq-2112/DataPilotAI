@@ -105,6 +105,9 @@ async def api_client(
         for key, value in DEFAULT_ENV.items():
             monkeypatch.setenv(key, value)
         monkeypatch.setenv("DATABASE_URL", db_url)
+        # SPEC-018's analysis gate is covered in tests/unit/api/test_mcp_analysis_gate.py; this
+        # SPEC-017 flow runs on a never-analyzed connection, so it opts out.
+        monkeypatch.setenv("REQUIRE_CONNECTION_ANALYSIS", "false")
         monkeypatch.setenv(
             "REDIS_URL",
             f"redis://{redis_container.get_container_host_ip()}:"

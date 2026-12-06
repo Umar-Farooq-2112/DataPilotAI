@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { McpEndpointDetail } from "./McpEndpointDetail";
 import type { McpEndpointDetailOut, TestCallResponse } from "@/lib/api-client/mcp";
+import { ApiError } from "@/src/api/client";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -97,6 +98,19 @@ vi.mock("@/lib/api-client/mcp", () => ({
   removeToolWebhook: (...args: unknown[]) => removeToolWebhook(...(args as [])),
 }));
 
+const analyzeConnection = vi.fn<(id: string) => Promise<{ run_id: string }>>(
+  async () => ({ run_id: "run_1" }),
+);
+
+vi.mock("@/lib/api-client/knowledge-map", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api-client/knowledge-map")>()),
+  analyzeConnection: (id: string) => analyzeConnection(id),
+}));
+
+function gateError(code: "analysis_required" | "analysis_in_progress") {
+  return new ApiError(422, { code, message: code, details: [], request_id: "req_1" });
+}
+
 function renderDetail() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -118,6 +132,7 @@ describe("McpEndpointDetail", () => {
     removeEndpointWebhook.mockClear();
     setToolWebhook.mockClear();
     removeToolWebhook.mockClear();
+    analyzeConnection.mockClear();
     Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
   });
 
@@ -305,6 +320,40 @@ describe("McpEndpointDetail", () => {
 
     expect(await screen.findByText("drop the orders table")).toBeInTheDocument();
     expect(screen.getByText("destructive statement rejected")).toBeInTheDocument();
+  });
+
+  it("SPEC-018: 'Edit with AI' blocked by analysis_required offers 'Analyze now' for the endpoint's connection", async () => {
+    draftMcpEndpointTools.mockRejectedValueOnce(gateError("analysis_required"));
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText("Edit with AI"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "add a cancel tool" },
+    });
+    fireEvent.click(screen.getByText("Send"));
+
+    expect(await screen.findByText(/hasn't been analyzed yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Analyze now"));
+    await waitFor(() => expect(analyzeConnection).toHaveBeenCalledWith("conn_1"));
+    expect(await screen.findByText(/Analysis is running/)).toBeInTheDocument();
+  });
+
+  it("SPEC-018: 'Edit with AI' blocked by analysis_in_progress shows the waiting message with no action", async () => {
+    draftMcpEndpointTools.mockRejectedValueOnce(gateError("analysis_in_progress"));
+
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText("Edit with AI"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), {
+      target: { value: "add a cancel tool" },
+    });
+    fireEvent.click(screen.getByText("Send"));
+
+    expect(
+      await screen.findByText(/Analysis is running - this will be ready shortly/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Analyze now")).not.toBeInTheDocument();
   });
 
   it("copies and downloads the endpoint as JSON, with no token field", async () => {

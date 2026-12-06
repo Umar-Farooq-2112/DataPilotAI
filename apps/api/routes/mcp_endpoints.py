@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.deps import AuthenticatedUser, require_admin, tenant_db_session
 from apps.api.errors import ApiError
+from core.analyzer.status import latest_analysis_status
 from core.channels.mcp import execute as mcp_execute
 from core.channels.mcp import generator
 from core.channels.mcp.calls import CallStatus, record_call
@@ -256,6 +257,31 @@ async def _get_endpoint_or_404(session: AsyncSession, endpoint_id: str) -> Chann
     return endpoint
 
 
+_ANALYSIS_IN_PROGRESS = frozenset({"queued", "running", "waiting_approval"})
+
+
+async def _require_analysis(session: AsyncSession, connection_id: str) -> None:
+    """SPEC-018 R5: new tool generation needs a `succeeded` analysis run when the operator flag is
+    on. Only create/draft call this; PATCH on an existing endpoint is deliberately not gated."""
+    if not get_settings().require_connection_analysis:
+        return
+    status = await latest_analysis_status(session, connection_id)
+    if status == "succeeded":
+        return
+    if status in _ANALYSIS_IN_PROGRESS:
+        raise ApiError(
+            422,
+            "analysis_in_progress",
+            "This connection is being analyzed. Wait for the analysis to finish, then try again.",
+        )
+    raise ApiError(
+        422,
+        "analysis_required",
+        "This connection has not been analyzed yet (no analysis is running). "
+        "Analyze the connection first, then try again.",
+    )
+
+
 def _tool_specs_from_scope(endpoint: ChannelEndpoint) -> list[ToolSpec]:
     return [tool_spec_from_scope_entry(t) for t in endpoint.scope.get("tools", [])]
 
@@ -308,6 +334,7 @@ async def create_mcp_endpoint_route(
         connection = await gateway.get_connection(session, body.connection_id)
     except ConnectionNotFound as exc:
         raise ApiError(404, "not_found", f"connection {body.connection_id!r} not found") from exc
+    await _require_analysis(session, connection.id)
 
     snapshot_row = await gateway.get_latest_schema_snapshot(session, connection.id)
     if snapshot_row is None:
@@ -751,6 +778,7 @@ async def draft_mcp_tools_route(
         connection = await gateway.get_connection(session, body.connection_id)
     except ConnectionNotFound as exc:
         raise ApiError(404, "not_found", f"connection {body.connection_id!r} not found") from exc
+    await _require_analysis(session, connection.id)
 
     existing_endpoint: ChannelEndpoint | None = None
     if body.existing_endpoint_id is not None:
