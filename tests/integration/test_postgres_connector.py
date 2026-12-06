@@ -260,6 +260,40 @@ async def test_run_read_bound_parameters_filter_correctly(
     assert result.rows[0][0] == "user2"
 
 
+async def test_run_read_treats_an_injection_shaped_argument_as_a_literal_value(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    """An MCP tool-call argument that looks like a SQL-injection payload (e.g. a caller passing
+    `"' OR '1'='1"` or a stacked statement as a *value*) must never change the query: bound
+    parameters carry values, never SQL text, so this must behave exactly like any other string
+    that simply doesn't match a row - not return every row, not execute a second statement."""
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    payload = "' OR '1'='1"
+    sql = validate_sql(
+        "SELECT name FROM customer WHERE name = :name",
+        allowed_tables=ALLOWED_TABLES,
+        params={"name": payload},
+    )
+    result = await connector.run_read(sql, _limits())
+    assert result.row_count == 0
+
+    stacked_payload = "user2'; DROP TABLE customer; --"
+    sql_stacked = validate_sql(
+        "SELECT name FROM customer WHERE name = :name",
+        allowed_tables=ALLOWED_TABLES,
+        params={"name": stacked_payload},
+    )
+    result_stacked = await connector.run_read(sql_stacked, _limits())
+    assert result_stacked.row_count == 0
+    # the table must still exist and still have all 5 rows - no statement was executed via the
+    # bound value
+    verify_sql = validate_sql(
+        "SELECT count(*) FROM customer", allowed_tables=ALLOWED_TABLES, params={}
+    )
+    verify_result = await connector.run_read(verify_sql, _limits())
+    assert verify_result.rows[0][0] == 5
+
+
 async def test_run_read_times_out_and_pool_stays_healthy(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:
