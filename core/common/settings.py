@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     analyzer_full_scan_max_rows: int = 1_000_000
     analyzer_query_timeout_ms: int = 10_000
     analyzer_max_concurrency: int = 5
+    #: SPEC-018: when true, a connection's analysis runs automatically once it first tests
+    #: `ready`, and MCP endpoint/tool creation is blocked until that analysis has succeeded.
+    #: `false` restores pre-SPEC-018 behavior (analysis stays a manual, optional step).
+    require_connection_analysis: bool = True
 
     # core/policy, core/undo, core/connectors/postgres (SPEC-009 R13)
     write_preview_max_rows: int = 1_000
