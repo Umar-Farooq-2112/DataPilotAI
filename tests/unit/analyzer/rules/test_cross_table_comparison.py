@@ -173,6 +173,56 @@ def test_sibling_tables_sharing_two_parents_generate_each_comparison_once() -> N
     assert len(keys) == len(set(keys))
 
 
+def test_direct_relationship_and_shared_parent_generate_each_comparison_once() -> None:
+    """Reproduces a real bug (found mining rules end to end against the Datapilot Store, which
+    has `refunds.payment_id -> payments.id` as a direct FK, while `refunds` and `payments` ALSO
+    both reference `orders` via `order_id`): the sibling-pairs loop only deduped against itself,
+    not against a pair the direct-relationship loop had already covered, so the same money-column
+    comparison was generated twice and collided on knowledge_items' unique constraint exactly like
+    the two-shared-parents case above."""
+    refunds = _table("refunds", ("payment_id", "order_id"))
+    payments = _table("payments", ("id", "order_id"))
+    orders = _table("orders", ("id",))
+    direct = Relationship(
+        source="declared",
+        child_table="public.refunds",
+        child_columns=["payment_id"],
+        parent_table="public.payments",
+        parent_columns=["id"],
+        confidence=1.0,
+    )
+    refunds_to_orders = Relationship(
+        source="declared",
+        child_table="public.refunds",
+        child_columns=["order_id"],
+        parent_table="public.orders",
+        parent_columns=["id"],
+        confidence=1.0,
+    )
+    payments_to_orders = Relationship(
+        source="declared",
+        child_table="public.payments",
+        child_columns=["order_id"],
+        parent_table="public.orders",
+        parent_columns=["id"],
+        confidence=1.0,
+    )
+    profiles = {
+        "public.refunds": _profile("public.refunds", [_col("amount")], money=["amount"]),
+        "public.payments": _profile("public.payments", [_col("amount")], money=["amount"]),
+        "public.orders": _profile("public.orders", [], money=[]),
+    }
+    candidates = miners.candidates_cross_table_comparison(
+        [refunds, payments, orders],
+        [direct, refunds_to_orders, payments_to_orders],
+        profiles,
+    )
+    keys = [(c.left_table, c.left_column, c.op, c.right_table, c.right_column) for c in candidates]
+    assert len(keys) == len(set(keys))
+    # the direct relationship's one-hop join is still the one that's kept, not silently dropped
+    assert any("JOIN" in (c.join_sql or "") for c in candidates)
+
+
 def test_sibling_tables_never_pair_a_money_column_against_a_date_column() -> None:
     """Reproduces a real bug (found mining rules end to end against Pagila): a sibling table with
     both a money-like and a date-like column had its two candidate-column lists combined before

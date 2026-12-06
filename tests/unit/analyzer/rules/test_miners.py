@@ -138,6 +138,146 @@ def test_evaluate_range_rejects_over_threshold_violations() -> None:
     assert miners.evaluate_range(candidate, result) is None
 
 
+class _FakeExecutor:
+    """Minimal `QueryExecutor` (SPEC-008 R2) returning one fixed result regardless of the SQL
+    text, with the built SQL/params recorded so a test can assert on them."""
+
+    def __init__(self, result: ResultSet) -> None:
+        self._result = result
+        self.last_sql: str | None = None
+        self.last_params: dict[str, object] | None = None
+
+    async def run_select(
+        self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
+    ) -> ResultSet:
+        self.last_sql = sql
+        self.last_params = params
+        return self._result
+
+
+async def test_fetch_range_violations_masks_pii_like_rows() -> None:
+    """R7 row-level evidence, R4 extension: a sample violating row is real customer data and must
+    be masked through the same guardrail as anything else reaching the UI/a model prompt - here a
+    PII-named column (`email`) riding along as the primary key."""
+    from core.analyzer.queries import BoundedQueryBuilder
+
+    candidate = miners.RangeCandidate(
+        table="public.order_items",
+        column="quantity",
+        bound=0,
+        min_exclusive=True,
+        also_cap_100=False,
+    )
+    executor = _FakeExecutor(_result(["email", "quantity"], [["a@b.com", -1]]))
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+    plan = plan_table_sampling("public.order_items", estimated_rows=1000, settings=make_settings())
+
+    rows = await miners.fetch_range_violations(builder, plan, candidate, pk_columns=["email"])
+
+    assert rows == [{"email": "x@x.xxx", "quantity": -1}]
+    assert '"quantity" < 0' in executor.last_sql
+
+
+async def test_fetch_range_violations_returns_empty_without_a_primary_key() -> None:
+    from core.analyzer.queries import BoundedQueryBuilder
+
+    candidate = miners.RangeCandidate(
+        table="public.order_items",
+        column="quantity",
+        bound=0,
+        min_exclusive=True,
+        also_cap_100=False,
+    )
+    executor = _FakeExecutor(_result(["quantity"], [[-1]]))
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+    plan = plan_table_sampling("public.order_items", estimated_rows=1000, settings=make_settings())
+
+    rows = await miners.fetch_range_violations(builder, plan, candidate, pk_columns=[])
+
+    assert rows == []
+    assert executor.last_sql is None  # never even queried - no way to key the sample
+
+
+async def test_fetch_column_comparison_violations_same_table() -> None:
+    from core.analyzer.queries import BoundedQueryBuilder
+
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.payments",
+        left_column="amount",
+        op="<=",
+        right_table="public.payments",
+        right_column="order_total",
+    )
+    executor = _FakeExecutor(
+        _result(["payment_id", "amount", "order_total"], [[1, 150, 100]])
+    )
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+    plan = plan_table_sampling("public.payments", estimated_rows=1000, settings=make_settings())
+
+    rows = await miners.fetch_column_comparison_violations(
+        builder, plan, candidate, pk_columns=["payment_id"]
+    )
+
+    assert rows == [{"payment_id": 1, "amount": 150, "order_total": 100}]
+    assert "NOT (" in executor.last_sql
+
+
+async def test_fetch_column_comparison_violations_cross_table_join() -> None:
+    from core.analyzer.queries import BoundedQueryBuilder
+
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.payments",
+        left_column="amount",
+        op="<=",
+        right_table="public.orders",
+        right_column="total",
+        join_sql="public.payments l JOIN public.orders r ON l.order_id = r.order_id",
+    )
+    executor = _FakeExecutor(
+        _result(["payment_id", "public.payments.amount", "public.orders.total"], [[1, 150, 100]])
+    )
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+    plan = plan_table_sampling("public.payments", estimated_rows=1000, settings=make_settings())
+
+    rows = await miners.fetch_column_comparison_violations(
+        builder, plan, candidate, pk_columns=["payment_id"]
+    )
+
+    assert rows == [
+        {"payment_id": 1, "public.payments.amount": 150, "public.orders.total": 100}
+    ]
+    assert "JOIN" in executor.last_sql
+    assert executor.last_sql.strip().endswith("LIMIT 5")
+
+
+async def test_fetch_column_comparison_violations_cross_table_same_column_name() -> None:
+    """Reproduces a real bug (found testing analysis end to end): when both sides of a cross-
+    table comparison use the SAME column name (e.g. `refunds.amount <= payments.amount`), aliasing
+    each side to its bare column name made the second `AS "amount"` collide with and silently
+    overwrite the first in the result row, dropping the left table's value entirely."""
+    from core.analyzer.queries import BoundedQueryBuilder
+
+    candidate = miners.ColumnComparisonCandidate(
+        left_table="public.refunds",
+        left_column="amount",
+        op="<=",
+        right_table="public.payments",
+        right_column="amount",
+        join_sql="public.refunds l JOIN public.payments r ON l.payment_id = r.id",
+    )
+    executor = _FakeExecutor(
+        _result(["id", "public.refunds.amount", "public.payments.amount"], [[1, 5000, 1136.43]])
+    )
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+    plan = plan_table_sampling("public.refunds", estimated_rows=1000, settings=make_settings())
+
+    rows = await miners.fetch_column_comparison_violations(
+        builder, plan, candidate, pk_columns=["id"]
+    )
+
+    assert rows == [{"id": 1, "public.refunds.amount": 5000, "public.payments.amount": 1136.43}]
+
+
 # ---- unique --------------------------------------------------------------------------------
 
 

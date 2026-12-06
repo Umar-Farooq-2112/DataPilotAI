@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from core.analyzer import masking
 from core.analyzer.profiling import TableProfile
-from core.analyzer.queries import TableSamplingPlan, raw_query, select_from
+from core.analyzer.queries import BoundedQueryBuilder, TableSamplingPlan, raw_query, select_from
 from core.analyzer.rules.models import MinedRule, RuleEvidence, confidence_from_evidence
 from core.connectors.base import ResultSet, TableSnapshot
 
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 MIN_SUPPORT = 100
 MAX_VIOLATION_RATE = 0.005  # 0.5%
+MAX_SAMPLE_VIOLATIONS = 5
 
 _MONEY_SEMANTIC_HINTS = ("money", "quantity", "percentage")
 _FREE_TEXT_HINTS = ("notes", "description", "comment", "bio", "address")
@@ -39,6 +41,44 @@ def _now() -> datetime:
 def _row_dicts(result: ResultSet) -> list[dict[str, Any]]:
     names = [c.name for c in result.columns]
     return [dict(zip(names, row, strict=True)) for row in result.rows]
+
+
+def _mask_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Masks every value in a fetched row through the same code-level PII/secret guardrail as
+    anything else that reaches a model prompt or the UI (R4 extension): a sample violating row is
+    real customer data, and showing it as rule "evidence" must never be a way around masking."""
+    masked: dict[str, Any] = {}
+    for column_name, value in row.items():
+        if value is None:
+            masked[column_name] = None
+            continue
+        text = str(value)
+        is_sensitive = masking.is_pii_like(column_name, [text])
+        masked[column_name] = masking.mask_value(text) if is_sensitive else value
+    return masked
+
+
+async def _fetch_sample_violations(
+    builder: BoundedQueryBuilder,
+    plan: TableSamplingPlan,
+    *,
+    pk_columns: list[str],
+    extra_columns: list[str],
+    where: str,
+    params: dict[str, Any] | None = None,
+    limit: int = MAX_SAMPLE_VIOLATIONS,
+) -> list[dict[str, Any]]:
+    """Fetches up to `limit` violating rows (primary key plus the column(s) the rule is actually
+    about) for a rule whose evidence reports `violations > 0` (R7's row-level evidence). Returns
+    `[]` when the table has no primary key to anchor on - a sample row with no way to identify it
+    isn't useful evidence and risks looking like a full unkeyed dump."""
+    if not pk_columns:
+        return []
+    columns = list(dict.fromkeys([*pk_columns, *extra_columns]))
+    select_list = ", ".join(f'"{c}"' for c in columns)
+    query = select_from(plan, select_list, where=where, limit=limit, params=params)
+    result = await builder.run(query)
+    return [_mask_row(row) for row in _row_dicts(result)]
 
 
 def _looks_like_id_or_free_text(column_name: str) -> bool:
@@ -182,6 +222,33 @@ def build_range_check_query(plan: TableSamplingPlan, candidate: RangeCandidate) 
         plan,
         f"count(*) FILTER (WHERE {where}) AS violations, count(*) AS support",
         where=f"{quoted} IS NOT NULL",
+    )
+
+
+def _range_violation_where(candidate: RangeCandidate) -> str:
+    """The predicate `build_range_check_query` counts; shared with `fetch_range_violations` so the
+    two can never drift apart (R7 row-level evidence)."""
+    quoted = f'"{candidate.column}"'
+    op = "<=" if not candidate.min_exclusive else "<"
+    where = f"{quoted} {op} {candidate.bound}"
+    if candidate.also_cap_100:
+        where = f"({where}) OR {quoted} > 100"
+    return where
+
+
+async def fetch_range_violations(
+    builder: BoundedQueryBuilder,
+    plan: TableSamplingPlan,
+    candidate: RangeCandidate,
+    *,
+    pk_columns: list[str],
+) -> list[dict[str, Any]]:
+    return await _fetch_sample_violations(
+        builder,
+        plan,
+        pk_columns=pk_columns,
+        extra_columns=[candidate.column],
+        where=_range_violation_where(candidate),
     )
 
 
@@ -499,6 +566,50 @@ def build_column_comparison_query(
     return raw_query(sql, approximate=plan.approximate)
 
 
+async def fetch_column_comparison_violations(
+    builder: BoundedQueryBuilder,
+    plan: TableSamplingPlan,
+    candidate: ColumnComparisonCandidate,
+    *,
+    pk_columns: list[str],
+    limit: int = MAX_SAMPLE_VIOLATIONS,
+) -> list[dict[str, Any]]:
+    """Mirrors `build_column_comparison_query`'s violation predicate (R7 row-level evidence). For
+    a same-table comparison this is `pk_columns` from the (one) table; for a cross-table/joined
+    comparison it's the LEFT table's primary key (the row `pk_columns` must belong to, since
+    `join_sql` aliases it `l`), aliased back to its bare column names."""
+    if candidate.join_sql is None:
+        left = f'"{candidate.left_column}"'
+        right = f'"{candidate.right_column}"'
+        where = f"NOT ({left} {candidate.op} {right})"
+        extra = list(dict.fromkeys([candidate.left_column, candidate.right_column]))
+        return await _fetch_sample_violations(
+            builder, plan, pk_columns=pk_columns, extra_columns=extra, where=where
+        )
+    if not pk_columns:
+        return []
+    left = f'l."{candidate.left_column}"'
+    right = f'r."{candidate.right_column}"'
+    # Aliased by table+column, never the bare column name: `left_column`/`right_column` are
+    # commonly the SAME name on both sides of a cross-table comparison (e.g. both "amount"), and
+    # `AS "amount"` twice would collapse to one key, silently dropping the left side's value from
+    # the result (a real bug found end to end: a sample violation showed only the right table's
+    # value, under a key that looked like it belonged to the rule's own table).
+    left_alias = f"{candidate.left_table}.{candidate.left_column}"
+    right_alias = f"{candidate.right_table}.{candidate.right_column}"
+    pk_select = ", ".join(f'l."{c}" AS "{c}"' for c in pk_columns)
+    extra_select = (
+        f'{left} AS "{left_alias}", {right} AS "{right_alias}"'
+    )
+    sql = (
+        f"SELECT {pk_select}, {extra_select} FROM {candidate.join_sql} "
+        f"WHERE NOT ({left} {candidate.op} {right}) "
+        f"AND {left} IS NOT NULL AND {right} IS NOT NULL LIMIT {int(limit)}"
+    )
+    result = await builder.run(raw_query(sql, approximate=plan.approximate))
+    return [_mask_row(row) for row in _row_dicts(result)]
+
+
 def candidates_same_table_comparison(profile: TableProfile) -> list[ColumnComparisonCandidate]:
     """Same-table date/numeric pairs with compatible semantic types (R7): both directions of
     `<=` are proposed for every pair so the data decides which (if either) actually holds, rather
@@ -534,8 +645,19 @@ def candidates_cross_table_comparison(
     checked violation rate decides which (if either) is suggested (R7)."""
     by_name = {t.qualified_name: t for t in tables}
     candidates: list[ColumnComparisonCandidate] = []
+    # Shared across BOTH loops below (direct relationship, then sibling-via-shared-parent): two
+    # tables can be connected both ways at once (e.g. `refunds` has a direct FK to `payments` AND
+    # both reference `orders`) - a real bug found end to end, the same shape as the sibling-vs-
+    # sibling duplicate already guarded below. Without this, the sibling loop re-generates the
+    # identical money/date column-comparison candidate the direct-relationship loop already made,
+    # and since the persisted rule's subject doesn't encode which join was used, the duplicates
+    # collide on knowledge_items' unique constraint.
+    seen_pairs: set[frozenset[str]] = set()
 
     for rel in relationships:
+        pair_key = frozenset((rel.child_table, rel.parent_table))
+        if pair_key in seen_pairs:
+            continue  # another relationship between this same pair already covered it
         left = by_name.get(rel.child_table)
         right = by_name.get(rel.parent_table)
         if left is None or right is None:
@@ -544,6 +666,7 @@ def candidates_cross_table_comparison(
         right_profile = profiles_by_table.get(right.qualified_name)
         if left_profile is None or right_profile is None:
             continue
+        seen_pairs.add(pair_key)
         candidates.extend(
             _both_directions(
                 left.qualified_name,
@@ -558,7 +681,6 @@ def candidates_cross_table_comparison(
     by_parent: dict[str, list[Relationship]] = {}
     for rel in relationships:
         by_parent.setdefault(rel.parent_table, []).append(rel)
-    seen_pairs: set[frozenset[str]] = set()
     for rels in by_parent.values():
         for i, rel_a in enumerate(rels):
             for rel_b in rels[i + 1 :]:
@@ -683,6 +805,7 @@ __all__ = [
     "RangeCandidate",
     "candidates_range",
     "build_range_check_query",
+    "fetch_range_violations",
     "evaluate_range",
     "UniqueCandidate",
     "candidates_unique",
@@ -697,5 +820,7 @@ __all__ = [
     "evaluate_status_transition",
     "ColumnComparisonCandidate",
     "build_column_comparison_query",
+    "fetch_column_comparison_violations",
     "evaluate_column_comparison",
+    "MAX_SAMPLE_VIOLATIONS",
 ]

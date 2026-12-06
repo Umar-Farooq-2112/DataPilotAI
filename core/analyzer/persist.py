@@ -70,38 +70,7 @@ class CandidateItem:
     sample_values_scrubbed: bool = field(default=True, compare=False)
 
 
-async def _load_previous_items(
-    session: AsyncSession, connection_id: str, exclude_snapshot_id: str
-) -> list[PreviousItem]:
-    previous_snapshot = (
-        (
-            await session.execute(
-                tenant_select(SchemaSnapshotRow)
-                .where(
-                    SchemaSnapshotRow.connection_id == connection_id,
-                    SchemaSnapshotRow.id != exclude_snapshot_id,
-                )
-                .order_by(SchemaSnapshotRow.taken_at.desc())
-                .limit(1)
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if previous_snapshot is None:
-        return []
-    rows = (
-        (
-            await session.execute(
-                tenant_select(KnowledgeItem).where(
-                    KnowledgeItem.connection_id == connection_id,
-                    KnowledgeItem.snapshot_id == previous_snapshot.id,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+def _as_previous_items(rows: list[KnowledgeItem]) -> list[PreviousItem]:
     return [
         PreviousItem(
             kind=row.kind,
@@ -114,6 +83,59 @@ async def _load_previous_items(
         )
         for row in rows
     ]
+
+
+async def _load_items_for_snapshot(
+    session: AsyncSession, connection_id: str, snapshot_id: str
+) -> list[KnowledgeItem]:
+    rows = await session.execute(
+        tenant_select(KnowledgeItem).where(
+            KnowledgeItem.connection_id == connection_id,
+            KnowledgeItem.snapshot_id == snapshot_id,
+        )
+    )
+    return list(rows.scalars().all())
+
+
+async def _load_previous_items(
+    session: AsyncSession, connection_id: str, snapshot_id: str
+) -> tuple[list[PreviousItem], list[KnowledgeItem]]:
+    """The items to carry decisions over from, and (R9 AC-style re-run safety) any rows already
+    persisted under `snapshot_id` itself that must be deleted before this run's fresh set is
+    inserted.
+
+    `kb_snapshot` reuses the existing `schema_snapshots` row (same `snapshot_id`) whenever the
+    schema hash hasn't changed (R1/R9) - deliberately, so an unchanged connection's history stays
+    on one snapshot rather than growing a new one every run. That means a manual re-run (nothing
+    schema-wise changed) always writes under the SAME `snapshot_id` as last time: a plain re-
+    insert would collide on `knowledge_items`'s `(connection_id, kind, subject, snapshot_id)`
+    unique constraint - a real bug found end to end re-running analysis on an unchanged schema. The
+    fix: carry over from THIS snapshot's own existing rows (so a user's confirm/reject on them
+    survives the re-run) and have the caller delete them before inserting the fresh set, instead of
+    only ever looking at a different, older snapshot."""
+    existing_current = await _load_items_for_snapshot(session, connection_id, snapshot_id)
+    if existing_current:
+        return _as_previous_items(existing_current), existing_current
+
+    previous_snapshot = (
+        (
+            await session.execute(
+                tenant_select(SchemaSnapshotRow)
+                .where(
+                    SchemaSnapshotRow.connection_id == connection_id,
+                    SchemaSnapshotRow.id != snapshot_id,
+                )
+                .order_by(SchemaSnapshotRow.taken_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if previous_snapshot is None:
+        return [], []
+    previous_rows = await _load_items_for_snapshot(session, connection_id, previous_snapshot.id)
+    return _as_previous_items(previous_rows), []
 
 
 def render_summary_markdown(inputs: dict[str, Any]) -> str:
@@ -190,7 +212,13 @@ async def persist_knowledge_map(
     """Writes one `knowledge_items` row per candidate for `snapshot_id`, applying carry-over
     against the connection's previous snapshot, and stores `summary_markdown` on the snapshot
     row (SPEC-018 R4). Returns counts by final status."""
-    previous_items = await _load_previous_items(session, connection_id, snapshot_id)
+    previous_items, stale_current_rows = await _load_previous_items(
+        session, connection_id, snapshot_id
+    )
+    for row in stale_current_rows:
+        await session.delete(row)
+    if stale_current_rows:
+        await session.flush()  # the deletes must land before this run's inserts, same unique key
     counts = {"suggested": 0, "confirmed": 0, "rejected": 0}
 
     for candidate in candidates:

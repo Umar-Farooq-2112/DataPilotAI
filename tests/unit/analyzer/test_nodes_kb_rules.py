@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from core.analyzer.nodes import _explain_rules_tolerantly
+from core.analyzer.nodes import _explain_rules_tolerantly, _with_sample_violations
 from core.analyzer.rules.models import MinedRule, RuleEvidence
 from core.engine.errors import NonRetryableError
 
@@ -58,3 +58,21 @@ async def test_no_failures_explains_every_rule() -> None:
     explained = await _explain_rules_tolerantly(FakeLlm(), rules)
 
     assert all(r.explanation == "a plain-English explanation" for r in explained)
+
+
+async def test_with_sample_violations_attaches_rows_to_evidence() -> None:
+    rule = _rule("orders")
+    rows = [{"order_id": 1, "amount": -5}]
+
+    updated = await _with_sample_violations(rule, rows)
+
+    assert updated.evidence.sample_violations == rows
+    assert rule.evidence.sample_violations == []  # original is untouched (frozen models)
+
+
+async def test_with_sample_violations_is_a_noop_for_empty_rows() -> None:
+    rule = _rule("orders")
+
+    updated = await _with_sample_violations(rule, [])
+
+    assert updated is rule

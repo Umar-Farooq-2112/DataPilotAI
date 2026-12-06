@@ -310,6 +310,16 @@ NODE_SPEC_RULES = register_node(
 )
 
 
+async def _with_sample_violations(rule: MinedRule, rows: list[dict[str, Any]]) -> MinedRule:
+    """Attaches fetched (and already-masked) violating rows to a mined rule's evidence (R7
+    row-level evidence) - a no-op when there's nothing to attach, so every call site can call this
+    unconditionally rather than guarding on `violations > 0` itself."""
+    if not rows:
+        return rule
+    evidence = rule.evidence.model_copy(update={"sample_violations": rows})
+    return rule.model_copy(update={"evidence": evidence})
+
+
 async def _mine_single_column_rules(
     builder: BoundedQueryBuilder,
     table: TableSnapshot,
@@ -318,6 +328,7 @@ async def _mine_single_column_rules(
 ) -> list[MinedRule]:
     found: list[MinedRule] = []
     plan = builder.plan(table.qualified_name, estimated_rows=profile.estimated_rows)
+    pk_columns = list(table.primary_key.columns) if table.primary_key else []
 
     for av_candidate in miners.candidates_allowed_values(table, profile):
         half_a = await builder.run(
@@ -333,6 +344,11 @@ async def _mine_single_column_rules(
     for range_candidate in miners.candidates_range(profile, semantic_types):
         result = await builder.run(miners.build_range_check_query(plan, range_candidate))
         rule = miners.evaluate_range(range_candidate, result)
+        if rule is not None and rule.evidence.violations > 0:
+            rows = await miners.fetch_range_violations(
+                builder, plan, range_candidate, pk_columns=pk_columns
+            )
+            rule = await _with_sample_violations(rule, rows)
         if rule is not None:
             found.append(rule)
 
@@ -351,6 +367,11 @@ async def _mine_single_column_rules(
     for comparison_candidate in miners.candidates_same_table_comparison(profile):
         result = await builder.run(miners.build_column_comparison_query(plan, comparison_candidate))
         rule = miners.evaluate_column_comparison(comparison_candidate, result)
+        if rule is not None and rule.evidence.violations > 0:
+            rows = await miners.fetch_column_comparison_violations(
+                builder, plan, comparison_candidate, pk_columns=pk_columns
+            )
+            rule = await _with_sample_violations(rule, rows)
         if rule is not None:
             found.append(rule)
 
@@ -396,6 +417,7 @@ class KbRulesBlock:
             if rule is not None:
                 all_rules.append(rule)
 
+        tables_by_name = {t.qualified_name: t for t in tables}
         cross_table_candidates = miners.candidates_cross_table_comparison(
             tables, parsed_relationships, profiles_by_table
         )
@@ -408,6 +430,17 @@ class KbRulesBlock:
             )
             result = await builder.run(miners.build_column_comparison_query(plan, cross_candidate))
             rule = miners.evaluate_column_comparison(cross_candidate, result)
+            if rule is not None and rule.evidence.violations > 0:
+                left_table = tables_by_name.get(cross_candidate.left_table)
+                left_pk = (
+                    list(left_table.primary_key.columns)
+                    if left_table and left_table.primary_key
+                    else []
+                )
+                rows = await miners.fetch_column_comparison_violations(
+                    builder, plan, cross_candidate, pk_columns=left_pk
+                )
+                rule = await _with_sample_violations(rule, rows)
             if rule is not None:
                 all_rules.append(rule)
 
