@@ -32,6 +32,8 @@ class SchemaSnapshot(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin)
     snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     taken_at: Mapped[datetime] = mapped_column(nullable=False, server_default=text("now()"))
+    # SPEC-018 R4: one human-readable summary rendered by kb_persist.
+    summary_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class KnowledgeItem(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):

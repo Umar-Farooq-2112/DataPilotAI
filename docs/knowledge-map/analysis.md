@@ -35,6 +35,17 @@ the SPEC-003 placeholder; use the API directly until a later change adds the pag
 6. **Trends:** counts over time (by day/week/month for the main timestamp of each fact table), top
    values for categorical columns, simple growth (period over period). Stored as items of kind `trend`.
 7. Items are saved as `suggested`. The user confirms, edits or rejects them in the UI.
+8. **Summary** (SPEC-018 R4, no LLM, no query): `kb_persist` also renders one markdown document
+   from the same run's already-computed outputs (table role/grain/description, column
+   semantic type/PII/description, relationships with confidence, every rule that has a
+   plain-English explanation, trend highlights; trend top values are left out because they are raw
+   customer values) and stores it on `schema_snapshots.summary_markdown`. It is returned as
+   `summary_markdown` by `GET /v1/connections/{id}/knowledge-map` and shown on the connection
+   page's "Analysis summary" tab (`core/analyzer/persist.py` `render_summary_markdown`).
+
+When `REQUIRE_CONNECTION_ANALYSIS=true` (default), a connection's first successful test starts an
+analysis automatically (SPEC-018 R3, `core/analyzer/trigger.py` `maybe_auto_analyze`); the manual
+`POST /v1/connections/{id}/analyze` uses the same `start_analysis` path.
 
 ## Rule representation
 A rule is a **structured object**, never free text, so it can be evaluated by code:

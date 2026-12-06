@@ -58,6 +58,7 @@ run, and item counts by kind and status.
 | last_run_status | string (nullable) | yes | — |
 | last_run_cost_usd | number (nullable) | yes | — |
 | counts_by_kind_status | object | yes | `{kind: {status: count}}` for the latest snapshot's items. |
+| summary_markdown | string (nullable) | yes | SPEC-018 R4: the latest snapshot's human-readable analysis summary (markdown), rendered by `kb_persist` from that run's already-computed items; `null` before an analysis completes. |
 
 (A `422` from request validation, not shown here, uses the standard `detail` field.)
 

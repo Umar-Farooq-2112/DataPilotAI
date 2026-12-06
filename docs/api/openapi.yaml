@@ -1454,6 +1454,17 @@
               }
             ],
             "title": "Snapshot Taken At"
+          },
+          "summary_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Markdown"
           }
         },
         "required": [

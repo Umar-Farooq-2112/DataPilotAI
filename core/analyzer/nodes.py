@@ -640,6 +640,7 @@ class KbPersistBlock:
         assert isinstance(connection_id, str)
         assert isinstance(snapshot_id, str)
         candidates = _build_candidates(inputs)
+        summary_markdown = persist.render_summary_markdown(inputs)
 
         async def _write() -> dict[str, Any]:
             async with session_scope() as session:
@@ -648,6 +649,7 @@ class KbPersistBlock:
                     connection_id=connection_id,
                     snapshot_id=snapshot_id,
                     candidates=candidates,
+                    summary_markdown=summary_markdown,
                 )
                 await session.commit()
                 return counts

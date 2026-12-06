@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.deps import DEFAULT_ACTOR, require_admin, tenant_db_session
 from apps.api.errors import ApiError
 from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
+from core.analyzer.trigger import maybe_auto_analyze
 from core.common.secrets import get_secrets_store
 from core.connectors.base import PoolTimeout, QueryTimeout, QueryTooExpensive, ResultSet
 from core.connectors.models import Connection
@@ -216,6 +217,7 @@ async def test_connection_route(connection_id: str, session: SessionDep) -> Conn
         raise ApiError(422, "host_not_allowed", str(exc)) from exc
     except ConnectionCredentialsUnavailable as exc:
         raise ApiError(409, "credentials_unavailable", str(exc)) from exc
+    await maybe_auto_analyze(session, connection_id, outcome.status)
     return ConnectionTestResponse(
         status=outcome.status,
         checks=[
