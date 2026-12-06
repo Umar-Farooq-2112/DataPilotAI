@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/analyzer
 last_reviewed: 2026-12-06
 purpose: Make a connection's analysis mandatory (settings/env-controlled) before building MCP tools on it, so prompt-driven generation always has real column meanings, PII flags and mined business rules to work from instead of blind schema introspection - and persist one detailed, human-readable summary so nothing downstream ever re-touches customer data to get it.
 ---
 # SPEC-018: Mandatory connection analysis
 
-**Status:** approved
+**Status:** implemented
 **Depends on:** SPEC-005 (connections, implemented), SPEC-008 (knowledge map, implemented), SPEC-013/SPEC-017 (MCP channel + prompt-driven tools, implemented)
 **Modules touched:** `core/common/settings.py` (done), `core/analyzer/status.py` (done - shared by both tracks below), `core/analyzer/persist.py`, `apps/api/routes/connections.py`, `apps/api/routes/knowledge_map.py`, `apps/api/routes/mcp_endpoints.py`, `apps/web`, `migrations/`
 
@@ -64,3 +64,18 @@ Unit: `latest_analysis_status` (already covered implicitly by existing knowledge
 ## Open questions
 
 None.
+
+## Implemented
+
+Built as two independent tracks in parallel git worktrees, merged into `main` with no file conflicts.
+
+- **R1/R2 (shared contract, landed first):** `core/common/settings.py`'s `require_connection_analysis`; `core/analyzer/status.py`'s `latest_analysis_status`.
+- **R3 Auto-trigger:** `core/analyzer/trigger.py` (new) - `start_analysis()` (the shared `start_run`/audit-row body, factored out of `apps/api/routes/knowledge_map.py`'s `analyze_connection_route`, which now calls it) and `maybe_auto_analyze()` (the decision logic: fires only on a `ready` test result, flag on, and `latest_analysis_status` is `None`; passes an idempotency key `auto_analyze:{connection_id}` so two races start only one run). Wired into `apps/api/routes/connections.py`'s `test_connection_route` as one line. Audit actor for the auto path is `system:auto_analyze`; the manual route keeps its existing actor. Tests: `tests/unit/analyzer/test_trigger.py`.
+- **R4 Persisted summary:** `core/analyzer/persist.py`'s new `render_summary_markdown()` (pure formatting over the pipeline's already-computed in-memory inputs, no new queries), wired into `KbPersistBlock` (`core/analyzer/nodes.py`) and stored via `persist_knowledge_map` on `schema_snapshots.summary_markdown` (migration `0011`). Exposed on `KnowledgeMapSummaryOut`. Deviation: trend *top values* are deliberately left out of the rendered summary (they're raw customer values, potentially PII) - only aggregate counts/growth/an `approximate` flag are included. Rules with a `null` explanation are skipped rather than rendered incomplete. UI: a new "Analysis summary" tab on the connection detail page (`apps/web/app/(app)/connections/[id]/page.tsx`), rendered in the existing `CodeBlock` component (no markdown-renderer dependency exists or was added). Tests: `tests/unit/analyzer/test_summary_markdown.py`.
+- **R5 Creation gate:** `apps/api/routes/mcp_endpoints.py`'s new `_require_analysis()`, called by `create_mcp_endpoint_route` and `draft_mcp_tools_route` right after `gateway.get_connection` (so an unknown connection still 404s first, and nothing past the gate - schema snapshot, LLM call, write - runs on a reject). `patch_mcp_endpoint_route` is untouched, per R5. Tests: `tests/unit/api/test_mcp_analysis_gate.py` (17 tests, both codes × both routes × every status value, flag-off bypass, PATCH-unaffected).
+- **R6 UI:** `apps/web/src/components/mcp/AnalysisGateNotice.tsx` (new, shared) + `analysisGateCode()` helper reading the real `ApiError`'s `code`. Wired into `McpEndpointCreateWizard.tsx` (create and draft-tools calls) and `McpEndpointDetail.tsx`'s "Edit with AI" panel (draft call only - its apply step is a `PATCH`, correctly ungated). `apps/web/lib/api-client/knowledge-map.ts` gained `analyzeConnection()` (there was no existing frontend call to reuse, contrary to the original task description - added fresh, living next to the route it calls). Tests: new assertions in `McpEndpointCreateWizard.test.tsx` and `McpEndpointDetail.test.tsx`.
+- **Live-verified** after merging both tracks: applied migration `0011` and hot-patched the running `api`/`mcp`/`worker` containers; confirmed `draft_mcp_tools_route` really raises `analysis_required` for a genuine never-analyzed connection; confirmed `maybe_auto_analyze` really inserts a `queued` run the first time and correctly skips a second call once that run reached `failed` (idempotent, not just "no second success").
+- **Full combined check after merge** (not just per-track): `pytest tests/unit` 1150 passed; `ruff`/`mypy --strict`/`lint-imports` clean; `pnpm tsc`/`eslint`/`vitest` clean (113 frontend tests); `docs-check` shows only the same 4 pre-existing, unrelated problems that exist on `main` before this spec.
+
+### Not verified
+No integration test exercising the full "connection test → auto-analysis → MCP creation now allowed" chain end-to-end was written (the Test plan calls for one); `tests/integration/test_mcp_draft_tools_api.py` was instead updated to set `REQUIRE_CONNECTION_ANALYSIS=false`, sidestepping the gate for that existing SPEC-017 test rather than satisfying it. Neither track could run `tests/integration/` at all in their isolated worktrees (no Docker/testcontainers there).

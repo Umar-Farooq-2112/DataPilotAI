@@ -1738,6 +1738,8 @@ export interface components {
             snapshot_id: string | null;
             /** Snapshot Taken At */
             snapshot_taken_at: string | null;
+            /** Summary Markdown */
+            summary_markdown?: string | null;
         };
         /** LastPracticeOut */
         LastPracticeOut: {
