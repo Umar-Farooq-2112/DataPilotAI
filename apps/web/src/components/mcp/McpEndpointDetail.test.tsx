@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { McpEndpointDetail } from "./McpEndpointDetail";
@@ -77,6 +77,10 @@ const testCallMcpEndpoint = vi.fn(
 );
 const patchMcpEndpoint = vi.fn(async () => detail);
 const draftMcpEndpointTools = vi.fn();
+const setEndpointWebhook = vi.fn(async () => detail);
+const removeEndpointWebhook = vi.fn(async () => detail);
+const setToolWebhook = vi.fn(async () => detail);
+const removeToolWebhook = vi.fn(async () => detail);
 
 vi.mock("@/lib/api-client/mcp", () => ({
   ApiError: class ApiError extends Error {},
@@ -87,6 +91,10 @@ vi.mock("@/lib/api-client/mcp", () => ({
   draftMcpEndpointTools: (...args: unknown[]) => draftMcpEndpointTools(...args),
   rotateMcpEndpointToken: vi.fn(),
   deleteMcpEndpoint: vi.fn(),
+  setEndpointWebhook: (...args: unknown[]) => setEndpointWebhook(...(args as [])),
+  removeEndpointWebhook: (...args: unknown[]) => removeEndpointWebhook(...(args as [])),
+  setToolWebhook: (...args: unknown[]) => setToolWebhook(...(args as [])),
+  removeToolWebhook: (...args: unknown[]) => removeToolWebhook(...(args as [])),
 }));
 
 function renderDetail() {
@@ -106,6 +114,10 @@ describe("McpEndpointDetail", () => {
     patchMcpEndpoint.mockClear();
     draftMcpEndpointTools.mockClear();
     draftMcpEndpointTools.mockReset();
+    setEndpointWebhook.mockClear();
+    removeEndpointWebhook.mockClear();
+    setToolWebhook.mockClear();
+    removeToolWebhook.mockClear();
     Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
   });
 
@@ -327,5 +339,53 @@ describe("McpEndpointDetail", () => {
     fireEvent.click(screen.getByText("Download tool config (JSON)"));
     expect(createObjectURL).toHaveBeenCalled();
     expect(clickSpy).toHaveBeenCalled();
+  });
+
+  it("sets an endpoint-level webhook via the header button", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByText("Webhooks"));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("https://example.com/hooks/datapilot"), {
+      target: { value: "https://example.com/hook" },
+    });
+    fireEvent.change(within(dialog).getByPlaceholderText("used to HMAC-sign each delivery"), {
+      target: { value: "s3cr3t" },
+    });
+    fireEvent.click(within(dialog).getByText("Save"));
+
+    await waitFor(() =>
+      expect(setEndpointWebhook).toHaveBeenCalledWith("ep_1", {
+        url: "https://example.com/hook",
+        secret: "s3cr3t",
+        body_template: null,
+        enabled: true,
+      }),
+    );
+  });
+
+  it("sets a per-tool webhook via that tool's card button", async () => {
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getAllByText("Webhook")[0]);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("https://example.com/hooks/datapilot"), {
+      target: { value: "https://example.com/tool-hook" },
+    });
+    fireEvent.change(within(dialog).getByPlaceholderText("used to HMAC-sign each delivery"), {
+      target: { value: "t00l" },
+    });
+    fireEvent.click(within(dialog).getByText("Save"));
+
+    await waitFor(() =>
+      expect(setToolWebhook).toHaveBeenCalledWith("ep_1", "get_orders", {
+        url: "https://example.com/tool-hook",
+        secret: "t00l",
+        body_template: null,
+        enabled: true,
+      }),
+    );
   });
 });

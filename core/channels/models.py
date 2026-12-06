@@ -1,8 +1,19 @@
-"""`channel_endpoints` (R3/R4) and `mcp_calls` (SPEC-013 R1, R9)."""
+"""`channel_endpoints` (R3/R4), `mcp_calls` (SPEC-013 R1, R9) and `tool_webhook_deliveries`
+(SPEC-019 R4)."""
 
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Text, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,3 +63,49 @@ class McpCall(Base, IdMixin, TenantMixin, CreatedAtMixin):
     row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     args_hash: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ToolWebhookDelivery(Base, IdMixin, TenantMixin, CreatedAtMixin, UpdatedAtMixin):
+    """One queued/attempted webhook delivery for a tool call (SPEC-019 R4). Durable: the worker
+    claims a row with a lease (`lease_owner`/`lease_expires_at`, mirroring `core/engine/runner.py`'s
+    `claim_step`), so a crash mid-delivery does not strand it forever. `payload`/
+    `body_template_snapshot` are captured at enqueue time, not read live from the endpoint's current
+    webhook config, so a later config edit never changes what an already-queued delivery sends."""
+
+    __tablename__ = "tool_webhook_deliveries"
+    __table_args__ = (
+        UniqueConstraint(
+            "mcp_call_id", "target_scope", "tool_name", name="uq_tool_webhook_deliveries_target"
+        ),
+        CheckConstraint("target_scope IN ('endpoint', 'tool')", name="target_scope_valid"),
+        CheckConstraint(
+            "status IN ('pending', 'delivering', 'delivered', 'failed')", name="status_valid"
+        ),
+        Index(
+            "ix_tool_webhook_deliveries_status_lease",
+            "status",
+            "lease_expires_at",
+        ),
+    )
+
+    endpoint_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("channel_endpoints.id", ondelete="CASCADE"), nullable=False
+    )
+    mcp_call_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("mcp_calls.id", ondelete="CASCADE"), nullable=False
+    )
+    target_scope: Mapped[str] = mapped_column(Text, nullable=False)
+    tool_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    secret_ref: Mapped[str] = mapped_column(Text, nullable=False)
+    body_template_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'pending'"))
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("3"))
+    lease_owner: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

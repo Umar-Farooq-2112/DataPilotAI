@@ -34,6 +34,7 @@ from core.channels.mcp.rate_limit import (
 )
 from core.channels.mcp.token import token_matches
 from core.channels.mcp.tool_spec import ToolSpec, tool_spec_from_scope_entry
+from core.channels.mcp.webhooks import enqueue_deliveries, outcome_response_payload
 from core.channels.models import ChannelEndpoint
 from core.common.db import get_session_factory
 from core.common.redis import get_redis
@@ -160,7 +161,7 @@ async def _handle_call(
             status = "ok" if outcome.status == "processing" else outcome.status
             error_code = outcome.error_code
             duration_ms = int((time.monotonic() - started) * 1000)
-            await record_call(
+            call = await record_call(
                 session,
                 endpoint_id=endpoint_id,
                 tool=name,
@@ -170,6 +171,17 @@ async def _handle_call(
                 row_count=outcome.row_count,
                 error_code=error_code,
                 arguments=arguments,
+            )
+            await enqueue_deliveries(
+                session,
+                endpoint,
+                mcp_call_id=call.id,
+                tool_name=name,
+                status=status,
+                duration_ms=duration_ms,
+                row_count=outcome.row_count,
+                request=arguments,
+                response=outcome_response_payload(outcome),
             )
             await session.commit()
 

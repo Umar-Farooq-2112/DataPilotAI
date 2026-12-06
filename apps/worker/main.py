@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from core.channels.mcp.webhooks import claim_delivery, deliver_one, reap_expired_deliveries
 from core.common.db import get_engine, get_session_factory
 from core.common.redis import get_redis
 from core.common.secrets import get_secrets_store
@@ -35,6 +36,8 @@ POLL_INTERVAL_SECONDS = 0.5
 REAPER_INTERVAL_SECONDS = 10
 SCHEDULER_TICK_SECONDS = 5
 SHUTDOWN_GRACE_SECONDS = 20
+WEBHOOK_POLL_INTERVAL_SECONDS = 1.0
+WEBHOOK_REAP_INTERVAL_SECONDS = 30
 
 logger = get_logger("datapilot.worker")
 
@@ -85,6 +88,43 @@ async def reaper_loop(stop_event: asyncio.Event) -> None:
             logger.exception("reaper_loop error")
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=REAPER_INTERVAL_SECONDS)
+        except TimeoutError:
+            continue
+
+
+async def webhook_delivery_loop(stop_event: asyncio.Event, *, worker_id: str) -> None:
+    """SPEC-019 R4: claims and delivers tool-call webhook deliveries - one at a time, polling,
+    same shape as `step_runner_loop` but for the much simpler webhook queue (no lease heartbeat
+    needed: a single signed POST with its own bounded retries finishes well inside the lease)."""
+    session_factory = get_session_factory()
+    secrets_store = get_secrets_store()
+    while not stop_event.is_set():
+        delivery_id = None
+        try:
+            async with session_factory() as session:
+                delivery_id = await claim_delivery(session, worker_id=worker_id)
+                if delivery_id is not None:
+                    await deliver_one(session, secrets_store, delivery_id)
+        except Exception:  # noqa: BLE001 - a bug here must not kill the whole worker
+            logger.exception("webhook_delivery_loop error", extra={"delivery_id": delivery_id})
+
+        if delivery_id is None:
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=WEBHOOK_POLL_INTERVAL_SECONDS)
+            except TimeoutError:
+                continue
+
+
+async def webhook_reaper_loop(stop_event: asyncio.Event) -> None:
+    session_factory = get_session_factory()
+    while not stop_event.is_set():
+        try:
+            async with session_factory() as session:
+                await reap_expired_deliveries(session)
+        except Exception:  # noqa: BLE001 - the reaper must never crash the worker process
+            logger.exception("webhook_reaper_loop error")
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=WEBHOOK_REAP_INTERVAL_SECONDS)
         except TimeoutError:
             continue
 
@@ -212,6 +252,8 @@ async def run(stop_event: asyncio.Event) -> None:
         ),
         asyncio.create_task(reaper_loop(stop_event)),
         asyncio.create_task(scheduler_loop(stop_event, worker_id=worker_id)),
+        asyncio.create_task(webhook_delivery_loop(stop_event, worker_id=worker_id)),
+        asyncio.create_task(webhook_reaper_loop(stop_event)),
     ]
     tasks.extend(
         asyncio.create_task(

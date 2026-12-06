@@ -23,6 +23,16 @@ from core.channels.mcp.tool_spec import (
     normalize_params_schema,
     tool_spec_from_scope_entry,
 )
+from core.channels.mcp.webhooks import (
+    ToolWebhookIn,
+    ToolWebhookOut,
+    WebhookSecretRequired,
+    enqueue_deliveries,
+    outcome_response_payload,
+    remove_webhook,
+    set_webhook,
+    webhook_out,
+)
 from core.channels.models import ChannelEndpoint, McpCall
 from core.common.audit import record_audit
 from core.common.db import get_session_factory
@@ -92,6 +102,7 @@ class ToolOut(BaseModel):
     params_schema: dict[str, Any]
     sql: str
     warnings: list[str] = Field(default_factory=list)
+    webhook: ToolWebhookOut | None = None
 
 
 class McpEndpointOut(BaseModel):
@@ -104,6 +115,7 @@ class McpEndpointOut(BaseModel):
     read_tool_count: int
     write_tool_count: int
     created_at: datetime
+    webhook: ToolWebhookOut | None = None
 
     @classmethod
     def from_model(cls, endpoint: ChannelEndpoint, *, public_url: str) -> McpEndpointOut:
@@ -121,6 +133,7 @@ class McpEndpointOut(BaseModel):
             read_tool_count=sum(1 for t in tools if t.get("kind") == "read"),
             write_tool_count=sum(1 for t in tools if t.get("kind") == "write"),
             created_at=endpoint.created_at,
+            webhook=webhook_out(endpoint, tool_name=None),
         )
 
 
@@ -409,6 +422,7 @@ def _tool_out(tool: ToolSpec, endpoint: ChannelEndpoint) -> ToolOut:
         params_schema=tool.params_schema,
         sql=tool.sql,
         warnings=list(stored.get("warnings", [])),
+        webhook=webhook_out(endpoint, tool_name=tool.name),
     )
 
 
@@ -550,6 +564,84 @@ async def rotate_mcp_endpoint_token_route(
     return RotateTokenResponse(token=token)
 
 
+@router.put("/{endpoint_id}/webhook", response_model=McpEndpointDetailOut)
+async def set_endpoint_webhook_route(
+    endpoint_id: str, body: ToolWebhookIn, session: SessionDep, user: UserDep
+) -> McpEndpointDetailOut:
+    """SPEC-019 R2: the endpoint-level webhook, fired for every tool call on this endpoint."""
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    try:
+        await set_webhook(session, get_secrets_store(), endpoint, tool_name=None, config=body)
+    except WebhookSecretRequired as exc:
+        raise ApiError(422, "secret_required", str(exc)) from exc
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.set_webhook",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"scope": "endpoint"},
+    )
+    return await get_mcp_endpoint_route(endpoint_id, session)
+
+
+@router.delete("/{endpoint_id}/webhook", response_model=McpEndpointDetailOut)
+async def remove_endpoint_webhook_route(
+    endpoint_id: str, session: SessionDep, user: UserDep
+) -> McpEndpointDetailOut:
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    await remove_webhook(session, get_secrets_store(), endpoint, tool_name=None)
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.remove_webhook",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"scope": "endpoint"},
+    )
+    return await get_mcp_endpoint_route(endpoint_id, session)
+
+
+@router.put("/{endpoint_id}/tools/{tool_name}/webhook", response_model=McpEndpointDetailOut)
+async def set_tool_webhook_route(
+    endpoint_id: str, tool_name: str, body: ToolWebhookIn, session: SessionDep, user: UserDep
+) -> McpEndpointDetailOut:
+    """SPEC-019 R2: a webhook scoped to one tool, independent of the endpoint-level one."""
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    if tool_name not in {t["name"] for t in endpoint.scope.get("tools", [])}:
+        raise ApiError(404, "not_found", f"tool {tool_name!r} not found on this endpoint")
+    try:
+        await set_webhook(session, get_secrets_store(), endpoint, tool_name=tool_name, config=body)
+    except WebhookSecretRequired as exc:
+        raise ApiError(422, "secret_required", str(exc)) from exc
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.set_webhook",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"scope": "tool", "tool": tool_name},
+    )
+    return await get_mcp_endpoint_route(endpoint_id, session)
+
+
+@router.delete("/{endpoint_id}/tools/{tool_name}/webhook", response_model=McpEndpointDetailOut)
+async def remove_tool_webhook_route(
+    endpoint_id: str, tool_name: str, session: SessionDep, user: UserDep
+) -> McpEndpointDetailOut:
+    endpoint = await _get_endpoint_or_404(session, endpoint_id)
+    await remove_webhook(session, get_secrets_store(), endpoint, tool_name=tool_name)
+    await record_audit(
+        session,
+        actor=user.id,
+        action="mcp_endpoint.remove_webhook",
+        subject_type="channel_endpoint",
+        subject_id=endpoint.id,
+        details={"scope": "tool", "tool": tool_name},
+    )
+    return await get_mcp_endpoint_route(endpoint_id, session)
+
+
 @router.get("/{endpoint_id}/calls", response_model=McpCallListOut)
 async def list_mcp_calls_route(
     endpoint_id: str, session: SessionDep, before_id: str | None = None, limit: int = 50
@@ -595,7 +687,7 @@ async def test_call_mcp_endpoint_route(
     )
     duration_ms = int((time.monotonic() - started) * 1000)
     call_status: CallStatus = "ok" if outcome.status == "processing" else outcome.status
-    await record_call(
+    call = await record_call(
         session,
         endpoint_id=endpoint_id,
         tool=tool.name,
@@ -605,6 +697,17 @@ async def test_call_mcp_endpoint_route(
         row_count=outcome.row_count,
         error_code=outcome.error_code,
         arguments=body.arguments,
+    )
+    await enqueue_deliveries(
+        session,
+        endpoint,
+        mcp_call_id=call.id,
+        tool_name=tool.name,
+        status=call_status,
+        duration_ms=duration_ms,
+        row_count=outcome.row_count,
+        request=body.arguments,
+        response=outcome_response_payload(outcome),
     )
     return TestCallResponse(
         status=outcome.status,

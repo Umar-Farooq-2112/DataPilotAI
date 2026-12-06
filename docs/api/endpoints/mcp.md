@@ -2,7 +2,7 @@
 status: implemented
 owner: core/channels
 last_reviewed: 2026-12-03
-purpose: The MCP endpoint management API (SPEC-013 R4) - create/list/get/patch/delete, token rotation, the calls log and the test-call console - plus SPEC-017's prompt-driven tool drafting.
+purpose: The MCP endpoint management API (SPEC-013 R4) - create/list/get/patch/delete, token rotation, the calls log and the test-call console - plus SPEC-017's prompt-driven tool drafting and SPEC-019's tool-call webhooks.
 ---
 # MCP endpoints API
 
@@ -67,6 +67,7 @@ Example request:
 | read_tool_count | integer | yes | Count of generated/opt-in read tools. |
 | write_tool_count | integer | yes | Count of write tools (plus the auto-added `get_write_status`). |
 | created_at | string (ISO 8601) | yes | — |
+| webhook | object \| null | yes | SPEC-019: the endpoint-level webhook, if set. Always `null` on creation (set afterwards via `PUT .../webhook`). |
 | tools | object[] | yes | Every generated and hand-written tool (`ToolOut`, below), for review. |
 | token | string | yes | `dp_mcp_...`, shown **only** in this response; stored only as a sha256 hash. |
 
@@ -84,6 +85,7 @@ Each entry in `tools` (`ToolOut`):
 | params_schema | object | The tool's JSON Schema. |
 | sql | string | The tool's parameterized statement (or a sentinel for `run_read_query`/`get_write_status`). |
 | warnings | string[] | e.g. "no knowledge map: PII detection did not run". |
+| webhook | object \| null | SPEC-019: this tool's own webhook, if set (`{url, enabled, has_secret, body_template}`). |
 
 Example response (token shown only here):
 ```json
@@ -155,7 +157,8 @@ Same fields as the create response minus `token`:
 | read_tool_count | integer | yes | — |
 | write_tool_count | integer | yes | — |
 | created_at | string (ISO 8601) | yes | — |
-| tools | object[] | yes | `ToolOut` entries, as in the create response. |
+| webhook | object \| null | yes | SPEC-019: the endpoint-level webhook, if set (`url`, `enabled`, `has_secret`, `body_template`) - never the secret itself. |
+| tools | object[] | yes | `ToolOut` entries, as in the create response. Each also carries `webhook` (same shape, per-tool). |
 
 On `422` a malformed `endpoint_id` instead gets FastAPI's own `detail` array.
 
@@ -206,6 +209,7 @@ Same fields as `GET /v1/mcp-endpoints/{endpoint_id}`:
 | read_tool_count | integer | yes | — |
 | write_tool_count | integer | yes | — |
 | created_at | string (ISO 8601) | yes | — |
+| webhook | object \| null | yes | SPEC-019: the endpoint-level webhook, if set - unaffected by this route (set via `PUT .../webhook`). |
 | tools | object[] | yes | Updated per `tool_descriptions`/`tool_enabled`/`tools`, if given. |
 
 On `422` a malformed body field instead gets FastAPI's own `detail` array.
@@ -324,6 +328,136 @@ On `422` a malformed `endpoint_id` instead gets FastAPI's own `detail` array.
 | HTTP | code | When |
 | --- | --- | --- |
 | 404 | not_found | unknown `endpoint_id` |
+
+## PUT /v1/mcp-endpoints/{endpoint_id}/webhook
+
+**Purpose:** set or replace the endpoint-level webhook (SPEC-019 R2): fires for every tool call on
+this endpoint, independent of any per-tool webhook.
+**Auth:** admin session.
+**Side effects:** stores `url`/`body_template`/`enabled` in `channel_endpoints.scope.webhooks.endpoint`;
+`secret` is written to the secrets store and never stored or echoed back. Writes an `audit_log` row
+(`mcp_endpoint.set_webhook`).
+
+### Request
+| Where | Name | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| path | endpoint_id | string | yes | `ep_...`. |
+| body | url | string | yes | The webhook's destination URL. |
+| body | secret | string | no | The HMAC-signing secret. Omit on an update to keep the existing one - required the first time. |
+| body | body_template | string \| null | no | A keyword template (see below); `null`/omitted sends the full default payload. |
+| body | enabled | bool | no | Default `true`. |
+
+### Response `200`
+The full `McpEndpointDetailOut` (same shape as `GET /v1/mcp-endpoints/{endpoint_id}`), with `webhook`
+now set on the endpoint:
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| id | string | yes | `ep_...`. |
+| connection_id | string | yes | — |
+| name | string | yes | — |
+| enabled | boolean | yes | — |
+| url | string | yes | — |
+| rate_limit_per_min | integer | yes | — |
+| read_tool_count | integer | yes | — |
+| write_tool_count | integer | yes | — |
+| created_at | string (ISO 8601) | yes | — |
+| webhook | object \| null | yes | `{url, enabled, has_secret, body_template}` - never the secret. |
+| tools | object[] | yes | `ToolOut` entries, each also carrying `webhook` (same shape, per-tool). |
+
+On `422` a malformed body instead gets FastAPI's own `detail` array (the `secret_required` case
+below is this route's own explicit error, not that generic one).
+
+### Errors
+| HTTP | code | When |
+| --- | --- | --- |
+| 404 | not_found | unknown `endpoint_id` |
+| 422 | secret_required | `secret` omitted and there is no existing webhook to keep one from |
+
+## DELETE /v1/mcp-endpoints/{endpoint_id}/webhook
+
+Removes the endpoint-level webhook and its stored secret.
+
+### Request
+| Where | Name | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| path | endpoint_id | string | yes | `ep_...`. |
+
+### Response `200`
+The updated `McpEndpointDetailOut`, same field table as the `PUT` above (`id`, `connection_id`,
+`name`, `enabled`, `url`, `rate_limit_per_min`, `read_tool_count`, `write_tool_count`, `created_at`,
+`webhook`, `tools`). On `422` a malformed `endpoint_id` instead gets FastAPI's own `detail` array.
+
+### Errors
+| HTTP | code | When |
+| --- | --- | --- |
+| 404 | not_found | unknown `endpoint_id` |
+
+## PUT /v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook
+
+Same request body as the endpoint-level `PUT` above (`url`, `secret`, `body_template`, `enabled`),
+scoped to one tool - independent of the endpoint-level webhook (both fire, as two separate
+deliveries, if both are configured and enabled).
+
+### Request
+| Where | Name | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| path | endpoint_id | string | yes | `ep_...`. |
+| path | tool_name | string | yes | Must already exist on this endpoint. |
+| body | url | string | yes | The webhook's destination URL. |
+| body | secret | string | no | The HMAC-signing secret. Omit on an update to keep the existing one - required the first time. |
+| body | body_template | string \| null | no | A keyword template (see below); `null`/omitted sends the full default payload. |
+| body | enabled | bool | no | Default `true`. |
+
+### Response `200`
+The updated `McpEndpointDetailOut`, same field table as the endpoint-level `PUT` above (`id`,
+`connection_id`, `name`, `enabled`, `url`, `rate_limit_per_min`, `read_tool_count`,
+`write_tool_count`, `created_at`, `webhook`, `tools`) - this tool's entry in `tools[]` now carries
+the new `webhook`. On `422` a malformed body instead gets FastAPI's own `detail` array (the
+`secret_required` case below is this route's own explicit error, not that generic one).
+
+### Errors
+| HTTP | code | When |
+| --- | --- | --- |
+| 404 | not_found | unknown `endpoint_id` or `tool_name` isn't on this endpoint |
+| 422 | secret_required | `secret` omitted and there is no existing webhook to keep one from |
+
+## DELETE /v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook
+
+Removes that tool's webhook and its stored secret.
+
+### Request
+| Where | Name | Type | Required | Description |
+| --- | --- | --- | --- | --- |
+| path | endpoint_id | string | yes | `ep_...`. |
+| path | tool_name | string | yes | — |
+
+### Response `200`
+The updated `McpEndpointDetailOut`, same field table as the `PUT` above (`id`, `connection_id`,
+`name`, `enabled`, `url`, `rate_limit_per_min`, `read_tool_count`, `write_tool_count`, `created_at`,
+`webhook`, `tools`). On `422` a malformed `endpoint_id`/`tool_name` instead gets FastAPI's own
+`detail` array.
+
+### Errors
+| HTTP | code | When |
+| --- | --- | --- |
+| 404 | not_found | unknown `endpoint_id` or `tool_name` isn't on this endpoint |
+
+### Body template keywords
+
+`{{tool_name}}`, `{{endpoint_id}}`, `{{status}}`, `{{duration_ms}}`, `{{row_count}}`, `{{called_at}}`
+substitute as their JSON-encoded scalar value; `{{request}}`/`{{response}}` substitute as raw JSON so
+they nest correctly (e.g. `"data": {{response}}`). `response` is already PII-scrubbed - it's built
+from the same tool output columns SPEC-013 R3 already excludes PII/secret-named columns from, never
+re-filtered here.
+
+### Delivery
+
+A webhook never fires inline from the tool-call path: a real tool call (MCP or the UI's "Try it"
+console) enqueues a `tool_webhook_deliveries` row per configured, enabled target, and a dedicated
+worker loop claims and delivers it - the same signed-POST, SSRF-protected mechanism (`netguard`,
+HMAC-SHA256, `Idempotency-Key`) SPEC-010's notification webhook channel already uses, with 3 attempts
+and backoff on timeouts/5xx, never retried on 4xx. A `rate_limited`/`blocked` call (rejected before
+the tool ever ran) never enqueues a delivery.
 
 ## GET /v1/mcp-endpoints/{endpoint_id}/calls
 

@@ -1754,6 +1754,16 @@
             "title": "Url",
             "type": "string"
           },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWebhookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "write_tool_count": {
             "title": "Write Tool Count",
             "type": "integer"
@@ -1816,6 +1826,16 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWebhookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "write_tool_count": {
             "title": "Write Tool Count",
@@ -1887,6 +1907,16 @@
           "url": {
             "title": "Url",
             "type": "string"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWebhookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "write_tool_count": {
             "title": "Write Tool Count",
@@ -3772,6 +3802,16 @@
             "title": "Warnings",
             "type": "array"
           },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolWebhookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "write_policy": {
             "title": "Write Policy",
             "type": "string"
@@ -3790,6 +3830,84 @@
           "sql"
         ],
         "title": "ToolOut",
+        "type": "object"
+      },
+      "ToolWebhookIn": {
+        "additionalProperties": false,
+        "description": "A webhook config as given to the API. `secret` is write-only - never stored or echoed\nback, only resolved into a secret reference (R1, mirroring `core/notifications/channels.py`'s\nexisting write-only-secret pattern). Omitted on an update that only changes the URL/template/\nenabled flag -> the existing secret is kept as-is (never overwritten with a placeholder).",
+        "properties": {
+          "body_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Template"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          },
+          "url": {
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ToolWebhookIn",
+        "type": "object"
+      },
+      "ToolWebhookOut": {
+        "properties": {
+          "body_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Template"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_secret": {
+            "title": "Has Secret",
+            "type": "boolean"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "enabled",
+          "has_secret"
+        ],
+        "title": "ToolWebhookOut",
         "type": "object"
       },
       "TriggerSummaryOut": {
@@ -6625,6 +6743,210 @@
           }
         },
         "summary": "Test Call Mcp Endpoint Route",
+        "tags": [
+          "mcp-endpoints"
+        ]
+      }
+    },
+    "/v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook": {
+      "delete": {
+        "operationId": "remove_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tool_name",
+            "required": true,
+            "schema": {
+              "title": "Tool Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Tool Webhook Route",
+        "tags": [
+          "mcp-endpoints"
+        ]
+      },
+      "put": {
+        "description": "SPEC-019 R2: a webhook scoped to one tool, independent of the endpoint-level one.",
+        "operationId": "set_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tool_name",
+            "required": true,
+            "schema": {
+              "title": "Tool Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolWebhookIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Tool Webhook Route",
+        "tags": [
+          "mcp-endpoints"
+        ]
+      }
+    },
+    "/v1/mcp-endpoints/{endpoint_id}/webhook": {
+      "delete": {
+        "operationId": "remove_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Endpoint Webhook Route",
+        "tags": [
+          "mcp-endpoints"
+        ]
+      },
+      "put": {
+        "description": "SPEC-019 R2: the endpoint-level webhook, fired for every tool call on this endpoint.",
+        "operationId": "set_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolWebhookIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpEndpointDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Endpoint Webhook Route",
         "tags": [
           "mcp-endpoints"
         ]

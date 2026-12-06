@@ -131,6 +131,22 @@ themselves are never stored), `created_at`. A write call also writes an `audit_l
 retention is enforced by a cleanup job in the scheduler leader. Spans and metrics are wired in
 SPEC-014.
 
+## Tool-call webhooks (SPEC-019)
+
+A real tool call (not a `rate_limited`/`blocked` rejection before execution) can fire a webhook,
+configured per tool and/or for the whole endpoint (`core/channels/mcp/webhooks.py`). Nothing here
+touches the request/response path above: after `record_call` writes its `mcp_calls` row, `enqueue_
+deliveries` inserts 0-2 `tool_webhook_deliveries` rows (one `INSERT`, no network call) and returns
+immediately - a slow or dead webhook never adds latency to the tool call. A dedicated worker loop
+(`apps/worker/main.py`'s `webhook_delivery_loop`/`webhook_reaper_loop`) claims pending rows (`FOR
+UPDATE SKIP LOCKED`, leased like `core/engine/runner.py`'s step queue) and delivers them through
+`core/notifications/webhook.py`'s `deliver_signed_webhook` - the same SSRF-protected (`netguard`),
+HMAC-signed POST SPEC-010's notification webhook channel uses, 3 attempts with backoff, never
+retried on a 4xx. The body is a user-authored keyword template (`{{tool_name}}`, `{{response}}`,
+etc. - see `docs/api/endpoints/mcp.md`) or, if none is set, the full payload as JSON; `response` is
+already PII-scrubbed since it's built from the tool's own output columns (R3 above already excludes
+PII/secret-named columns there).
+
 ## Out of scope
 
 OAuth for MCP clients, per-user identity inside MCP, the `resources`/`prompts` primitives,

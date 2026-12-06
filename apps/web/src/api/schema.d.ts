@@ -801,6 +801,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Tool Webhook Route
+         * @description SPEC-019 R2: a webhook scoped to one tool, independent of the endpoint-level one.
+         */
+        put: operations["set_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_put"];
+        post?: never;
+        /** Remove Tool Webhook Route */
+        delete: operations["remove_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-endpoints/{endpoint_id}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Endpoint Webhook Route
+         * @description SPEC-019 R2: the endpoint-level webhook, fired for every tool call on this endpoint.
+         */
+        put: operations["set_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_put"];
+        post?: never;
+        /** Remove Endpoint Webhook Route */
+        delete: operations["remove_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/nodes": {
         parameters: {
             query?: never;
@@ -1803,6 +1845,7 @@ export interface components {
             tools: components["schemas"]["ToolOut"][];
             /** Url */
             url: string;
+            webhook?: components["schemas"]["ToolWebhookOut"] | null;
             /** Write Tool Count */
             write_tool_count: number;
         };
@@ -1829,6 +1872,7 @@ export interface components {
             tools: components["schemas"]["ToolOut"][];
             /** Url */
             url: string;
+            webhook?: components["schemas"]["ToolWebhookOut"] | null;
             /** Write Tool Count */
             write_tool_count: number;
         };
@@ -1858,6 +1902,7 @@ export interface components {
             read_tool_count: number;
             /** Url */
             url: string;
+            webhook?: components["schemas"]["ToolWebhookOut"] | null;
             /** Write Tool Count */
             write_tool_count: number;
         };
@@ -2505,8 +2550,40 @@ export interface components {
             tables: string[];
             /** Warnings */
             warnings?: string[];
+            webhook?: components["schemas"]["ToolWebhookOut"] | null;
             /** Write Policy */
             write_policy: string;
+        };
+        /**
+         * ToolWebhookIn
+         * @description A webhook config as given to the API. `secret` is write-only - never stored or echoed
+         *     back, only resolved into a secret reference (R1, mirroring `core/notifications/channels.py`'s
+         *     existing write-only-secret pattern). Omitted on an update that only changes the URL/template/
+         *     enabled flag -> the existing secret is kept as-is (never overwritten with a placeholder).
+         */
+        ToolWebhookIn: {
+            /** Body Template */
+            body_template?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Secret */
+            secret?: string | null;
+            /** Url */
+            url: string;
+        };
+        /** ToolWebhookOut */
+        ToolWebhookOut: {
+            /** Body Template */
+            body_template?: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Has Secret */
+            has_secret: boolean;
+            /** Url */
+            url: string;
         };
         /** TriggerSummaryOut */
         TriggerSummaryOut: {
@@ -4342,6 +4419,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestCallResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+                tool_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolWebhookIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_tool_webhook_route_v1_mcp_endpoints__endpoint_id__tools__tool_name__webhook_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+                tool_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolWebhookIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_endpoint_webhook_route_v1_mcp_endpoints__endpoint_id__webhook_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpEndpointDetailOut"];
                 };
             };
             /** @description Validation Error */

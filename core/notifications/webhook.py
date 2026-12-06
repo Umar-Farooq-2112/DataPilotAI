@@ -71,6 +71,65 @@ def _sign(secret: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
 
 
+async def deliver_signed_webhook(
+    url: str,
+    secret: str,
+    body: bytes,
+    *,
+    headers: dict[str, str] | None = None,
+    timeout_s: float = 10,
+) -> SendResult:
+    """The actual signed-POST delivery (R3 of SPEC-010, reused as-is by SPEC-019's tool-call
+    webhooks): validates/pins the destination through `netguard` (SSRF protection), signs `body`
+    with an HMAC-SHA256 of the raw bytes, and retries up to `_MAX_ATTEMPTS` times with backoff on
+    timeouts/connection errors/5xx - never on 4xx. `headers` must already carry anything the
+    caller wants beyond the signing headers this function always sets
+    (`Idempotency-Key` is the caller's responsibility to include)."""
+    try:
+        validated_ip, host, port, scheme = await _validate_url(url)
+    except HostNotAllowed as exc:
+        return SendResult(ok=False, detail=f"host_not_allowed: {exc}")
+
+    all_headers = dict(headers or {})
+    all_headers["X-Datapilot-Signature"] = f"sha256={_sign(secret, body)}"
+    all_headers["X-Datapilot-Timestamp"] = str(int(datetime.now(UTC).timestamp()))
+    all_headers["User-Agent"] = "datapilot"
+    all_headers["Content-Type"] = "application/json"
+    # Pin the connection to the validated IP (no later re-resolution of `host`); SNI/the Host
+    # header still carry the original hostname so TLS verification and virtual hosting both work.
+    pinned_url = f"{scheme}://{validated_ip}:{port}{urlsplit(url).path or '/'}"
+    if urlsplit(url).query:
+        pinned_url += f"?{urlsplit(url).query}"
+    all_headers["Host"] = host
+
+    last_detail = "unknown error"
+    async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False, verify=True) as client:
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                response = await client.post(
+                    pinned_url, content=body, headers=all_headers, extensions={"sni_hostname": host}
+                )
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError) as exc:
+                last_detail = str(exc)
+                if attempt < _MAX_ATTEMPTS:
+                    await _sleep(attempt)
+                    continue
+                return SendResult(ok=False, detail=last_detail)
+            if response.status_code < 300:
+                return SendResult(ok=True)
+            if response.status_code >= 500:
+                last_detail = f"status {response.status_code}: {response.text[:200]}"
+                if attempt < _MAX_ATTEMPTS:
+                    await _sleep(attempt)
+                    continue
+                return SendResult(ok=False, detail=last_detail)
+            # 4xx: never retried.
+            return SendResult(
+                ok=False, detail=f"status {response.status_code}: {response.text[:200]}"
+            )
+    return SendResult(ok=False, detail=last_detail)
+
+
 class WebhookChannel:
     type = "webhook"
     config_schema = WebhookChannelConfig
@@ -80,61 +139,21 @@ class WebhookChannel:
 
     async def send(self, msg: Notification, idem_key: str) -> SendResult:
         config = self._config
-        try:
-            validated_ip, host, port, scheme = await _validate_url(config.url)
-        except HostNotAllowed as exc:
-            return SendResult(ok=False, detail=f"host_not_allowed: {exc}")
-
         formatter = get_formatter("generic")
         body_dict = formatter.format(
             msg, event_id=new_id("ntf"), created_at=datetime.now(UTC), tenant_id=get_tenant_id()
         )
         body = json.dumps(body_dict, separators=(",", ":")).encode("utf-8")
-        headers = dict(config.headers)
-        headers["Idempotency-Key"] = idem_key
-        headers["X-Datapilot-Signature"] = f"sha256={_sign(config.secret, body)}"
-        headers["X-Datapilot-Timestamp"] = str(int(datetime.now(UTC).timestamp()))
-        headers["User-Agent"] = "datapilot"
-        headers["Content-Type"] = "application/json"
-        # Pin the connection to the validated IP (no later re-resolution of `host`); SNI/the
-        # Host header still carry the original hostname so TLS verification and virtual hosting
-        # both still work.
-        pinned_url = f"{scheme}://{validated_ip}:{port}{urlsplit(config.url).path or '/'}"
-        if urlsplit(config.url).query:
-            pinned_url += f"?{urlsplit(config.url).query}"
-        headers["Host"] = host
-
-        last_detail = "unknown error"
-        async with httpx.AsyncClient(
-            timeout=config.timeout_s, follow_redirects=False, verify=True
-        ) as client:
-            for attempt in range(1, _MAX_ATTEMPTS + 1):
-                try:
-                    response = await client.post(
-                        pinned_url,
-                        content=body,
-                        headers=headers,
-                        extensions={"sni_hostname": host},
-                    )
-                except (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError) as exc:
-                    last_detail = str(exc)
-                    if attempt < _MAX_ATTEMPTS:
-                        await _sleep(attempt)
-                        continue
-                    return SendResult(ok=False, detail=last_detail)
-                if response.status_code < 300:
-                    return SendResult(ok=True, provider_message_id=idem_key)
-                if response.status_code >= 500:
-                    last_detail = f"status {response.status_code}: {response.text[:200]}"
-                    if attempt < _MAX_ATTEMPTS:
-                        await _sleep(attempt)
-                        continue
-                    return SendResult(ok=False, detail=last_detail)
-                # 4xx: never retried.
-                return SendResult(
-                    ok=False, detail=f"status {response.status_code}: {response.text[:200]}"
-                )
-        return SendResult(ok=False, detail=last_detail)
+        result = await deliver_signed_webhook(
+            config.url,
+            config.secret,
+            body,
+            headers={**config.headers, "Idempotency-Key": idem_key},
+            timeout_s=config.timeout_s,
+        )
+        if result.ok:
+            return SendResult(ok=True, provider_message_id=idem_key)
+        return result
 
 
 async def _sleep(attempt: int) -> None:
@@ -143,4 +162,9 @@ async def _sleep(attempt: int) -> None:
 
 register_channel("webhook", WebhookChannel)
 
-__all__ = ["WebhookChannelConfig", "ResolvedWebhookConfig", "WebhookChannel"]
+__all__ = [
+    "WebhookChannelConfig",
+    "ResolvedWebhookConfig",
+    "WebhookChannel",
+    "deliver_signed_webhook",
+]

@@ -11,13 +11,18 @@ import {
   getMcpEndpoint,
   listMcpCalls,
   patchMcpEndpoint,
+  removeEndpointWebhook,
+  removeToolWebhook,
   rotateMcpEndpointToken,
+  setEndpointWebhook,
+  setToolWebhook,
   testCallMcpEndpoint,
   type McpCallOut,
   type McpDraftToolFailure,
   type McpEndpointDetailOut,
   type ToolIn,
   type ToolOut,
+  type ToolWebhookIn,
 } from "@/lib/api-client/mcp";
 import {
   Badge,
@@ -42,6 +47,7 @@ import {
   type DeletionDraft,
   type ToolDraft,
 } from "./ToolDraftReview";
+import { WebhookConfigDialog } from "./WebhookConfigDialog";
 
 function toolOutToToolIn(tool: ToolOut, overrides: Partial<ToolIn> = {}): ToolIn {
   return {
@@ -97,12 +103,14 @@ function ToolCard({
   onDescriptionChange,
   onSqlSave,
   onTest,
+  onOpenWebhook,
 }: {
   tool: ToolOut;
   onToggle: (name: string, enabled: boolean) => void;
   onDescriptionChange: (name: string, description: string) => void;
   onSqlSave: (tool: ToolOut, sql: string) => void;
   onTest: (name: string) => void;
+  onOpenWebhook: (name: string) => void;
 }) {
   const [description, setDescription] = useState(tool.description);
   const [editingSql, setEditingSql] = useState(false);
@@ -209,6 +217,9 @@ function ToolCard({
             <Button size="sm" variant="secondary" onClick={() => onTest(tool.name)}>
               Try this tool
             </Button>
+            <Button size="sm" variant="secondary" onClick={() => onOpenWebhook(tool.name)}>
+              {tool.webhook ? "Webhook (on)" : "Webhook"}
+            </Button>
           </div>
         )}
       </div>
@@ -258,6 +269,12 @@ export function McpEndpointDetail({ id }: { id: string }) {
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [draftFailed, setDraftFailed] = useState<McpDraftToolFailure[]>([]);
   const [applyingDraft, setApplyingDraft] = useState(false);
+
+  //: `null` = closed, `"endpoint"` = the endpoint-level webhook dialog, otherwise a tool name.
+  const [webhookDialogFor, setWebhookDialogFor] = useState<string | null>(null);
+  const [webhookSaving, setWebhookSaving] = useState(false);
+  const [webhookRemoving, setWebhookRemoving] = useState(false);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ["mcp-endpoint", id] });
@@ -382,6 +399,44 @@ export function McpEndpointDetail({ id }: { id: string }) {
     document.getElementById("try-it-card")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }
 
+  async function handleSaveWebhook(config: ToolWebhookIn) {
+    if (webhookDialogFor === null) return;
+    setWebhookSaving(true);
+    setWebhookError(null);
+    try {
+      if (webhookDialogFor === "endpoint") {
+        await setEndpointWebhook(id, config);
+      } else {
+        await setToolWebhook(id, webhookDialogFor, config);
+      }
+      invalidate();
+      setWebhookDialogFor(null);
+    } catch (err) {
+      setWebhookError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
+    } finally {
+      setWebhookSaving(false);
+    }
+  }
+
+  async function handleRemoveWebhook() {
+    if (webhookDialogFor === null) return;
+    setWebhookRemoving(true);
+    setWebhookError(null);
+    try {
+      if (webhookDialogFor === "endpoint") {
+        await removeEndpointWebhook(id);
+      } else {
+        await removeToolWebhook(id, webhookDialogFor);
+      }
+      invalidate();
+      setWebhookDialogFor(null);
+    } catch (err) {
+      setWebhookError(err instanceof ApiError ? `${err.code}: ${err.message}` : String(err));
+    } finally {
+      setWebhookRemoving(false);
+    }
+  }
+
   async function handleTestCall() {
     setTestRunning(true);
     setTestError(null);
@@ -432,6 +487,9 @@ export function McpEndpointDetail({ id }: { id: string }) {
             </Button>
             <Button variant="secondary" onClick={() => setPromptEditorOpen((v) => !v)}>
               Edit with AI
+            </Button>
+            <Button variant="secondary" onClick={() => setWebhookDialogFor("endpoint")}>
+              {endpoint.webhook ? "Webhooks (on)" : "Webhooks"}
             </Button>
             <Button variant="secondary" onClick={() => handleCopyJson(endpoint)}>
               Copy tool config (JSON)
@@ -579,6 +637,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
             }
             onSqlSave={handleSqlSave}
             onTest={handleTestThisTool}
+            onOpenWebhook={setWebhookDialogFor}
           />
         ))}
         {readTools.length === 0 ? (
@@ -598,6 +657,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
             }
             onSqlSave={handleSqlSave}
             onTest={handleTestThisTool}
+            onOpenWebhook={setWebhookDialogFor}
           />
         ))}
         {writeTools.length === 0 ? (
@@ -737,6 +797,31 @@ export function McpEndpointDetail({ id }: { id: string }) {
         destructive
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <WebhookConfigDialog
+        key={webhookDialogFor ?? "closed"}
+        open={webhookDialogFor !== null}
+        title={
+          webhookDialogFor === "endpoint"
+            ? "Webhooks for this endpoint"
+            : `Webhook for ${webhookDialogFor ?? ""}`
+        }
+        existing={
+          webhookDialogFor === null
+            ? null
+            : webhookDialogFor === "endpoint"
+              ? (endpoint.webhook ?? null)
+              : (endpoint.tools.find((t) => t.name === webhookDialogFor)?.webhook ?? null)
+        }
+        saving={webhookSaving}
+        removing={webhookRemoving}
+        error={webhookError}
+        onSave={handleSaveWebhook}
+        onRemove={handleRemoveWebhook}
+        onClose={() => {
+          setWebhookDialogFor(null);
+          setWebhookError(null);
+        }}
       />
     </>
   );

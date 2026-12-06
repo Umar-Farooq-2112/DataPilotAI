@@ -17,6 +17,8 @@ export type TestCallResponse = components["schemas"]["TestCallResponse"];
 export type McpDraftToolsRequest = components["schemas"]["DraftToolsRequest"];
 export type McpDraftToolsResponse = components["schemas"]["DraftToolsResponse"];
 export type McpDraftToolFailure = components["schemas"]["FailedDraftOut"];
+export type ToolWebhookIn = components["schemas"]["ToolWebhookIn"];
+export type ToolWebhookOut = components["schemas"]["ToolWebhookOut"];
 
 export { ApiError } from "@/src/api/client";
 
@@ -88,6 +90,54 @@ export async function draftMcpEndpointTools(
 ): Promise<McpDraftToolsResponse> {
   return unwrap(
     await apiClient.POST("/v1/mcp-endpoints/draft-tools", { body }),
+  );
+}
+
+/** SPEC-019 R2: the endpoint-level webhook, fired for every tool call on this endpoint. */
+export async function setEndpointWebhook(
+  id: string,
+  body: ToolWebhookIn,
+): Promise<McpEndpointDetailOut> {
+  return unwrap(
+    await apiClient.PUT("/v1/mcp-endpoints/{endpoint_id}/webhook", {
+      params: { path: { endpoint_id: id } },
+      body,
+    }),
+  );
+}
+
+export async function removeEndpointWebhook(
+  id: string,
+): Promise<McpEndpointDetailOut> {
+  return unwrap(
+    await apiClient.DELETE("/v1/mcp-endpoints/{endpoint_id}/webhook", {
+      params: { path: { endpoint_id: id } },
+    }),
+  );
+}
+
+/** SPEC-019 R2: a webhook scoped to one tool, independent of the endpoint-level one. */
+export async function setToolWebhook(
+  id: string,
+  toolName: string,
+  body: ToolWebhookIn,
+): Promise<McpEndpointDetailOut> {
+  return unwrap(
+    await apiClient.PUT("/v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook", {
+      params: { path: { endpoint_id: id, tool_name: toolName } },
+      body,
+    }),
+  );
+}
+
+export async function removeToolWebhook(
+  id: string,
+  toolName: string,
+): Promise<McpEndpointDetailOut> {
+  return unwrap(
+    await apiClient.DELETE("/v1/mcp-endpoints/{endpoint_id}/tools/{tool_name}/webhook", {
+      params: { path: { endpoint_id: id, tool_name: toolName } },
+    }),
   );
 }
 

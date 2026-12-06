@@ -82,5 +82,6 @@ def test_every_table_prefix_from_r2_is_valid() -> None:
         "prep",  # SPEC-012 R7: practice_reports
         "mcp",  # SPEC-013 R1: mcp_calls
         "bud",  # SPEC-014 R2: budgets
+        "whd",  # SPEC-019 R4: tool_webhook_deliveries
     }
     assert VALID_PREFIXES == expected
