@@ -46,6 +46,7 @@ async def create_approval(
 ) -> Approval:
     approval = Approval(
         id=new_id("apr"),
+        tenant_id=get_tenant_id(),
         run_id=run_id,
         step_id=step_id,
         action=action,
@@ -109,6 +110,7 @@ async def create_auto_approval(
     now = datetime.now(UTC)
     approval = Approval(
         id=new_id("apr"),
+        tenant_id=get_tenant_id(),
         run_id=run_id,
         step_id=step_id,
         action=action,
