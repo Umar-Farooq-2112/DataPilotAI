@@ -20,6 +20,12 @@ export interface RuleDetail {
   columns: string[];
   soft: boolean;
   confidence: number;
+  support: number;
+  violations: number;
+  violationRate: number;
+  /** Up to 5 masked violating rows (SPEC-008 R7 row-level evidence) - `[]` when the rule has no
+   * violations, or when it does but no primary key was available to anchor a sample on. */
+  sampleViolations: Record<string, unknown>[];
 }
 
 export interface TableDetail {
@@ -84,12 +90,22 @@ export function buildKnowledgeMapGraph(items: {
   for (const item of items.rules) {
     const table = (item.body.table as string | undefined) ?? item.subject;
     const list = rulesByTable.get(table) ?? [];
+    const evidence = item.evidence as {
+      support?: number;
+      violations?: number;
+      violation_rate?: number;
+      sample_violations?: Record<string, unknown>[];
+    };
     list.push({
       title: item.title,
       type: (item.body.type as string | undefined) ?? "rule",
       columns: (item.body.columns as string[] | undefined) ?? [],
       soft: Boolean(item.body.soft),
       confidence: item.confidence,
+      support: evidence.support ?? 0,
+      violations: evidence.violations ?? 0,
+      violationRate: evidence.violation_rate ?? 0,
+      sampleViolations: evidence.sample_violations ?? [],
     });
     rulesByTable.set(table, list);
   }

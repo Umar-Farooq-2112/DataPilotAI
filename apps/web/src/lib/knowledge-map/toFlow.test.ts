@@ -25,6 +25,7 @@ describe("buildKnowledgeMapGraph", () => {
   const tableMeanings = [
     item({ kind: "table_meaning", subject: "orders", body: { description: "Orders", role: "fact" } }),
     item({ kind: "table_meaning", subject: "customers", body: { description: "Customers", role: "dimension" } }),
+    item({ kind: "table_meaning", subject: "payments", body: { description: "Payments", role: "fact" } }),
   ];
   const columnMeanings = [
     item({
@@ -56,11 +57,23 @@ describe("buildKnowledgeMapGraph", () => {
       title: "orders.status is never null",
       body: { table: "orders", type: "not_null", columns: ["status"], soft: false },
     }),
+    item({
+      kind: "rule",
+      subject: "payments:column_comparison:amount:def456",
+      title: "payments.amount matches the order total",
+      body: { table: "payments", type: "column_comparison", columns: ["amount"], soft: true },
+      evidence: {
+        support: 1000,
+        violations: 12,
+        violation_rate: 0.012,
+        sample_violations: [{ payment_id: 7, amount: 150, order_total: 100 }],
+      },
+    }),
   ];
 
   it("renders one node per table and one edge per relationship", () => {
     const { nodes, edges } = buildKnowledgeMapGraph({ tableMeanings, columnMeanings, relationships, rules });
-    expect(nodes.map((n) => n.id).sort()).toEqual(["customers", "orders"]);
+    expect(nodes.map((n) => n.id).sort()).toEqual(["customers", "orders", "payments"]);
     expect(edges).toHaveLength(2);
   });
 
@@ -81,7 +94,30 @@ describe("buildKnowledgeMapGraph", () => {
     ]);
     const orders = tableDetails.get("orders");
     expect(orders?.rules).toEqual([
-      { title: "orders.status is never null", type: "not_null", columns: ["status"], soft: false, confidence: 1 },
+      {
+        title: "orders.status is never null",
+        type: "not_null",
+        columns: ["status"],
+        soft: false,
+        confidence: 1,
+        support: 0,
+        violations: 0,
+        violationRate: 0,
+        sampleViolations: [],
+      },
+    ]);
+  });
+
+  it("carries a rule's violation evidence - including sample violating rows - into its detail", () => {
+    const { tableDetails } = buildKnowledgeMapGraph({ tableMeanings, columnMeanings, relationships, rules });
+    const payments = tableDetails.get("payments");
+    expect(payments?.rules).toEqual([
+      expect.objectContaining({
+        support: 1000,
+        violations: 12,
+        violationRate: 0.012,
+        sampleViolations: [{ payment_id: 7, amount: 150, order_total: 100 }],
+      }),
     ]);
   });
 });
