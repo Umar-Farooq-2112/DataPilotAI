@@ -116,15 +116,80 @@ async def _load_previous_items(
     ]
 
 
+def render_summary_markdown(inputs: dict[str, Any]) -> str:
+    """SPEC-018 R4: one human-readable markdown document from the upstream analysis nodes'
+    outputs already in memory (`kb_persist`'s `inputs`) - pure formatting, no queries. Trend
+    top-value lists are left out on purpose: they are raw customer values and may be PII."""
+    lines = ["# Analysis summary", "", "## Tables", ""]
+    meanings = inputs.get("meanings", {}).get("meanings", [])
+    if not meanings:
+        lines.append("No tables were analyzed.")
+    for entry in meanings:
+        table = entry["table_meaning"]
+        lines += [
+            f"### {entry['table']}",
+            "",
+            f"- **Role:** {table['role']}",
+            f"- **Grain:** {table['grain']}",
+            f"- {table['description']}",
+            "",
+        ]
+        for col in entry.get("column_meanings", []):
+            pii = " - **PII**" if col["pii"] else ""
+            lines.append(f"- `{col['name']}` ({col['semantic_type']}){pii}: {col['description']}")
+        lines.append("")
+
+    lines += ["## Relationships", ""]
+    relationships = inputs.get("relationships", {}).get("relationships", [])
+    for rel in relationships:
+        subject = relationship_subject(
+            rel["child_table"], rel["child_columns"], rel["parent_table"], rel["parent_columns"]
+        )
+        lines.append(f"- {subject} (confidence {rel['confidence']:.2f}, {rel['source']})")
+    if not relationships:
+        lines.append("No relationships found.")
+
+    lines += ["", "## Business rules", ""]
+    explained = [r for r in inputs.get("rules", {}).get("rules", []) if r.get("explanation")]
+    for rule in explained:
+        lines.append(f"- **{rule['table']}** ({', '.join(rule['columns'])}): {rule['explanation']}")
+    if not explained:
+        lines.append("No business rules found.")
+
+    lines += ["", "## Trends", ""]
+    trends = inputs.get("trends", {}).get("trends", [])
+    for trend in trends:
+        parts = [f"over `{trend['timestamp_column']}`"]
+        monthly = trend.get("monthly_counts") or []
+        if monthly:
+            last = monthly[-1]
+            parts.append(f"{last['value']:g} rows in the month of {last['period']}")
+        for label, key in (
+            ("month over month", "growth_month_over_month_pct"),
+            ("week over week", "growth_week_over_week_pct"),
+        ):
+            if trend.get(key) is not None:
+                parts.append(f"{trend[key]:+.1f}% {label}")
+        if trend.get("approximate"):
+            parts.append("approximate (sampled)")
+        lines.append(f"- **{trend['table']}**: {'; '.join(parts)}")
+    if not trends:
+        lines.append("No trends computed.")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 async def persist_knowledge_map(
     session: AsyncSession,
     *,
     connection_id: str,
     snapshot_id: str,
     candidates: list[CandidateItem],
+    summary_markdown: str | None = None,
 ) -> dict[str, int]:
     """Writes one `knowledge_items` row per candidate for `snapshot_id`, applying carry-over
-    against the connection's previous snapshot. Returns counts by final status."""
+    against the connection's previous snapshot, and stores `summary_markdown` on the snapshot
+    row (SPEC-018 R4). Returns counts by final status."""
     previous_items = await _load_previous_items(session, connection_id, snapshot_id)
     counts = {"suggested": 0, "confirmed": 0, "rejected": 0}
 
@@ -168,6 +233,19 @@ async def persist_knowledge_map(
         )
         counts[status] = counts.get(status, 0) + 1
 
+    if summary_markdown is not None:
+        snapshot = (
+            (
+                await session.execute(
+                    tenant_select(SchemaSnapshotRow).where(SchemaSnapshotRow.id == snapshot_id)
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if snapshot is not None:
+            snapshot.summary_markdown = summary_markdown
+
     await session.flush()
     return counts
 
@@ -181,5 +259,6 @@ __all__ = [
     "column_meaning_subject",
     "relationship_subject",
     "trend_subject",
+    "render_summary_markdown",
     "persist_knowledge_map",
 ]

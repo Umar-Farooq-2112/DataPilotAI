@@ -15,6 +15,10 @@ import {
   testConnection,
 } from "@/lib/api-client/connections";
 import {
+  type KnowledgeMapSummaryOut,
+  getKnowledgeMapSummary,
+} from "@/lib/api-client/knowledge-map";
+import {
   Badge,
   type BadgeTone,
   Button,
@@ -27,7 +31,7 @@ import {
   Textarea,
 } from "@/src/components/ui";
 
-type Tab = "test" | "schema" | "query";
+type Tab = "test" | "schema" | "query" | "analysis";
 
 /** Plain-language fix hints for the common failing checks (R11). */
 const FIX_HINTS: Record<string, string> = {
@@ -82,6 +86,7 @@ const TAB_LABEL: Record<Tab, string> = {
   test: "Test results",
   schema: "Schema",
   query: "Query",
+  analysis: "Analysis summary",
 };
 
 export default function ConnectionDetailPage({
@@ -103,6 +108,8 @@ export default function ConnectionDetailPage({
   const [queryResult, setQueryResult] = useState<QueryResponse | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [analysis, setAnalysis] = useState<KnowledgeMapSummaryOut | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   useEffect(() => {
     getConnection(id)
@@ -146,6 +153,17 @@ export default function ConnectionDetailPage({
           err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
         );
       }
+    }
+  }
+
+  async function loadAnalysis() {
+    setAnalysisError(null);
+    try {
+      setAnalysis(await getKnowledgeMapSummary(id));
+    } catch (err) {
+      setAnalysisError(
+        err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
+      );
     }
   }
 
@@ -198,7 +216,7 @@ export default function ConnectionDetailPage({
       </p>
 
       <div role="tablist" className="mb-4 flex gap-4 border-b border-border">
-        {(["test", "schema", "query"] as Tab[]).map((t) => (
+        {(["test", "schema", "query", "analysis"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -212,6 +230,7 @@ export default function ConnectionDetailPage({
             onClick={() => {
               setTab(t);
               if (t === "schema" && !snapshot) loadSchema();
+              if (t === "analysis") loadAnalysis();
             }}
           >
             {TAB_LABEL[t]}
@@ -309,6 +328,23 @@ export default function ConnectionDetailPage({
               />
             </div>
           )}
+        </div>
+      )}
+
+      {tab === "analysis" && (
+        <div>
+          {analysisError ? (
+            <ErrorState description={analysisError} onRetry={loadAnalysis} />
+          ) : null}
+          {analysis?.summary_markdown ? (
+            <CodeBlock code={analysis.summary_markdown} language="markdown" />
+          ) : analysis ? (
+            <p className="text-sm text-muted-foreground">
+              {analysis.last_run_status && analysis.last_run_status !== "succeeded"
+                ? `Analysis ${analysis.last_run_status}.`
+                : "No analysis summary yet."}
+            </p>
+          ) : null}
         </div>
       )}
     </main>

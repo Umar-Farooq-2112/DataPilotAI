@@ -165,7 +165,10 @@ updates `status`, `last_tested_at`, `last_error`.
 **Auth:** single admin session.
 **Idempotency:** naturally idempotent (read-only checks); safe to repeat.
 **Side effects:** connects to the customer database (never writes to it); updates the
-`connections` row; writes an `audit_log` row.
+`connections` row; writes an `audit_log` row. SPEC-018 R3: when the result is `ready`,
+`REQUIRE_CONNECTION_ANALYSIS` is true and the connection has never had an analysis run (of any
+outcome), also starts an analysis run (audit action `connection.analyze`, actor
+`system:auto_analyze`). Re-tests never start a second one.
 
 ### Request
 | Where | Name | Type | Required | Constraints | Description |

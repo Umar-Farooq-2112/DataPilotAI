@@ -17,13 +17,12 @@ from apps.api.errors import ApiError
 from core.analyzer.models import KnowledgeItem
 from core.analyzer.models import SchemaSnapshot as SchemaSnapshotRow
 from core.analyzer.rules.models import InvalidRuleParams, RuleType, validate_rule_params
-from core.analyzer.workflow import build_analysis_workflow
+from core.analyzer.trigger import start_analysis
 from core.common.audit import record_audit
 from core.common.ids import new_id
 from core.common.tenancy import get_tenant_id, tenant_select
 from core.db_gateway import gateway
 from core.db_gateway.gateway import ConnectionNotFound
-from core.engine import service as engine_service
 from core.engine.models import Run
 
 router = APIRouter(tags=["knowledge-map"], dependencies=[Depends(require_admin)])
@@ -53,6 +52,7 @@ class KnowledgeMapSummaryOut(BaseModel):
     last_run_status: str | None
     last_run_cost_usd: float | None
     counts_by_kind_status: dict[str, dict[str, int]]
+    summary_markdown: str | None = None
 
 
 class KnowledgeItemOut(BaseModel):
@@ -151,31 +151,8 @@ async def analyze_connection_route(
     if existing is not None:
         raise ApiError(409, "conflict", "an analysis is already queued or running")
 
-    trigger_input: dict[str, Any] = {"connection_id": connection_id}
-    if body.sample_policy is not None:
-        trigger_input["sample_policy"] = body.sample_policy
-    if body.include_tables is not None:
-        trigger_input["include_tables"] = body.include_tables
-    if body.exclude_tables is not None:
-        trigger_input["exclude_tables"] = body.exclude_tables
-
-    run = await engine_service.start_run(
-        session,
-        kind="analysis",
-        definition=build_analysis_workflow(),
-        mode="live",
-        trigger="manual",
-        input=trigger_input,
-        subject=("connection", connection_id),
-    )
-    await record_audit(
-        session,
-        actor=DEFAULT_ACTOR,
-        action="connection.analyze",
-        subject_type="connection",
-        subject_id=connection_id,
-        details={"run_id": run.id},
-    )
+    options = body.model_dump(exclude_none=True)
+    run = await start_analysis(session, connection_id, actor=DEFAULT_ACTOR, options=options)
     return RunStartedOut(run_id=run.id)
 
 
@@ -236,6 +213,7 @@ async def knowledge_map_summary_route(
         last_run_status=last_run.status if last_run else None,
         last_run_cost_usd=float(last_run.cost_usd) if last_run else None,
         counts_by_kind_status=counts,
+        summary_markdown=snapshot.summary_markdown if snapshot else None,
     )
 
 
