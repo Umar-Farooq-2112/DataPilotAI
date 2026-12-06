@@ -16,6 +16,7 @@ import {
 } from "@/lib/api-client/connections";
 import {
   type KnowledgeMapSummaryOut,
+  analyzeConnection,
   getKnowledgeMapSummary,
 } from "@/lib/api-client/knowledge-map";
 import {
@@ -110,6 +111,7 @@ export default function ConnectionDetailPage({
   const [running, setRunning] = useState(false);
   const [analysis, setAnalysis] = useState<KnowledgeMapSummaryOut | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [reanalyzing, setReanalyzing] = useState(false);
 
   useEffect(() => {
     getConnection(id)
@@ -166,6 +168,37 @@ export default function ConnectionDetailPage({
       );
     }
   }
+
+  async function handleReanalyze() {
+    setReanalyzing(true);
+    try {
+      await analyzeConnection(id);
+    } catch (err) {
+      // 409: a run is already queued/running for this connection - same outcome as starting one.
+      if (!(err instanceof ApiError && err.status === 409)) {
+        setAnalysisError(
+          err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
+        );
+      }
+    } finally {
+      setReanalyzing(false);
+    }
+    await loadAnalysis();
+  }
+
+  // While a run is in flight, poll so the tab flips to the fresh summary without a manual
+  // refresh.
+  useEffect(() => {
+    if (tab !== "analysis") return;
+    const status = analysis?.last_run_status;
+    if (status !== "queued" && status !== "running") return;
+    const interval = setInterval(() => {
+      // eslint-disable-next-line @typescript-eslint/no-floating-promises
+      loadAnalysis();
+    }, 3_000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, analysis?.last_run_status]);
 
   async function handleRunQuery() {
     setRunning(true);
@@ -333,6 +366,26 @@ export default function ConnectionDetailPage({
 
       {tab === "analysis" && (
         <div>
+          <div className="mb-4 flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={reanalyzing}
+              disabled={
+                analysis?.last_run_status === "queued" ||
+                analysis?.last_run_status === "running"
+              }
+              onClick={handleReanalyze}
+            >
+              Re-run analysis
+            </Button>
+            {analysis?.last_run_status === "queued" ||
+            analysis?.last_run_status === "running" ? (
+              <span className="text-sm text-muted-foreground">
+                Analysis is running - this will refresh automatically.
+              </span>
+            ) : null}
+          </div>
           {analysisError ? (
             <ErrorState description={analysisError} onRetry={loadAnalysis} />
           ) : null}
