@@ -28,6 +28,11 @@ import {
   Textarea,
 } from "@/src/components/ui";
 import {
+  AnalysisGateNotice,
+  analysisGateCode,
+  type AnalysisGateCode,
+} from "./AnalysisGateNotice";
+import {
   ToolDraftReview,
   draftToolsFromResponse,
   type ToolDraft,
@@ -90,6 +95,8 @@ export function McpEndpointCreateWizard() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [created, setCreated] = useState<McpEndpointCreateResponse | null>(null);
+  //: SPEC-018 R6: set when create/draft is blocked by the analysis gate (shown instead of the error).
+  const [analysisGate, setAnalysisGate] = useState<AnalysisGateCode | null>(null);
 
   const [prompt, setPrompt] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -164,6 +171,7 @@ export function McpEndpointCreateWizard() {
   async function handleCreate() {
     setCreating(true);
     setCreateError(null);
+    setAnalysisGate(null);
     try {
       const response = await createMcpEndpoint({
         connection_id: connectionId,
@@ -175,6 +183,7 @@ export function McpEndpointCreateWizard() {
       });
       setCreated(response);
     } catch (err) {
+      setAnalysisGate(analysisGateCode(err));
       setCreateError(
         err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
       );
@@ -187,6 +196,7 @@ export function McpEndpointCreateWizard() {
     if (!prompt.trim()) return;
     setDrafting(true);
     setDraftError(null);
+    setAnalysisGate(null);
     try {
       const response = await draftMcpEndpointTools({
         connection_id: connectionId,
@@ -198,6 +208,7 @@ export function McpEndpointCreateWizard() {
       setDraftTablesUsed(response.tables_used);
       setStep("draftReview");
     } catch (err) {
+      setAnalysisGate(analysisGateCode(err));
       setDraftError(
         err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
       );
@@ -209,6 +220,7 @@ export function McpEndpointCreateWizard() {
   async function handleCreateFromDraft() {
     setCreating(true);
     setCreateError(null);
+    setAnalysisGate(null);
     try {
       const included = draftTools.filter((t) => t.included);
       const tools: ToolIn[] = included.map((t) => ({
@@ -234,6 +246,7 @@ export function McpEndpointCreateWizard() {
       });
       setCreated(response);
     } catch (err) {
+      setAnalysisGate(analysisGateCode(err));
       setCreateError(
         err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),
       );
@@ -279,7 +292,10 @@ export function McpEndpointCreateWizard() {
           <FormField label="Connection">
             <Select
               value={connectionId}
-              onChange={(e) => setConnectionId(e.target.value)}
+              onChange={(e) => {
+                setConnectionId(e.target.value);
+                setAnalysisGate(null);
+              }}
             >
               {(connections ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -388,7 +404,9 @@ export function McpEndpointCreateWizard() {
               placeholder="e.g. a tool that finds overdue orders and one that marks an order shipped"
             />
           </FormField>
-          {draftError ? (
+          {analysisGate ? (
+            <AnalysisGateNotice code={analysisGate} connectionId={connectionId} />
+          ) : draftError ? (
             <p role="alert" className="text-sm text-danger">
               {draftError}
             </p>
@@ -410,7 +428,9 @@ export function McpEndpointCreateWizard() {
       {step === "draftReview" ? (
         <Card className="max-w-xl space-y-4">
           <ToolDraftReview value={draftTools} onChange={setDraftTools} failed={draftFailed} />
-          {createError ? (
+          {analysisGate ? (
+            <AnalysisGateNotice code={analysisGate} connectionId={connectionId} />
+          ) : createError ? (
             <p role="alert" className="text-sm text-danger">
               {createError}
             </p>
@@ -477,7 +497,9 @@ export function McpEndpointCreateWizard() {
               <dd>{rateLimit || "Default"}</dd>
             </div>
           </dl>
-          {createError ? (
+          {analysisGate ? (
+            <AnalysisGateNotice code={analysisGate} connectionId={connectionId} />
+          ) : createError ? (
             <p role="alert" className="text-sm text-danger">
               {createError}
             </p>

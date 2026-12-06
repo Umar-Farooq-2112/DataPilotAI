@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { McpEndpointCreateWizard } from "./McpEndpointCreateWizard";
 import type { McpEndpointCreateRequest } from "@/lib/api-client/mcp";
+import { ApiError } from "@/src/api/client";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -49,11 +50,25 @@ vi.mock("@/lib/api-client/mcp", () => ({
   draftMcpEndpointTools: (...args: unknown[]) => draftMcpEndpointTools(...args),
 }));
 
+const analyzeConnection = vi.fn<(id: string) => Promise<{ run_id: string }>>(
+  async () => ({ run_id: "run_1" }),
+);
+
+vi.mock("@/lib/api-client/knowledge-map", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api-client/knowledge-map")>()),
+  analyzeConnection: (id: string) => analyzeConnection(id),
+}));
+
+function gateError(code: "analysis_required" | "analysis_in_progress") {
+  return new ApiError(422, { code, message: code, details: [], request_id: "req_1" });
+}
+
 describe("McpEndpointCreateWizard", () => {
   beforeEach(() => {
     createMcpEndpoint.mockClear();
     draftMcpEndpointTools.mockClear();
     draftMcpEndpointTools.mockReset();
+    analyzeConnection.mockClear();
   });
 
   it("walks connection -> tables -> prompt (skipped) -> options -> review and posts a valid request body", async () => {
@@ -217,5 +232,51 @@ describe("McpEndpointCreateWizard", () => {
         ],
       }),
     );
+  });
+
+  it("SPEC-018: a draft blocked by analysis_required offers 'Analyze now', then lets the user retry", async () => {
+    draftMcpEndpointTools
+      .mockRejectedValueOnce(gateError("analysis_required"))
+      .mockResolvedValueOnce({ tools: [], tables_used: [], failed: [] });
+
+    render(<McpEndpointCreateWizard />);
+    await waitFor(() => expect(screen.getByText("Pagila")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Next: pick tables"));
+    await waitFor(() => expect(screen.getByText("public.orders")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Skip - let AI pick tables"));
+    fireEvent.change(screen.getByPlaceholderText(/overdue orders/i), {
+      target: { value: "find overdue orders" },
+    });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    expect(await screen.findByText(/hasn't been analyzed yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/analysis_required/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Analyze now"));
+
+    await waitFor(() => expect(analyzeConnection).toHaveBeenCalledWith("conn_1"));
+    expect(await screen.findByText(/Analysis is running/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+    await waitFor(() => expect(draftMcpEndpointTools).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Reviewing AI-drafted tools")).toBeInTheDocument();
+  });
+
+  it("SPEC-018: a create blocked by analysis_in_progress shows the waiting message with no action", async () => {
+    createMcpEndpoint.mockRejectedValueOnce(gateError("analysis_in_progress"));
+
+    render(<McpEndpointCreateWizard />);
+    await waitFor(() => expect(screen.getByText("Pagila")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Next: pick tables"));
+    await waitFor(() => expect(screen.getByText("public.orders")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("public.orders").closest("label")!.querySelector("input")!);
+    fireEvent.click(screen.getByText("Next: describe tools"));
+    fireEvent.click(screen.getByText("Skip - use selected tables only"));
+    fireEvent.click(screen.getByText("Next: review"));
+    fireEvent.click(screen.getByText("Create endpoint"));
+
+    expect(
+      await screen.findByText(/Analysis is running - this will be ready shortly/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Analyze now")).not.toBeInTheDocument();
   });
 });
