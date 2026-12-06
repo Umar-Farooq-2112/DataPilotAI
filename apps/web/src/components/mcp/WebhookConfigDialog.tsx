@@ -106,6 +106,10 @@ export function WebhookConfigDialog({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com/hooks/datapilot"
+            name="webhook-url"
+            autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
           />
         </FormField>
         <FormField
@@ -115,6 +119,10 @@ export function WebhookConfigDialog({
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
             placeholder={existing ? "unchanged" : "used to HMAC-sign each delivery"}
+            name="webhook-secret"
+            autoComplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
           />
         </FormField>
         <FormField label="Body template (optional)">
