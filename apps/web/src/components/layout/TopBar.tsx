@@ -3,19 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
   listNotifications,
   markAllRead,
   markRead,
-  unreadCount,
   type NotificationOut,
 } from "@/lib/api-client/notifications";
+import {
+  UNREAD_NOTIFICATIONS_QUERY_KEY,
+  useUnreadNotificationsCount,
+} from "@/src/api/badges";
 import { NAV_ITEMS } from "@/src/lib/nav";
 
 import { BellIcon, SidebarCollapseIcon } from "./icons";
-
-const UNREAD_POLL_MS = 15_000;
 
 function useBreadcrumb(): string {
   const pathname = usePathname();
@@ -27,28 +29,11 @@ function useBreadcrumb(): string {
 }
 
 function NotificationBell() {
-  const [count, setCount] = useState(0);
+  const queryClient = useQueryClient();
+  const count = useUnreadNotificationsCount().data ?? 0;
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationOut[] | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function poll() {
-      try {
-        const n = await unreadCount();
-        if (!cancelled) setCount(n);
-      } catch {
-        // the bell badge is a convenience, never worth surfacing an error for
-      }
-    }
-    poll();
-    const interval = setInterval(poll, UNREAD_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -74,7 +59,7 @@ function NotificationBell() {
     try {
       await markRead(id);
       setItems((prev) => prev?.filter((n) => n.id !== id) ?? null);
-      setCount((c) => Math.max(0, c - 1));
+      await queryClient.invalidateQueries({ queryKey: UNREAD_NOTIFICATIONS_QUERY_KEY });
     } catch {
       // best effort; the list/badge will catch up on the next poll
     }
@@ -84,7 +69,7 @@ function NotificationBell() {
     try {
       await markAllRead();
       setItems([]);
-      setCount(0);
+      await queryClient.invalidateQueries({ queryKey: UNREAD_NOTIFICATIONS_QUERY_KEY });
     } catch {
       // best effort; the list/badge will catch up on the next poll
     }

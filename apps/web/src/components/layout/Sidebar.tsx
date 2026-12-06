@@ -4,61 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { listApprovals } from "@/lib/api-client/approvals";
-import { unreadCount } from "@/lib/api-client/notifications";
+import {
+  usePendingApprovalsCount,
+  useUnreadNotificationsCount,
+} from "@/src/api/badges";
 import { useLogout, useMe } from "@/src/api/hooks";
 import { cn } from "@/src/lib/cn";
 import { NAV_ITEMS } from "@/src/lib/nav";
 import { useToast } from "@/src/components/ui/Toast";
 
 import { ChevronDownIcon, LogoMark } from "./icons";
-
-const PENDING_APPROVALS_POLL_MS = 15_000;
-const UNREAD_NOTIFICATIONS_POLL_MS = 15_000;
-
-function usePendingApprovalsCount(): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    async function poll() {
-      try {
-        const rows = await listApprovals({ status: "pending", limit: 200 });
-        if (!cancelled) setCount(rows.length);
-      } catch {
-        // the sidebar badge is a convenience, never worth surfacing an error for
-      }
-    }
-    poll();
-    const interval = setInterval(poll, PENDING_APPROVALS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, []);
-  return count;
-}
-
-function useUnreadNotificationsCount(): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    async function poll() {
-      try {
-        const n = await unreadCount();
-        if (!cancelled) setCount(n);
-      } catch {
-        // the sidebar badge is a convenience, never worth surfacing an error for
-      }
-    }
-    poll();
-    const interval = setInterval(poll, UNREAD_NOTIFICATIONS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, []);
-  return count;
-}
 
 /** The bottom-of-sidebar user menu (avatar + name/email + chevron), per the reference product's
  * sidebar anatomy — this is also where sign-out now lives (moved out of the top bar). */
@@ -143,8 +98,8 @@ function UserMenu() {
 
 export function Sidebar({ collapsed = false }: { collapsed?: boolean }) {
   const pathname = usePathname();
-  const pendingApprovals = usePendingApprovalsCount();
-  const unreadNotifications = useUnreadNotificationsCount();
+  const pendingApprovals = usePendingApprovalsCount().data ?? 0;
+  const unreadNotifications = useUnreadNotificationsCount().data ?? 0;
 
   return (
     <nav

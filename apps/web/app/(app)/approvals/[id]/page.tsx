@@ -1,12 +1,14 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ApiError,
   ApprovalOut,
   decideApproval,
   getApproval,
 } from "@/lib/api-client/approvals";
+import { PENDING_APPROVALS_QUERY_KEY } from "@/src/api/badges";
 import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
 
 interface DbWriteAction {
@@ -49,6 +51,7 @@ export default function ApprovalDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const queryClient = useQueryClient();
   const [approval, setApproval] = useState<ApprovalOut | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"approve" | "reject" | null>(
@@ -76,6 +79,7 @@ export default function ApprovalDetailPage({
     try {
       await decideApproval(id, decision, reason || undefined);
       load();
+      await queryClient.invalidateQueries({ queryKey: PENDING_APPROVALS_QUERY_KEY });
     } catch (err) {
       setError(
         err instanceof ApiError ? `${err.code}: ${err.message}` : String(err),

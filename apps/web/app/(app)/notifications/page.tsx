@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import {
   listNotifications,
@@ -9,6 +10,7 @@ import {
   markRead,
   type NotificationOut,
 } from "@/lib/api-client/notifications";
+import { UNREAD_NOTIFICATIONS_QUERY_KEY } from "@/src/api/badges";
 import {
   Badge,
   type BadgeTone,
@@ -38,6 +40,7 @@ function linkFor(n: NotificationOut): string | null {
 }
 
 export default function NotificationsPage() {
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [rows, setRows] = useState<NotificationOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,11 +78,13 @@ export default function NotificationsPage() {
   async function onMarkRead(id: string) {
     await markRead(id);
     await load();
+    await queryClient.invalidateQueries({ queryKey: UNREAD_NOTIFICATIONS_QUERY_KEY });
   }
 
   async function onMarkAllRead() {
     await markAllRead();
     await load();
+    await queryClient.invalidateQueries({ queryKey: UNREAD_NOTIFICATIONS_QUERY_KEY });
   }
 
   return (
