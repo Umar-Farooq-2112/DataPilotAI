@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from core.analyzer import meanings
+from core.analyzer import masking, meanings
 from core.analyzer.profiling import ColumnProfile, TopValue
 
 
@@ -69,8 +69,45 @@ def test_build_meanings_payload_never_includes_top_values_beyond_ten() -> None:
     from core.connectors.base import TableSnapshot
 
     table = TableSnapshot(schema_name="public", name="orders", kind="table", columns=())
-    payload = meanings.build_meanings_payload(table, [column], sample_policy="stats_only")
+    payload = meanings.build_meanings_payload(table, [column], sample_policy="raw")
     assert len(payload["columns"][0]["top_values"]) == 10
+
+
+def test_stats_only_sends_no_top_values_either() -> None:
+    """`top_values` are real per-row values (the most-frequent ones) - just as capable of leaking
+    PII as `sample_values` - so `stats_only` must empty both, not just `sample_values`."""
+    column = _column(
+        "status", [], top_values=[TopValue(value="paid", frequency=5)]
+    )
+    assert meanings.top_values_for_policy(column, "stats_only") == []
+
+
+def test_masked_pii_masks_pii_like_top_values() -> None:
+    """The gap this guards against: a low-cardinality PII-like column's `top_values` ARE its real
+    customer data (e.g. the handful of distinct emails in the column), so they must be masked by
+    the same code-level guardrail as `sample_values` - never sent raw just because they're framed
+    as a frequency statistic."""
+    column = _column(
+        "email", [], top_values=[TopValue(value="a@b.com", frequency=3)]
+    )
+    assert meanings.top_values_for_policy(column, "masked_pii") == ["x@x.xxx"]
+
+
+def test_masked_pii_leaves_non_pii_numeric_top_values_as_numbers() -> None:
+    """Reproduces a real bug (found testing analysis end to end against a live connection): a
+    numeric column's `top_values` are `int`/`float`, not `str` - `masked_pii` must not crash
+    trying to `.strip()` a number, and a non-PII numeric column's values must stay numbers rather
+    than being coerced to strings just because they passed through the masking check."""
+    column = _column("quantity", [], top_values=[TopValue(value=5, frequency=10)])
+    assert meanings.top_values_for_policy(column, "masked_pii") == [5]
+
+
+def test_masked_pii_masks_secret_shaped_values_even_in_an_unrelated_column() -> None:
+    """Secret/credential-shaped values (R4 extension) are masked by shape alone, regardless of
+    column name - a secret can land in a misnamed free-text column (notes, logs, comments)."""
+    token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    column = _column("notes", [token])
+    assert meanings.sample_values_for_policy(column, "masked_pii") == [masking.mask_value(token)]
 
 
 def test_parse_meanings_response() -> None:

@@ -58,3 +58,29 @@ def test_is_pii_like_by_sample_shape() -> None:
     # shape detection requires the whole value to look like an email, not substring containment
     assert masking.is_pii_like("notes", ["contact me at a@b.com"]) is False
     assert masking.is_pii_like("contact", ["a@b.com", "c@d.org"])
+
+
+def test_value_suggests_secret_vendor_token_prefixes() -> None:
+    assert masking.value_suggests_secret("AKIAIOSFODNN7EXAMPLE")
+    assert masking.value_suggests_secret("ghp_abcdefghijklmnopqrstuvwxyz0123456789")
+    assert masking.value_suggests_secret("sk_live_51H8xyzABCDEFGHIJKLMNOP")
+    assert masking.value_suggests_secret("xoxb-123456789012-abcdefghijklmnop")
+    assert not masking.value_suggests_secret("pending")
+
+
+def test_value_suggests_secret_jwt_and_pem() -> None:
+    jwt = (
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+        "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    )
+    assert masking.value_suggests_secret(jwt)
+    pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----"
+    assert masking.value_suggests_secret(pem)
+
+
+def test_secret_shaped_value_is_pii_like_and_gets_masked() -> None:
+    """A secret can land in any column, regardless of its name - shape alone is enough to mask
+    it, since this guardrail must never depend on the column being named "secret"/"token"."""
+    token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    assert masking.is_pii_like("notes", [token])
+    assert masking.mask_value(token) != token

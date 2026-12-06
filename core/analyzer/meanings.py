@@ -116,16 +116,35 @@ def sample_values_for_policy(column: ColumnProfile, policy: SamplePolicy) -> lis
     """What crosses into a model prompt or the UI for this column's sample values (R4/R5): empty
     under `stats_only`, masked under `masked_pii` when the column is judged PII-like, unmasked
     otherwise (including under `raw`, which the UI additionally warns about)."""
+    values = column.sample_values[:MAX_SAMPLE_VALUES_SENT]
+    return _masked_values_for_policy(column.name, values, policy)
+
+
+def top_values_for_policy(column: ColumnProfile, policy: SamplePolicy) -> list[Any]:
+    """Same policy/masking treatment as `sample_values_for_policy`, applied to `top_values` (R4).
+    `top_values` are themselves real customer values (the most-frequent ones), so they are just as
+    capable of leaking PII/secrets into a model prompt as `sample_values` - this must never be
+    sent raw just because it's framed as a frequency statistic rather than a "sample". Unlike
+    `sample_values` (always `str`), a numeric column's `top_values` are numbers, not strings - the
+    masking check still runs (on a string view of the value), but a value that isn't judged
+    PII-like is returned in its original type rather than coerced to `str`."""
+    values = [v.value for v in column.top_values[:10]]
+    return _masked_values_for_policy(column.name, values, policy)
+
+
+def _masked_values_for_policy(
+    column_name: str, values: list[Any], policy: SamplePolicy
+) -> list[Any]:
     if policy == "stats_only":
         return []
-    values = column.sample_values[:MAX_SAMPLE_VALUES_SENT]
     if policy == "raw":
         return values
     # masked_pii
-    is_pii = masking.is_pii_like(column.name, values)
+    text_values = [str(v) for v in values]
+    is_pii = masking.is_pii_like(column_name, text_values)
     if not is_pii:
         return values
-    return [masking.mask_value(v) for v in values]
+    return [masking.mask_value(v) for v in text_values]
 
 
 def build_meanings_payload(
@@ -142,7 +161,7 @@ def build_meanings_payload(
                 "kind": c.kind,
                 "null_rate": c.null_rate,
                 "distinct_count": c.distinct_count,
-                "top_values": [v.value for v in c.top_values[:10]],
+                "top_values": top_values_for_policy(c, sample_policy),
                 "sample_values": sample_values_for_policy(c, sample_policy),
                 "min_length": c.min_length,
                 "max_length": c.max_length,
@@ -224,6 +243,7 @@ __all__ = [
     "ColumnMeaning",
     "batch_columns",
     "sample_values_for_policy",
+    "top_values_for_policy",
     "build_meanings_payload",
     "parse_meanings_response",
     "infer_table_meanings",
