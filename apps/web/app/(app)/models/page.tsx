@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { ApiError, llm, type ProviderOut } from "@/lib/api-client/llm";
+import { ApiError, llm, type PriceOut, type ProviderOut, type RoutesBody } from "@/lib/api-client/llm";
 import {
   Badge,
   Button,
@@ -15,6 +15,7 @@ import {
   PasswordInput,
   Select,
   Table,
+  Tabs,
 } from "@/src/components/ui";
 
 type Kind =
@@ -89,6 +90,23 @@ function errorMessage(err: unknown): string {
 }
 
 export default function ModelsPage() {
+  return (
+    <main className="mx-auto max-w-4xl p-8">
+      <PageHeader
+        title="Models"
+        description="LLM providers and models available to agents, suggestions and MCP tool generation."
+      />
+      <Tabs
+        items={[
+          { value: "providers", label: "Providers", content: <ProvidersTab /> },
+          { value: "prices", label: "Prices", content: <PricesTab /> },
+        ]}
+      />
+    </main>
+  );
+}
+
+function ProvidersTab() {
   const [providers, setProviders] = useState<ProviderOut[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ProviderOut | "new" | null>(null);
@@ -130,12 +148,10 @@ export default function ModelsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl p-8">
-      <PageHeader
-        title="Models"
-        description="LLM providers and models available to agents, suggestions and MCP tool generation."
-        actions={<Button onClick={() => setEditing("new")}>Add model</Button>}
-      />
+    <div>
+      <div className="mb-4 flex justify-end">
+        <Button onClick={() => setEditing("new")}>Add model</Button>
+      </div>
 
       {error ? (
         <div className="mb-6">
@@ -219,7 +235,7 @@ export default function ModelsPage() {
           }}
         />
       ) : null}
-    </main>
+    </div>
   );
 }
 
@@ -353,6 +369,248 @@ function AddModelDialog({
             <PasswordInput value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
           </FormField>
         ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+function missingPriceDescriptions(
+  providers: ProviderOut[],
+  routes: RoutesBody,
+  prices: PriceOut[],
+): string[] {
+  const providerKindByName = new Map(providers.map((p) => [p.name, p.kind]));
+  const priced = new Set(prices.map((p) => `${p.provider_kind}/${p.model}`));
+  const missing = new Set<string>();
+  for (const entries of Object.values(routes)) {
+    for (const entry of entries) {
+      const kind = providerKindByName.get(entry.provider);
+      if (!kind || kind === "fake") continue;
+      const key = `${kind}/${entry.model}`;
+      if (!priced.has(key)) missing.add(key);
+    }
+  }
+  return [...missing];
+}
+
+function PricesTab() {
+  const [prices, setPrices] = useState<PriceOut[] | null>(null);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<PriceOut | "new" | null>(null);
+
+  async function refreshPrices() {
+    try {
+      setError(null);
+      const [priceRows, providers, routes] = await Promise.all([
+        llm.listPrices(),
+        llm.listProviders(),
+        llm.getRoutes(),
+      ]);
+      setPrices(priceRows);
+      setMissing(missingPriceDescriptions(providers, routes, priceRows));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  useEffect(() => {
+    // refreshPrices() awaits before calling any setState, so this is a normal fetch-on-mount,
+    // not a synchronous cascading render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refreshPrices();
+  }, []);
+
+  return (
+    <div>
+      <div className="mb-4 flex justify-end">
+        <Button onClick={() => setEditing("new")}>Add price</Button>
+      </div>
+
+      {error ? (
+        <div className="mb-6">
+          <ErrorState description={error} onRetry={refreshPrices} />
+        </div>
+      ) : null}
+
+      {missing.length > 0 ? (
+        <div className="mb-4 flex flex-col gap-2">
+          {missing.map((key) => (
+            <Badge key={key} tone="warning">
+              {key.replace("/", " / ")} has no price (configured route, no cost tracked)
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+
+      {prices !== null && prices.length === 0 ? (
+        <EmptyState
+          title="No prices yet"
+          description="Add a price so this model's cost is tracked instead of showing $0."
+          action={<Button onClick={() => setEditing("new")}>Add price</Button>}
+        />
+      ) : (
+        <Table
+          columns={[
+            { key: "provider_kind", header: "Provider kind", render: (p: PriceOut) => p.provider_kind },
+            { key: "model", header: "Model", render: (p: PriceOut) => p.model },
+            { key: "input", header: "Input $/Mtok", render: (p: PriceOut) => String(p.input_per_mtok) },
+            { key: "output", header: "Output $/Mtok", render: (p: PriceOut) => String(p.output_per_mtok) },
+            {
+              key: "cached_input",
+              header: "Cached input $/Mtok",
+              render: (p: PriceOut) => String(p.cached_input_per_mtok),
+            },
+            {
+              key: "effective_from",
+              header: "Effective from",
+              render: (p: PriceOut) => new Date(p.effective_from).toISOString().slice(0, 10),
+            },
+            {
+              key: "actions",
+              header: "",
+              render: (p: PriceOut) => (
+                <span className="flex justify-end">
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
+                    Edit
+                  </Button>
+                </span>
+              ),
+            },
+          ]}
+          rows={prices ?? []}
+          rowKey={(p) => `${p.provider_kind}/${p.model}/${p.effective_from}`}
+          isLoading={prices === null}
+        />
+      )}
+
+      {editing !== null ? (
+        <AddPriceDialog
+          price={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await refreshPrices();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function AddPriceDialog({
+  price,
+  onClose,
+  onSaved,
+}: {
+  price: PriceOut | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const isEdit = price !== null;
+  const [providerKind, setProviderKind] = useState<Kind>((price?.provider_kind as Kind) ?? "azure_openai");
+  const [model, setModel] = useState(price?.model ?? "");
+  const [inputPerMtok, setInputPerMtok] = useState(String(price?.input_per_mtok ?? ""));
+  const [outputPerMtok, setOutputPerMtok] = useState(String(price?.output_per_mtok ?? ""));
+  const [cachedInputPerMtok, setCachedInputPerMtok] = useState(
+    String(price?.cached_input_per_mtok ?? "0"),
+  );
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    price ? new Date(price.effective_from).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave() {
+    setSaving(true);
+    setError(null);
+    try {
+      await llm.putPrices([
+        {
+          provider_kind: providerKind,
+          model: model.trim(),
+          input_per_mtok: Number(inputPerMtok),
+          output_per_mtok: Number(outputPerMtok),
+          cached_input_per_mtok: Number(cachedInputPerMtok || "0"),
+          effective_from: new Date(effectiveFrom).toISOString(),
+        },
+      ]);
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const canSave =
+    model.trim().length > 0 &&
+    inputPerMtok.trim().length > 0 &&
+    outputPerMtok.trim().length > 0 &&
+    !Number.isNaN(Number(inputPerMtok)) &&
+    !Number.isNaN(Number(outputPerMtok));
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={isEdit ? `Edit price for ${price.provider_kind}/${price.model}` : "Add price"}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} disabled={!canSave} loading={saving}>
+            {isEdit ? "Save" : "Add price"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pr-1">
+        {error ? <ErrorState description={error} /> : null}
+        <FormField label="Provider kind">
+          <Select
+            value={providerKind}
+            disabled={isEdit}
+            onChange={(e) => setProviderKind(e.target.value as Kind)}
+          >
+            {KIND_OPTIONS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label="Model" hint="The exact model/deployment name billed by the provider.">
+          <Input value={model} disabled={isEdit} onChange={(e) => setModel(e.target.value)} />
+        </FormField>
+        <FormField label="Input $/Mtok" hint="Cost per 1,000,000 input tokens.">
+          <Input
+            type="number"
+            step="any"
+            value={inputPerMtok}
+            onChange={(e) => setInputPerMtok(e.target.value)}
+          />
+        </FormField>
+        <FormField label="Output $/Mtok" hint="Cost per 1,000,000 output tokens.">
+          <Input
+            type="number"
+            step="any"
+            value={outputPerMtok}
+            onChange={(e) => setOutputPerMtok(e.target.value)}
+          />
+        </FormField>
+        <FormField label="Cached input $/Mtok" hint="Optional - defaults to 0.">
+          <Input
+            type="number"
+            step="any"
+            value={cachedInputPerMtok}
+            onChange={(e) => setCachedInputPerMtok(e.target.value)}
+          />
+        </FormField>
+        <FormField label="Effective from">
+          <Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+        </FormField>
       </div>
     </Dialog>
   );
