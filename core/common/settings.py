@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     llm_budget_enforce: bool = False
     llm_live_tests: bool = False
 
+    # tools/kb_eval (SPEC-020 R5): caps one eval invocation (which may drive several engine
+    # runs across several databases), separate from llm_run_budget_usd which caps one run.
+    eval_budget_usd: float | None = None
+
     # core/engine, apps/worker (SPEC-007 R17)
     worker_concurrency: int = 4
     step_lease_seconds: int = 30

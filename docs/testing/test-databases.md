@@ -33,6 +33,17 @@ redistributing anything.
 | Chaos and load | Postgres Pro demo (3-month size) | Nightly |
 | MySQL parity (v2) | Sakila vs Pagila; Chinook on both; Employees | Every connector change |
 
+## Dev/test split for the research eval runner (SPEC-020)
+`tools/kb_eval/databases.py` is the registry `tools/kb_eval/run.py` (`make eval`) reads. Per
+`docs/research/RESEARCH_PLAN.md` section 3: dev databases are used to tune; test databases are
+touched once per reported variant and never used to pick a threshold.
+
+| Split | Databases |
+| --- | --- |
+| Dev | `datapilot_store_small`, `pagila` |
+| Test | `chinook`, `airlines` |
+| Not yet available | `tpch`, a BIRD/Spider subset (listed in the registry as `available=False` - no Postgres conversion exists yet) |
+
 ## Roles on sample databases
 Every sample database is loaded with two roles so connection tests mirror production:
 `dp_reader` (SELECT only) and `dp_writer` (SELECT, INSERT, UPDATE; no DELETE, no DDL).

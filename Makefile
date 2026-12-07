@@ -1,6 +1,6 @@
 .PHONY: help up down logs seed seed-large seed-store migrate bootstrap seed-llm openapi client \
 	create-admin fmt lint types test test-unit test-int test-chaos test-perf test-smoke docs-check \
-	check schemas docs-nodes up-observability down-observability reconcile-costs
+	check schemas docs-nodes up-observability down-observability reconcile-costs eval
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
@@ -90,5 +90,9 @@ schemas: ## regenerate docs/workflow/workflow.schema.json from the workflow Pyda
 
 docs-nodes: ## refresh the generated Config/Outputs tables in docs/workflow/nodes/<type>.md (SPEC-006 R11)
 	uv run python -m tools.docs_gen.nodes
+
+eval: ## SPEC-020 R9: reproduce baseline numbers for the dev databases (fake LLM provider, no spend)
+	uv run python -m tools.kb_eval.run --db datapilot_store_small --llm-provider fake
+	uv run python -m tools.kb_eval.run --db pagila --llm-provider fake
 
 check: lint types test docs-check ## everything CI runs

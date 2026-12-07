@@ -31,6 +31,19 @@ def test_log_llm_content_defaults_false(full_env: None) -> None:
     assert settings.log_llm_content is False
 
 
+def test_eval_budget_usd_defaults_to_no_check(full_env: None) -> None:
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.eval_budget_usd is None
+
+
+def test_eval_budget_usd_reads_from_env(
+    monkeypatch: pytest.MonkeyPatch, full_env: None
+) -> None:
+    monkeypatch.setenv("EVAL_BUDGET_USD", "5.00")
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.eval_budget_usd == 5.00
+
+
 def test_rejects_unknown_app_env(monkeypatch: pytest.MonkeyPatch, full_env: None) -> None:
     monkeypatch.setenv("APP_ENV", "staging")
     with pytest.raises(SettingsError):
