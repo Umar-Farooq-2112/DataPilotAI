@@ -88,35 +88,55 @@ def _types_compatible(child_type: str, parent_type: str) -> bool:
     return _family(child_type) == _family(parent_type)
 
 
+#: Tables of these kinds can participate in inferred-relationship candidate generation, as either
+#: the child or the parent side; a view's columns are not constraint-bearing (SPEC-021 R1 - a
+#: Pagila baseline run found `actor_info`, a view, wrongly proposed as a FK-bearing child).
+_RELATIONSHIP_CAPABLE_KINDS = frozenset({"table", "partitioned_table"})
+
+
 def candidates_inferred(
     tables: list[TableSnapshot], declared: list[Relationship]
 ) -> list[InferredCandidate]:
-    """Candidate column pairs by naming pattern (R6): `<table>_id`, `<table>_<pk>`, or the same
-    name as the other table's primary key column; excludes pairs already declared."""
+    """Candidate column pairs by naming pattern (R6, extended by SPEC-021 R2): `<table>_id`,
+    `<table>_<pk>`, the same name as the other table's primary key column, or a column name
+    *ending* with one of those patterns (e.g. `original_language_id` matches `language`'s
+    `language_id` pattern) - a suffix match is only kept when it is unambiguous (exactly one
+    parent table matches); excludes pairs already declared and excludes views/materialized views
+    from both sides (SPEC-021 R1)."""
     declared_pairs = {
         (r.child_table, tuple(r.child_columns), r.parent_table) for r in declared
     }
-    by_name = {t.name.lower(): t for t in tables}
+    relationship_capable = [t for t in tables if t.kind in _RELATIONSHIP_CAPABLE_KINDS]
     candidates: list[InferredCandidate] = []
-    for child in tables:
+    for child in relationship_capable:
         for column in child.columns:
             name = column.name.lower()
-            for parent in tables:
+            exact_matches: list[tuple[TableSnapshot, str]] = []
+            suffix_matches: list[tuple[TableSnapshot, str]] = []
+            for parent in relationship_capable:
                 if parent.qualified_name == child.qualified_name:
                     continue
                 if parent.primary_key is None or len(parent.primary_key.columns) != 1:
                     continue
                 parent_pk = parent.primary_key.columns[0]
                 singular = parent.name.lower().rstrip("s")
-                matches = (
-                    name == f"{parent.name.lower()}_id"
-                    or name == f"{singular}_id"
-                    or name == f"{parent.name.lower()}_{parent_pk.lower()}"
-                    or name == parent_pk.lower()
-                    and name != "id"
-                )
-                if not matches:
-                    continue
+                patterns = {
+                    f"{parent.name.lower()}_id",
+                    f"{singular}_id",
+                    f"{parent.name.lower()}_{parent_pk.lower()}",
+                }
+                if name in patterns or (name == parent_pk.lower() and name != "id"):
+                    exact_matches.append((parent, parent_pk))
+                elif any(name.endswith(f"_{p}") for p in patterns):
+                    suffix_matches.append((parent, parent_pk))
+
+            matched_parents = list(exact_matches)
+            if len(suffix_matches) == 1:
+                matched_parents.append(suffix_matches[0])
+            # len(suffix_matches) > 1: ambiguous suffix match against more than one parent table
+            # in the same schema - skipped, not guessed (SPEC-021 R2).
+
+            for parent, parent_pk in matched_parents:
                 parent_column = next((c for c in parent.columns if c.name == parent_pk), None)
                 if parent_column is None or not _types_compatible(
                     column.data_type, parent_column.data_type
@@ -133,7 +153,6 @@ def candidates_inferred(
                         parent_column=parent_pk,
                     )
                 )
-    _ = by_name
     return candidates
 
 
@@ -176,9 +195,13 @@ def evaluate_inferred(
     overlap_row = _row_dict(overlap_result)
     support = int(overlap_row.get("support") or 0)
     matched = int(overlap_row.get("matched") or 0)
-    if support < MIN_CHILD_SUPPORT:
-        return None
     overlap = matched / support if support else 0.0
+    # SPEC-021 R3: a below-floor table (e.g. a tiny reference table like `staff`/`store`) is no
+    # longer auto-rejected when its overlap is a perfect 1.0 - the floor was never shown to add
+    # protection beyond overlap + parent-uniqueness in that case, and caused real false
+    # negatives. Below-floor support with imperfect overlap is still rejected exactly as before.
+    if support < MIN_CHILD_SUPPORT and overlap < 1.0:
+        return None
     if overlap < MIN_OVERLAP:
         return None
 

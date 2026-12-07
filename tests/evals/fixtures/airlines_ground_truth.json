@@ -1,0 +1,11 @@
+{
+  "relationship": [
+    "bookings.flights(aircraft_code)->bookings.aircrafts_data(aircraft_code)",
+    "bookings.flights(arrival_airport)->bookings.airports_data(airport_code)",
+    "bookings.flights(departure_airport)->bookings.airports_data(airport_code)",
+    "bookings.seats(aircraft_code)->bookings.aircrafts_data(aircraft_code)",
+    "bookings.ticket_flights(flight_id)->bookings.flights(flight_id)",
+    "bookings.ticket_flights(ticket_no)->bookings.tickets(ticket_no)",
+    "bookings.tickets(book_ref)->bookings.bookings(book_ref)"
+  ]
+}

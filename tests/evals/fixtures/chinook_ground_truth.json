@@ -1,0 +1,15 @@
+{
+  "relationship": [
+    "public.album(artist_id)->public.artist(artist_id)",
+    "public.customer(support_rep_id)->public.employee(employee_id)",
+    "public.employee(reports_to)->public.employee(employee_id)",
+    "public.invoice(customer_id)->public.customer(customer_id)",
+    "public.invoice_line(invoice_id)->public.invoice(invoice_id)",
+    "public.invoice_line(track_id)->public.track(track_id)",
+    "public.playlist_track(playlist_id)->public.playlist(playlist_id)",
+    "public.playlist_track(track_id)->public.track(track_id)",
+    "public.track(album_id)->public.album(album_id)",
+    "public.track(genre_id)->public.genre(genre_id)",
+    "public.track(media_type_id)->public.media_type(media_type_id)"
+  ]
+}
