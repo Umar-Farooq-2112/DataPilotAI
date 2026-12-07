@@ -26,6 +26,7 @@ from apps.api.errors import api_error
 from core.common.db import get_session_factory
 from core.common.models import Tenant
 from core.common.sessions import SessionData
+from core.common.settings import get_settings
 from core.common.tenancy import tenant_context
 
 SESSION_COOKIE_NAME = "dp_session"
@@ -65,6 +66,14 @@ async def require_admin(request: Request) -> AsyncIterator[AuthenticatedUser]:
         tenant_id=session.tenant_id,
         csrf=session.csrf,
     )
+
+
+async def require_not_mcp_only_mode() -> None:
+    """When `settings.mcp_only_mode` is set, the agent/workflow/run subsystem is turned off: its
+    routes 404 rather than just being hidden in the web UI, so the product is actually scoped down
+    to connections + knowledge map + MCP endpoints, not merely presented that way."""
+    if get_settings().mcp_only_mode:
+        raise api_error(404, "not_found", "Not found.")
 
 
 async def get_db_session() -> AsyncIterator[AsyncSession]:

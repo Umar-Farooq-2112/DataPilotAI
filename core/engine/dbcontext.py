@@ -62,6 +62,15 @@ XACT_STATUS_POLL_SECONDS = 1.0
 XACT_STATUS_MAX_WAIT_SECONDS = 10.0
 
 
+def apply_auto_apply_writes_override(decision: Decision, auto_apply_writes: bool) -> Decision:
+    """`settings.auto_apply_writes`: an "approve" result skips the human-approval pause and
+    applies immediately. "block" is never touched - it's a hard safety stop (DELETE/DDL, over the
+    hard row limit, a non-soft confirmed rule violation), not a queue a human clears."""
+    if auto_apply_writes and decision.result == "approve":
+        return decision.model_copy(update={"result": "allow"})
+    return decision
+
+
 @dataclass(frozen=True)
 class WriteProposal:
     """`propose_write`'s result (R2/R3): the policy decision plus everything needed to apply
@@ -279,6 +288,7 @@ class EngineDbContext:
         )
         rules = DEFAULT_RULES + tuple(extra_rules) if extra_rules else DEFAULT_RULES
         decision = await evaluate_all(action, policy_ctx, rules=rules)
+        decision = apply_auto_apply_writes_override(decision, self.settings.auto_apply_writes)
         return WriteProposal(decision=decision, validated=validated, preview=preview)
 
     async def create_auto_write_approval(self, *, proposal: WriteProposal) -> Approval:

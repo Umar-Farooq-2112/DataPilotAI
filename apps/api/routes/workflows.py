@@ -7,13 +7,15 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from apps.api.deps import require_admin
+from apps.api.deps import require_admin, require_not_mcp_only_mode
 from core.blocks.base import NodeCategory, NodeKind, SideEffect
 from core.blocks.registry import list_nodes
 from core.workflows.lint import lint_workflow
 from core.workflows.validate import validate
 
-router = APIRouter(dependencies=[Depends(require_admin)])
+router = APIRouter(
+    dependencies=[Depends(require_admin), Depends(require_not_mcp_only_mode)]
+)
 
 
 class NodeCatalogEntry(BaseModel):

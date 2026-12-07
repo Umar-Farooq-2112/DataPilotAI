@@ -189,6 +189,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: http://api:8000
+        NEXT_PUBLIC_MCP_ONLY_MODE: ${NEXT_PUBLIC_MCP_ONLY_MODE:-false}
     ports:
       - "3000:3000"
     depends_on:

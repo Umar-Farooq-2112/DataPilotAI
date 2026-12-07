@@ -9,7 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.deps import DEFAULT_ACTOR, require_admin, tenant_db_session
+from apps.api.deps import (
+    DEFAULT_ACTOR,
+    require_admin,
+    require_not_mcp_only_mode,
+    tenant_db_session,
+)
 from apps.api.errors import ApiError
 from core.builder.models import Suggestion
 from core.builder.workflow import build_build_workflow, build_suggest_workflow
@@ -24,7 +29,9 @@ from core.engine.sql_checker import DbGatewaySqlChecker
 from core.workflows.models import Agent, Workflow
 from core.workflows.validate import validate
 
-router = APIRouter(tags=["builder"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    tags=["builder"], dependencies=[Depends(require_admin), Depends(require_not_mcp_only_mode)]
+)
 
 SessionDep = Annotated[AsyncSession, Depends(tenant_db_session)]
 

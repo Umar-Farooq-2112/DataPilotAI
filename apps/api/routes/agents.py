@@ -12,7 +12,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.deps import DEFAULT_ACTOR, require_admin, tenant_db_session
+from apps.api.deps import (
+    DEFAULT_ACTOR,
+    require_admin,
+    require_not_mcp_only_mode,
+    tenant_db_session,
+)
 from apps.api.errors import ApiError, ErrorDetail
 from core.common.audit import record_audit
 from core.common.ids import new_id
@@ -28,7 +33,11 @@ from core.triggers.models import Trigger
 from core.workflows.models import Agent, Workflow
 from core.workflows.validate import ValidationReport, validate
 
-router = APIRouter(prefix="/v1/agents", tags=["agents"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/v1/agents",
+    tags=["agents"],
+    dependencies=[Depends(require_admin), Depends(require_not_mcp_only_mode)],
+)
 
 SessionDep = Annotated[AsyncSession, Depends(tenant_db_session)]
 

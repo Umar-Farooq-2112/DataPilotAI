@@ -8,12 +8,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from apps.api.deps import require_admin, tenant_db_session
+from apps.api.deps import require_admin, require_not_mcp_only_mode, tenant_db_session
 from apps.api.errors import ApiError
 from core.notifications import service as notifications_service
 from core.notifications.models import Notification
 
-router = APIRouter(tags=["notifications"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    tags=["notifications"],
+    dependencies=[Depends(require_admin), Depends(require_not_mcp_only_mode)],
+)
 
 SessionDep = Annotated[Any, Depends(tenant_db_session)]
 

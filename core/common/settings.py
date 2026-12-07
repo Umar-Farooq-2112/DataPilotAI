@@ -92,6 +92,16 @@ class Settings(BaseSettings):
     write_row_limit_block: int = 10_000
     approval_default_timeout_seconds: int = 7 * 86_400
     undo_batch_size: int = 500
+    #: when true, a policy decision of "approve" auto-applies immediately instead of pausing for
+    #: a human - for a high-volume write workload (e.g. an e-commerce MCP integration) where a
+    #: human reviewing every bulk update isn't viable. "block" decisions (DELETE/DDL, over the
+    #: hard row limit, a non-soft confirmed rule violation) still fail closed regardless.
+    auto_apply_writes: bool = False
+
+    #: when true, the agent/workflow/run subsystem's API routes are disabled (404) and the web UI
+    #: only shows connections, the knowledge map and MCP endpoints - the product scoped down to
+    #: "connect a database, build an MCP server on it".
+    mcp_only_mode: bool = False
 
     # core/builder (SPEC-011 R10)
     suggest_llm_extras: bool = True

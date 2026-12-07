@@ -20,6 +20,8 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 FROM base AS builder
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ARG NEXT_PUBLIC_MCP_ONLY_MODE=false
+ENV NEXT_PUBLIC_MCP_ONLY_MODE=${NEXT_PUBLIC_MCP_ONLY_MODE}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm run build
