@@ -215,7 +215,7 @@ The application goes out when WS0, WS2, and WS3 have real numbers and the report
 | Rules | Six miners + LLM explanation | FASTDC; DCFINDER; Livshits 2020; Rapidash; TANE; HyFD; Deequ; Auto-Validate; SPADE; CHAT2RULES (UNVERIFIED, patent-only) | TBD | TBD | Primer + 9 verified paper notes written; owner Q&A, ground-truth/decoy design, 100-rule human-labeled sample and the `status_transition` shape (b) build decision all need the owner present - not started |
 | Trends | Deterministic | STL; PELT | Keep minimal | TBD | Not started |
 | LLM gateway | Prompt framing, retries, cost ledger | Greshake 2023; Hines 2024 (Spotlighting); Beurer-Kellner 2025; CaMeL 2025; Outlines 2023; FrugalGPT 2023; RouteLLM 2024; BARGAIN 2025 | TBD | TBD | Primer + 8 verified paper notes written; injection/PII-leakage attack-suite design and the routing-comparison LLM-spend budget both need the owner present - not started |
-| Tool generation | Templates + parameterized SQL | DIN-SQL; tau-bench; MCP analyses | TBD | TBD | Not started |
+| Tool generation | Templates + parameterized SQL | DAIL-SQL; DIN-SQL; Spider 2.0; ReAct; Gorilla; tau-bench; Hou 2025 (MCP security); Anthropic tool-writing guidance; OWASP Excessive Agency | TBD | TBD | Primer + 9 verified sources written; the 3-arm ablation's task suite and its LLM-spend budget need the owner present - not started |
 | Safe execution | Durable engine, practice copy | Sagas 1987; Helland 2007 | TBD | TBD | Not started |
 
 ---
