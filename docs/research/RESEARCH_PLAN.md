@@ -209,12 +209,12 @@ The application goes out when WS0, WS2, and WS3 have real numbers and the report
 
 | Component | Current technique | Literature | Decision | Evidence | Status |
 |---|---|---|---|---|---|
-| Profiling | Bounded SQL, Bernoulli sample | Abedjan 2015; Haas 1995 | TBD | TBD | Not started |
+| Profiling | Bounded SQL, Bernoulli sample | Abedjan 2015; Haas 1995; Charikar 2000; HyperLogLog 2007 | TBD | TBD | Primer + 3 verified paper notes written; measuring estimation error needs a real full-scan cost on dev tables (owner confirmation, same as WS0's `--confirm` gate) - not started |
 | Relationships | Name + overlap threshold | Rostin 2009; Zhang 2010; Auto-BI 2023; Bauckmann (SPIDER); Papenbrock 2015 (BINDER) | Keep current formula, fix 3 measured defects (view exclusion, suffix name match, support-floor exception at overlap=1.0) - ADR-014 | Pagila (dev) precision 0.82->0.83 [0.71,0.93], recall 0.89->0.97 [0.92,1.0], F1 0.85->0.90; Chinook (test) precision 1.0 [1.0,1.0], recall 0.82 [0.55,1.0], F1 0.90, 0 false positives | Dev-split implemented + measured; Chinook (test) measured; airlines (test) data loaded (seed-script bug found+fixed) and ground truth ready, but scoring blocked on a missing `connections` row needing credentials outside this session's access - WS2 not closed out until that connection is created |
 | Meanings | One LLM call per table | ColSQL; Sherlock/Sato; BIRD | TBD | TBD | Not started |
 | Rules | Six miners + LLM explanation | FASTDC; DCFINDER; Livshits 2020; Rapidash; TANE; HyFD; Deequ; Auto-Validate; SPADE; CHAT2RULES (UNVERIFIED, patent-only) | TBD | TBD | Primer + 9 verified paper notes written; owner Q&A, ground-truth/decoy design, 100-rule human-labeled sample and the `status_transition` shape (b) build decision all need the owner present - not started |
 | Trends | Deterministic | STL; PELT | Keep minimal | TBD | Not started |
-| LLM gateway | Prompt framing, retries, cost ledger | Greshake 2023; CaMeL 2025; FrugalGPT | TBD | TBD | Not started |
+| LLM gateway | Prompt framing, retries, cost ledger | Greshake 2023; Hines 2024 (Spotlighting); Beurer-Kellner 2025; CaMeL 2025; Outlines 2023; FrugalGPT 2023; RouteLLM 2024; BARGAIN 2025 | TBD | TBD | Primer + 8 verified paper notes written; injection/PII-leakage attack-suite design and the routing-comparison LLM-spend budget both need the owner present - not started |
 | Tool generation | Templates + parameterized SQL | DIN-SQL; tau-bench; MCP analyses | TBD | TBD | Not started |
 | Safe execution | Durable engine, practice copy | Sagas 1987; Helland 2007 | TBD | TBD | Not started |
 
