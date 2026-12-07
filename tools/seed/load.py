@@ -5,7 +5,14 @@ import zipfile
 
 from core.common.settings import get_settings
 from tools.seed import download_airlines, download_chinook, download_pagila
-from tools.seed.common import create_database, create_roles, database_exists, run_sql_file
+from tools.seed.common import (
+    create_database,
+    create_roles,
+    database_exists,
+    drop_database_if_exists,
+    rename_database,
+    run_sql_file,
+)
 
 
 def _grant_roles(database: str) -> None:
@@ -35,14 +42,22 @@ def load_chinook() -> None:
 
 
 def load_airlines() -> None:
+    """The vendor's dump is a full cluster dump (`DROP/CREATE DATABASE demo; \\connect demo`) -
+    it ignores whatever database `psql -d` was pointed at and always creates its own `demo`
+    database. So this runs the dump against `postgres` (letting it create+fill `demo` itself),
+    then renames `demo` to `airlines` to match this registry's naming."""
     archive = download_airlines.fetch()
     with zipfile.ZipFile(archive) as zf:
         sql_name = next(name for name in zf.namelist() if name.endswith(".sql"))
         zf.extractall(archive.parent)
     sql_file = archive.parent / sql_name
     if not database_exists("airlines"):
-        create_database("airlines")
-        run_sql_file("airlines", sql_file)
+        # The dump's first statement is `DROP DATABASE demo;` (no `IF EXISTS`) - it fails outright
+        # unless `demo` already exists, so a throwaway empty one is created first for it to drop.
+        drop_database_if_exists("demo")
+        create_database("demo")
+        run_sql_file("postgres", sql_file)
+        rename_database("demo", "airlines")
     _grant_roles("airlines")
 
 

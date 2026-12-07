@@ -65,6 +65,46 @@ def create_database(name: str) -> None:
     )
 
 
+def drop_database_if_exists(name: str) -> None:
+    subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            "deploy/docker-compose.yml",
+            "exec",
+            "-T",
+            "sample-db",
+            "psql",
+            "-U",
+            "postgres",
+            "-c",
+            f"DROP DATABASE IF EXISTS {name}",
+        ],
+        check=True,
+    )
+
+
+def rename_database(old_name: str, new_name: str) -> None:
+    subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            "deploy/docker-compose.yml",
+            "exec",
+            "-T",
+            "sample-db",
+            "psql",
+            "-U",
+            "postgres",
+            "-c",
+            f"ALTER DATABASE {old_name} RENAME TO {new_name}",
+        ],
+        check=True,
+    )
+
+
 def run_sql_file(database: str, sql_file: Path) -> None:
     with sql_file.open("rb") as handle:
         subprocess.run(
