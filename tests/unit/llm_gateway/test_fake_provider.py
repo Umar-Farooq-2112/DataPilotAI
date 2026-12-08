@@ -94,3 +94,45 @@ async def test_deterministic_default_with_response_schema_is_valid_json_for_sche
     resp = await provider.generate(make_request(response_schema=schema))
     data = json.loads(resp.text or "")
     assert set(data.keys()) == {"answer", "n"}
+
+
+async def test_deterministic_default_handles_nested_objects_arrays_and_enums() -> None:
+    """Regression: a real bug found end to end against `core/analyzer/meanings.py`'s
+    `RESPONSE_SCHEMA` - a nested `object` property or an `array` of objects used to come back as
+    the literal string "fake", which fails validation against any real nested schema."""
+    import json
+
+    provider = FakeProvider()
+    schema = {
+        "type": "object",
+        "properties": {
+            "table": {
+                "type": "object",
+                "properties": {
+                    "role": {"type": "string", "enum": ["fact", "dimension"]},
+                    "confidence": {"type": "number"},
+                },
+                "required": ["role", "confidence"],
+            },
+            "columns": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "pii": {"type": "boolean"},
+                    },
+                    "required": ["name", "pii"],
+                },
+            },
+        },
+        "required": ["table", "columns"],
+    }
+    resp = await provider.generate(make_request(response_schema=schema))
+    data = json.loads(resp.text or "")
+    assert isinstance(data["table"], dict)
+    assert data["table"]["role"] == "fact"  # the enum's first value, not the literal "fake"
+    assert isinstance(data["table"]["confidence"], int | float)
+    assert isinstance(data["columns"], list)
+    assert len(data["columns"]) == 1
+    assert data["columns"][0]["pii"] is True

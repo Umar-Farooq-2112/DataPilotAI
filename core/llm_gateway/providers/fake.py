@@ -161,19 +161,34 @@ def _deterministic_generate(
     )
 
 
+def _fill_schema_value(schema: dict[str, object]) -> object:
+    """A minimal value satisfying one JSON Schema node, recursing into `object`/`array` (a real
+    bug found end to end: the previous flat-only version returned the literal string "fake" for
+    any nested object or array property, which fails validation against any real nested schema
+    like `kb_meanings`'s - never caught because no schema used by a test before this was nested)."""
+    schema_type = schema.get("type")
+    enum = schema.get("enum")
+    if isinstance(enum, list) and enum:
+        return enum[0]
+    if schema_type == "object":
+        return _fill_schema_stub(schema)
+    if schema_type == "array":
+        items = schema.get("items")
+        return [_fill_schema_value(items)] if isinstance(items, dict) else []
+    if schema_type in ("number", "integer"):
+        return 0
+    if schema_type == "boolean":
+        return True
+    return "fake"
+
+
 def _fill_schema_stub(schema: dict[str, object]) -> dict[str, object]:
-    """A minimal value satisfying a flat object JSON Schema's required string/number props."""
+    """A minimal value satisfying an object JSON Schema's declared properties, recursively."""
     result: dict[str, object] = {}
     properties = schema.get("properties")
     if isinstance(properties, dict):
         for key, prop in properties.items():
-            prop_type = prop.get("type") if isinstance(prop, dict) else None
-            if prop_type == "number" or prop_type == "integer":
-                result[key] = 0
-            elif prop_type == "boolean":
-                result[key] = True
-            else:
-                result[key] = "fake"
+            result[key] = _fill_schema_value(prop) if isinstance(prop, dict) else "fake"
     return result
 
 
