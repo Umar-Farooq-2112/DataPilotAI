@@ -1,11 +1,11 @@
 .PHONY: help up down logs seed seed-large seed-store migrate bootstrap seed-llm openapi client \
 	create-admin fmt lint types test test-unit test-int test-chaos test-perf test-smoke docs-check \
-	check schemas docs-nodes up-observability down-observability reconcile-costs eval
+	check schemas docs-nodes up-observability down-observability reconcile-costs eval eval-ws7
 
 COMPOSE := docker compose --env-file .env -f deploy/docker-compose.yml
 
 help: ## list available targets
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
 
 up: ## start the full v1 stack
 	$(COMPOSE) up -d --build
@@ -94,9 +94,26 @@ docs-nodes: ## refresh the generated Config/Outputs tables in docs/workflow/node
 eval: ## SPEC-020 R9: reproduce baseline numbers for the dev databases (fake LLM provider, no spend)
 	uv run python -m tools.kb_eval.run --db datapilot_store_small --llm-provider fake
 	uv run python -m tools.kb_eval.run --db pagila --llm-provider fake
-	# WS7's ablation (tools/kb_eval/ws7_tool_ablation.py) needs an already-registered, already-
-	# analyzed connection id/tenant id (unlike the --db registry names above), so it isn't wired
-	# into this generic target; run it directly with --connection-id/--tenant-id, see
-	# docs/research/handoff/WS7.md.
+	# WS9 (does the better map give better tools?): see `make eval-ws7` below. It needs an
+	# already-registered, already-analyzed connection id/tenant id (unlike the --db registry names
+	# above), so it isn't wired into this target; it is its own, separately-documented target.
+
+# WS9's reproduction command for the WS7 3-arm tool-generation ablation (knowledge map -> generated
+# tools -> task success / invalid-write rate), the central end-to-end claim in
+# docs/research/RESEARCH_PLAN.md section 4 (WS9) and docs/research/handoff/WS7.md.
+# Defaults point at the already-analyzed Datapilot Store connection this ablation was run against
+# (see docs/research/handoff/WS7.md section 1). Override CONNECTION_ID/TENANT_ID for a different
+# connection (e.g. after `make seed-store` + analyzing it, which mints new ids each time).
+CONNECTION_ID ?= conn_01M95ZJPWQBX2FTHKJJ1FH45A5
+TENANT_ID ?= ten_01M8SJ83CF8FBXCJ7DY6TAVY9P
+LLM_PROVIDER ?= fake
+# Default LLM_PROVIDER=fake is a free pipeline check only - it will NOT reproduce the real $
+# task-success numbers in docs/research/handoff/WS7.md, since a fake model's tool choice is not
+# the real model's. To reproduce those numbers (costs ~$0.005-0.03, see the handoff note), run:
+#   make eval-ws7 LLM_PROVIDER=real CONFIRM=1
+eval-ws7: ## WS9/WS7: 3-arm tool-generation ablation (fake provider = free pipeline check; see comment above for the real-$ reproduction)
+	uv run python -m tools.kb_eval.ws7_tool_ablation \
+		--connection-id $(CONNECTION_ID) --tenant-id $(TENANT_ID) \
+		--llm-provider $(LLM_PROVIDER) $(if $(filter 1,$(CONFIRM)),--confirm,)
 
 check: lint types test docs-check ## everything CI runs
