@@ -9,9 +9,36 @@ row - matching the plan's "split by database, not rows" principle.
 from __future__ import annotations
 
 import random
+import re
+from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 
 from pydantic import BaseModel
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def token_overlap_f1(predicted: str, reference: str) -> float:
+    """Deterministic unigram token-overlap F1 (ROUGE-1-F-style) between two free-text strings:
+    case-folded, naive alphanumeric tokenization, multiset overlap. WS3's payload-ablation default
+    metric (`docs/research/handoff/WS3.md`) - a defensible, explainable proxy for "does the
+    generated text cover the same content as the reference," with no claim of semantic judgment
+    (unlike an LLM judge, which needs its own human-label validation first per Shankar et al.
+    2024 - see `docs/research/papers/`)."""
+    predicted_tokens = _TOKEN_RE.findall(predicted.lower())
+    reference_tokens = _TOKEN_RE.findall(reference.lower())
+    if not predicted_tokens and not reference_tokens:
+        return 1.0
+    if not predicted_tokens or not reference_tokens:
+        return 0.0
+    predicted_counts = Counter(predicted_tokens)
+    reference_counts = Counter(reference_tokens)
+    overlap = sum((predicted_counts & reference_counts).values())
+    precision = overlap / len(predicted_tokens)
+    recall = overlap / len(reference_tokens)
+    if precision + recall == 0:
+        return 0.0
+    return 2 * precision * recall / (precision + recall)
 
 
 class MetricResult(BaseModel):
@@ -96,4 +123,10 @@ def bootstrap_ci(
     )
 
 
-__all__ = ["MetricResult", "ConfidenceInterval", "precision_recall_f1", "bootstrap_ci"]
+__all__ = [
+    "MetricResult",
+    "ConfidenceInterval",
+    "precision_recall_f1",
+    "bootstrap_ci",
+    "token_overlap_f1",
+]

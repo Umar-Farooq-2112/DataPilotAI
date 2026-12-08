@@ -2,13 +2,16 @@
 status: draft
 owner: research
 last_reviewed: 2026-12-08
-purpose: WS3 handoff note - first baseline measurement (not a full workstream closeout).
+purpose: WS3 handoff note - baseline (sections 1-7) plus payload ablation and downstream check (sections 8-9).
 ---
-# WS3 handoff: table/column meanings - first baseline
+# WS3 handoff: table/column meanings
 
-**Status up front:** this covers the *baseline* stage only (primer -> papers -> baseline run, per
-`RESEARCH_PLAN.md` section 2) - not the payload ablation, not the ColSQL/downstream-accuracy
-comparison, and no ADR yet. Those are larger, separate steps with their own budget/scope decisions.
+**Status up front:** sections 1-7 below are the original *baseline* note (primer -> papers ->
+baseline run, per `RESEARCH_PLAN.md` section 2) - kept as written. Sections 8-9 are a same-day
+follow-up: the payload ablation (Part A) and the downstream text-to-SQL check (Part B), both
+real-model, real-spend, against the same BIRD mini_dev `superhero` connection. Still no ADR -
+these are measurements the plan's WS3 questions ask for, not yet a "keep current vs. change"
+decision; that's the next step once this is read.
 
 ## 1. What changed
 - Built `tools/kb_eval/meanings_eval.py`: runs `core.analyzer.meanings.infer_table_meanings` - the
@@ -106,15 +109,176 @@ outside the full engine before.
    observability fix?
 
 ## 7. "I can't yet explain" checklist
-- [ ] Whether the one transient structured-output failure was specific to `gpt-5-mini`'s behavior
-      under this particular prompt/schema combination, or could recur on any table - no second
-      data point yet
-- [ ] Whether BIRD mini_dev's own `database_description/*.csv` files (present but unused in this
+- [x] Whether the one transient structured-output failure was specific to `gpt-5-mini`'s behavior
+      under this particular prompt/schema combination, or could recur on any table - **now has a
+      second data point, and it recurs**: Part B (section 9) hit the same `StructuredOutputFailed`
+      failure mode repeatedly (26/52 "with descriptions" calls, 19/52 "without descriptions"
+      calls) - not a one-off. It is not table-specific; it correlates with longer/more elaborate
+      model output (multi-line generated SQL), consistent with a repair-retry mechanism that
+      struggles to coerce a longer malformed response back into the schema. Still not root-caused
+      at the gateway level - that would be a WS6 (gateway reliability) follow-up, out of WS3's
+      scope.
+- [x] Whether BIRD mini_dev's own `database_description/*.csv` files (present but unused in this
       baseline) are close enough to ColSQL's gold descriptions to substitute for them, or whether
-      that substitution would itself need validating before relying on it
+      that substitution would itself need validating before relying on it - **used as the Part A
+      reference, explicitly flagged as a substitute, not validated as equivalent to ColSQL's own
+      gold set** (ColSQL's gold descriptions still have no confirmed public download location).
+      This remains an open validity question, not resolved, just no longer blocking - see section
+      8's caveat, repeated here on purpose.
 
-## Status
+## Status (updated after Part A/B)
 Baseline run complete and real (not a score, a correctness check) on one BIRD mini_dev database.
-Three real infrastructure bugs found and fixed, regression-tested. The payload ablation and
-downstream/ColSQL comparison - the steps that would produce a measured quality number and lead to
-an ADR - are not started; both are real-budget, real-scope decisions of their own.
+Three real infrastructure bugs found and fixed, regression-tested (section 1-6, unchanged). The
+payload ablation (Part A, section 8) and downstream check (Part B, section 9) are now also done,
+real-model, real-spend, on the same `superhero` connection - see those sections for the actual
+numbers. No ADR yet: WS3's "Candidate upgrades" in `RESEARCH_PLAN.md` (deterministic semantic-type
+pre-pass, explicit "unknown," prompt v2, etc.) still need an owner decision informed by these
+results, which is the next real step, not done here.
+
+## 8. Part A: payload ablation (real spend: $0.03693365, 15 calls)
+
+**What ran:** `tools/kb_eval/payload_ablation_eval.py`, real `azure_openai/gpt-5-mini`, against 3
+of `superhero`'s 10 tables - chosen to cover the three table *roles* the WS3 primer says need
+separate treatment, not picked arbitrarily: `superhero` (the main fact table, 11 columns),
+`alignment` (a small lookup table, 2 columns), `hero_power` (a pure bridge/junction table, 2
+columns, no descriptive columns of its own). Pre-flight estimate was $0.0099 (3 tables x 5
+variants); real spend came in under that. **Scope note:** only 3 of 10 tables, by design (budget
+was ample - this task's combined Part A+B pre-flight was $0.085 of a $5.00 budget - but running
+time/turnaround was the limiting factor for a same-day result; the three chosen tables are not a
+random sample, they are a deliberate role-diverse subset, so results below describe these three
+roles, not a claim about all 10 tables).
+
+Five cumulative payload variants were added to `core.analyzer.meanings.build_meanings_payload` /
+`infer_table_meanings` as a new, additive, default-preserving `payload_richness` parameter (same
+pattern as WS6's `prompt_path`/`datamark`): `names_only` (V0) -> `stats` (V1, + null rate/distinct
+count/min-max) -> `samples` (V2, + policy-allowed sample/top values - **today's actual production
+default, unchanged**) -> `relationships` (V3, + this table's FKs to/from other tables) ->
+`neighbors` (V4, + the directly FK-connected tables' own names/columns).
+
+**Scoring:** `tools.kb_eval.metrics.token_overlap_f1` (new, pure, unit-tested) - deterministic
+unigram token-overlap F1 between the generated column description and BIRD mini_dev's own
+`database_description/<table>.csv` entry for that column. **Caveat, stated plainly and repeated
+in `RESEARCH_PLAN.md`'s traceability matrix:** these BIRD CSVs are BIRD's own per-column
+descriptions, used here as a substitute reference because ColSQL's actual gold descriptions still
+have no confirmed public download location - this is not a validated equivalence, and the result
+below should be read as "overlap with BIRD's own phrasing," not "ColSQL-style quality score." No
+LLM-judge score was used for Part A (the deterministic metric was sufficient and more honestly
+caveated, per the task's own stated preference when unsure).
+
+**Result - real, measured, and the opposite of what "more signal is strictly better" would
+predict:**
+
+| Table | names_only | stats | samples (today's default) | relationships | neighbors |
+|---|---|---|---|---|---|
+| `superhero` (fact, 11 cols) | 0.229 | 0.229 | 0.200 | 0.132 | 0.121 |
+| `alignment` (lookup, 2 cols) | 0.229 | 0.339 | 0.190 | 0.197 | 0.218 |
+| `hero_power` (bridge, 2 cols) | 0.323 | 0.253 | 0.106 | 0.090 | 0.168 |
+
+Token-overlap F1 **decreases** as payload richness increases for `superhero` and `hero_power` (its
+best score is `names_only`, its worst is `relationships` or `neighbors`); `alignment` is mixed
+(peaks at `stats`, dips at `samples`). **Why, on inspection of the actual generated text (not
+guessed):** richer payload variants produce measurably *longer, more specific* descriptions - e.g.
+`superhero.id` goes from `"Surrogate/primary key: unique identifier for each superhero record."`
+(names_only) to `"Surrogate or natural numeric identifier for each superhero. 750 distinct values,
+no nulls. Likely the primary key for this table."` (relationships) to a version that also lists
+example id values (neighbors) - while BIRD's own reference for that column is five words: `"the
+unique identifier of the superhero"`. A terse, generic description scores *higher* on unigram
+overlap against a terse, generic reference than a longer, more specific, arguably more useful one
+does. **This is a real finding about the metric, not (necessarily) about quality**: token-overlap
+F1 penalizes added correct detail whenever the reference itself is terse, which is exactly the
+failure mode surface-overlap metrics are known for (the same caveat ColSQL and the WS3 primer's
+"LLM-as-judge" discussion both gesture at, just via a different metric). It does **not** mean
+richer payloads produce *worse* descriptions - the richer ones are, on a plain read, more
+informative and still accurate - it means this particular deterministic metric is not well suited
+to rewarding that. An LLM-judge or a human-labeled sample (not done here, per the task's own
+preference to default to the deterministic metric when unsure how to caveat a judge honestly)
+would be needed to separate "longer because richer-but-equally-useful" from "longer because padded
+with irrelevant detail."
+
+**What this does and doesn't tell us, going into an ADR:** it does not support "add relationship/
+neighbor context to the production prompt" on quality grounds measured this way; it also does not
+refute it, since the metric used can't credit the kind of improvement that context would plausibly
+add (more precise claims about what a column means in relation to others). A fair test of V3/V4's
+actual value needs either a judge validated against human labels, or a downstream task metric
+(exactly what Part B measures, for the current V2 payload only - V3/V4 are not evaluated
+downstream in this pass; that would be a further ablation, not done here, flagged as a real gap,
+not a silent omission).
+
+## 9. Part B: downstream text-to-SQL check (real spend: $0.0774369, 149 calls across 52 questions x 2 conditions, plus incidental repair-retry cost entries)
+
+**What ran:** `tools/kb_eval/text_to_sql_eval.py`, a minimal one-shot text-to-SQL harness (same
+spirit as WS7's tool-ablation harness - a measurement instrument, not a product feature) over
+**all 52** official BIRD mini_dev questions for `db_id="superhero"` (the full set; small enough
+that "use all of them" applied directly, per the task's own guidance). For each question, the real
+model (`gpt-5-mini`, one-shot, `response_schema`-constrained to `{"sql": string}`) was asked to
+write one SQL query given the schema WITH vs. WITHOUT today's real generated descriptions (reusing
+the existing WS3 baseline report's actual output - same model, same connection - rather than
+re-spending to regenerate V2-level descriptions a second time). Both the model's query and the
+question's own gold query were executed through the safe, parameterized, read-only path
+(`core.db_gateway.validator.validate_sql` + `GatewayQueryExecutor.run_select`, never raw string
+execution) and compared as result sets (not SQL text) - the standard BIRD/Spider execution-
+accuracy metric. Pre-flight estimate was $0.0754 (52 x 2 = 104 calls); real spend came in close to
+that, with extra cost entries from the gateway's own internal repair-retry attempts on malformed
+structured output (see below) accounting for the 149 vs. 104 call-count difference.
+
+**Headline result:**
+
+| Condition | Correct / Total | Execution accuracy | 95% bootstrap CI |
+|---|---|---|---|
+| WITH generated descriptions | 22 / 52 | 42.3% | [28.8%, 55.8%] |
+| WITHOUT generated descriptions | 28 / 52 | 53.8% | [40.4%, 67.3%] |
+
+Read naively, this is the **opposite** of ColSQL's own finding (descriptions improved downstream
+accuracy). Reported honestly rather than explained away - but the CIs overlap substantially, so
+this is not a statistically clean "descriptions hurt" result either; it is a real, measured
+difference on n=52 that does not reach a size this sample can distinguish from noise.
+
+**What actually drove the gap, found by inspecting the failures directly rather than stopping at
+the headline number:** the dominant failure mode in both conditions was not wrong SQL - it was the
+model's call failing at the gateway level (`StructuredOutputFailed: output invalid after repair
+retries`, the same failure mode WS3's original baseline hit once as a single data point; here it
+recurred, see the updated checklist in section 7) **before a query was ever generated to execute**:
+26/52 (50%) of "with descriptions" calls failed this way, vs. 19/52 (36.5%) of "without
+descriptions" calls. Restricting to the calls that *did* produce an executable query, accuracy is
+statistically indistinguishable between conditions:
+
+| Condition | Parsed & executed | Correct among those | Conditional accuracy | 95% bootstrap CI |
+|---|---|---|---|---|
+| WITH descriptions | 26 / 52 | 22 | 84.6% | [69.2%, 96.2%] |
+| WITHOUT descriptions | 33 / 52 | 28 | 84.8% | [72.7%, 97.0%] |
+
+**Honest reading:** the richer ("with descriptions") prompt produced longer schema text, which
+correlates with the gateway's structured-output repair mechanism failing more often on this
+model/schema combination (same mechanism flagged as unresolved in section 7's checklist) - a
+**gateway-reliability confound**, not evidence that descriptions make the model reason worse about
+SQL once it successfully produces a query. The one directly inspected both-succeeded-but-disagreed
+case (`"Which superheroes have blue eyes with brown hair?"`) shows the "with descriptions" SQL used
+join-condition-embedded filters (`JOIN colour ce ON ... AND ce.colour = 'Blue'`) instead of a
+`WHERE` clause and also added an unrequested `DISTINCT`/`ORDER BY` - a harder-to-get-exactly-right
+style choice, not a comprehension failure traceable to the descriptions' content.
+
+**What this does and doesn't support, going into an ADR:** it does **not** support "generated
+descriptions measurably improve downstream text-to-SQL accuracy on this harness" - the raw numbers
+point the other way, and even the conditional numbers show no improvement (statistically flat, not
+positive). It also does not support "generated descriptions measurably hurt downstream accuracy" -
+the raw gap is confounded by a gateway reliability issue this harness was not designed to isolate,
+and the CIs on both the raw and conditional numbers overlap. The one clear, non-confounded,
+actionable finding is the structured-output failure rate itself, which is a real production
+reliability signal (section 7's checklist) independent of whichever way the ADR goes on
+descriptions.
+
+## 10. Updated reviewer questions (Part A/B)
+1. **"Why does more context score worse on your own metric?"** Because `token_overlap_f1` rewards
+   matching BIRD's own terse phrasing, and richer payload makes the model write longer, more
+   specific descriptions - a known limitation of surface-overlap metrics on this kind of
+   comparison, not evidence the richer descriptions are factually wrong (see section 8's
+   inspected examples).
+2. **"Why not just conclude descriptions hurt downstream SQL accuracy?"** Because the accuracy gap
+   is dominated by a structured-output/gateway failure rate difference (50% vs. 36.5%), and among
+   calls that successfully produced a query, accuracy was statistically flat between conditions
+   (84.6% vs. 84.8%, overlapping CIs) - the headline numbers alone would be a confounded
+   conclusion.
+3. **"Why is this still not an ADR?"** Because no "keep current vs. change" decision has owner
+   sign-off yet, and the measurements here raise a new, more specific reliability question (the
+   structured-output failure rate under longer prompts) that a WS6-adjacent fix might need to
+   precede any WS3 prompt-payload decision.

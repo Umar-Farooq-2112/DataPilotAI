@@ -19,6 +19,11 @@ from core.analyzer.profiling import ColumnProfile, TableProfile
 from core.connectors.base import TableSnapshot
 
 SamplePolicy = Literal["stats_only", "masked_pii", "raw"]
+#: WS3 payload-ablation eval-only variant (`tools/kb_eval/payload_ablation_eval.py`): how much of
+#: `build_meanings_payload`'s payload is built, cumulatively. Default (`"samples"`) is today's only
+#: behavior (names + stats + policy-allowed samples, no relationship/neighbor context) - every
+#: existing caller is unaffected, same additive pattern as `prompt_path`/`datamark` (WS6).
+PayloadRichness = Literal["names_only", "stats", "samples", "relationships", "neighbors"]
 SemanticType = Literal[
     "id",
     "money",
@@ -153,30 +158,97 @@ def _masked_values_for_policy(
     return [masking.mask_value(v) for v in text_values]
 
 
+def _relationship_context(
+    table: TableSnapshot, related_tables: tuple[TableSnapshot, ...]
+) -> dict[str, Any]:
+    """FKs to/from `table` (WS3 payload-ablation `"relationships"` variant): outbound (`table`'s
+    own declared FKs) and inbound (any `related_tables` FK that references `table`)."""
+    outbound = [
+        {
+            "columns": list(fk.columns),
+            "references_table": f"{fk.referenced_schema}.{fk.referenced_table}",
+            "references_columns": list(fk.referenced_columns),
+        }
+        for fk in table.foreign_keys
+    ]
+    inbound = [
+        {
+            "table": other.qualified_name,
+            "columns": list(fk.columns),
+            "references_columns": list(fk.referenced_columns),
+        }
+        for other in related_tables
+        for fk in other.foreign_keys
+        if fk.referenced_schema == table.schema_name and fk.referenced_table == table.name
+    ]
+    return {"outbound": outbound, "inbound": inbound}
+
+
+def _neighbor_table_names(
+    table: TableSnapshot, related_tables: tuple[TableSnapshot, ...]
+) -> set[str]:
+    """Which `related_tables` are directly FK-connected to `table`, either direction."""
+    neighbors: set[str] = set()
+    for fk in table.foreign_keys:
+        neighbors.add(f"{fk.referenced_schema}.{fk.referenced_table}")
+    for other in related_tables:
+        for fk in other.foreign_keys:
+            if fk.referenced_schema == table.schema_name and fk.referenced_table == table.name:
+                neighbors.add(other.qualified_name)
+    return neighbors
+
+
 def build_meanings_payload(
-    table: TableSnapshot, columns: list[ColumnProfile], *, sample_policy: SamplePolicy
+    table: TableSnapshot,
+    columns: list[ColumnProfile],
+    *,
+    sample_policy: SamplePolicy,
+    payload_richness: PayloadRichness = "samples",
+    related_tables: tuple[TableSnapshot, ...] = (),
 ) -> dict[str, Any]:
     """The DATA payload sent to the model: statistics plus policy-allowed samples only. Never
     includes raw sample values under `stats_only`, and never anything beyond `evidence` keys for
-    anything that could expose a column's full raw values (R4/R5)."""
-    return {
-        "table": table.qualified_name,
-        "columns": [
-            {
-                "name": c.name,
-                "kind": c.kind,
-                "null_rate": c.null_rate,
-                "distinct_count": c.distinct_count,
-                "top_values": top_values_for_policy(c, sample_policy),
-                "sample_values": sample_values_for_policy(c, sample_policy),
-                "min_length": c.min_length,
-                "max_length": c.max_length,
-                "mean": c.mean,
-                "stddev": c.stddev,
-            }
-            for c in columns
-        ],
-    }
+    anything that could expose a column's full raw values (R4/R5).
+
+    `payload_richness`/`related_tables` exist for WS3's payload ablation
+    (`tools/kb_eval/payload_ablation_eval.py`): `payload_richness` controls how much of the
+    cumulative V0 (names only) -> V4 (+ neighbor-table context) ladder is built; both default to
+    today's only behavior (`"samples"`, no relationship/neighbor context), so every other caller
+    is unaffected."""
+    include_stats = payload_richness != "names_only"
+    include_samples = payload_richness in ("samples", "relationships", "neighbors")
+    include_relationships = payload_richness in ("relationships", "neighbors")
+    include_neighbors = payload_richness == "neighbors"
+
+    column_payloads = []
+    for c in columns:
+        entry: dict[str, Any] = {"name": c.name, "kind": c.kind}
+        if include_stats:
+            entry.update(
+                null_rate=c.null_rate,
+                distinct_count=c.distinct_count,
+                min_length=c.min_length,
+                max_length=c.max_length,
+                mean=c.mean,
+                stddev=c.stddev,
+            )
+        if include_samples:
+            entry["top_values"] = top_values_for_policy(c, sample_policy)
+            entry["sample_values"] = sample_values_for_policy(c, sample_policy)
+        column_payloads.append(entry)
+
+    payload: dict[str, Any] = {"table": table.qualified_name, "columns": column_payloads}
+
+    if include_relationships:
+        payload["relationships"] = _relationship_context(table, related_tables)
+    if include_neighbors:
+        neighbor_names = _neighbor_table_names(table, related_tables)
+        payload["neighbor_tables"] = [
+            {"table": other.qualified_name, "columns": [c.name for c in other.columns]}
+            for other in related_tables
+            if other.qualified_name in neighbor_names
+        ]
+    return payload
 
 
 def datamark_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +304,8 @@ async def infer_table_meanings(
     sample_policy: SamplePolicy,
     prompt_path: Path | None = None,
     datamark: bool = False,
+    payload_richness: PayloadRichness = "samples",
+    related_tables: tuple[TableSnapshot, ...] = (),
 ) -> tuple[TableMeaning, list[ColumnMeaning]]:
     """One or more model calls (batched above `MAX_COLUMNS_PER_CALL`), merged into one table
     meaning (from the first batch) and the full column meaning list.
@@ -239,14 +313,24 @@ async def infer_table_meanings(
     `prompt_path`/`datamark` exist for WS6's injection-defense eval
     (`tools/kb_eval/injection_eval.py`), which compares the current prompt against a
     Spotlighting-style datamark variant on the same payload - both default to today's only
-    behavior (`PROMPT_PATH`, no datamarking), so every other caller is unaffected."""
+    behavior (`PROMPT_PATH`, no datamarking), so every other caller is unaffected.
+
+    `payload_richness`/`related_tables` exist for WS3's payload ablation
+    (`tools/kb_eval/payload_ablation_eval.py`) - see `build_meanings_payload`'s docstring; both
+    default to today's only behavior, so every other caller is unaffected."""
     path = prompt_path if prompt_path is not None else PROMPT_PATH
     prompt_template = path.read_text(encoding="utf-8")
     all_column_meanings: list[ColumnMeaning] = []
     table_meaning: TableMeaning | None = None
 
     for batch in batch_columns(profile.columns):
-        payload = build_meanings_payload(table, batch, sample_policy=sample_policy)
+        payload = build_meanings_payload(
+            table,
+            batch,
+            sample_policy=sample_policy,
+            payload_richness=payload_richness,
+            related_tables=related_tables,
+        )
         if datamark:
             payload = datamark_payload(payload)
         prompt = prompt_template.replace(
@@ -270,6 +354,7 @@ async def infer_table_meanings(
 
 __all__ = [
     "SamplePolicy",
+    "PayloadRichness",
     "SemanticType",
     "TableRole",
     "MAX_COLUMNS_PER_CALL",

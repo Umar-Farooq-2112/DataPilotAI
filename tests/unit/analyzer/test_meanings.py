@@ -4,7 +4,7 @@ the model payload's structure (they're just one more string value)."""
 
 from __future__ import annotations
 
-from typing import get_args
+from typing import Any, get_args
 
 from core.analyzer import masking, meanings
 from core.analyzer.profiling import ColumnProfile, TopValue
@@ -169,3 +169,126 @@ def test_response_schema_constrains_semantic_type_to_the_pydantic_literal() -> N
         "semantic_type"
     ]
     assert set(semantic_type_schema["enum"]) == set(get_args(meanings.SemanticType))
+
+
+# ---- WS3 payload-ablation richness ladder (names_only -> stats -> samples -> relationships ->
+# neighbors), `tools/kb_eval/payload_ablation_eval.py` ------------------------------------------
+
+
+def _bird_tables() -> tuple[Any, Any]:
+    from core.connectors.base import ForeignKeySnapshot, TableSnapshot
+
+    superhero = TableSnapshot(
+        schema_name="public",
+        name="superhero",
+        kind="table",
+        columns=(),
+    )
+    hero_power = TableSnapshot(
+        schema_name="public",
+        name="hero_power",
+        kind="table",
+        columns=(),
+        foreign_keys=(
+            ForeignKeySnapshot(
+                name="hero_power_hero_id_fkey",
+                columns=("hero_id",),
+                referenced_schema="public",
+                referenced_table="superhero",
+                referenced_columns=("id",),
+            ),
+        ),
+    )
+    return superhero, hero_power
+
+
+def test_names_only_payload_has_no_stats_or_samples() -> None:
+    superhero, _ = _bird_tables()
+    column = _column("full_name", ["Peter Parker"])
+    payload = meanings.build_meanings_payload(
+        superhero, [column], sample_policy="raw", payload_richness="names_only"
+    )
+    entry = payload["columns"][0]
+    assert entry == {"name": "full_name", "kind": "string"}
+
+
+def test_stats_payload_adds_stats_but_no_samples() -> None:
+    superhero, _ = _bird_tables()
+    column = _column("full_name", ["Peter Parker"], null_rate=0.1)
+    payload = meanings.build_meanings_payload(
+        superhero, [column], sample_policy="raw", payload_richness="stats"
+    )
+    entry = payload["columns"][0]
+    assert entry["null_rate"] == 0.1
+    assert "sample_values" not in entry
+    assert "top_values" not in entry
+
+
+def test_samples_payload_matches_default_behavior() -> None:
+    """`payload_richness="samples"` (the default) must be byte-for-byte what every other caller
+    already gets - the WS3 ablation adds variants, it never changes today's baseline payload."""
+    superhero, _ = _bird_tables()
+    column = _column("full_name", ["Peter Parker"])
+    default_payload = meanings.build_meanings_payload(superhero, [column], sample_policy="raw")
+    explicit_payload = meanings.build_meanings_payload(
+        superhero, [column], sample_policy="raw", payload_richness="samples"
+    )
+    assert default_payload == explicit_payload
+    assert "relationships" not in default_payload
+    assert "neighbor_tables" not in default_payload
+
+
+def test_relationships_payload_includes_outbound_and_inbound_fks() -> None:
+    superhero, hero_power = _bird_tables()
+    column = _column("id", [])
+    payload = meanings.build_meanings_payload(
+        superhero,
+        [column],
+        sample_policy="raw",
+        payload_richness="relationships",
+        related_tables=(hero_power,),
+    )
+    relationships = payload["relationships"]
+    assert relationships["outbound"] == []
+    assert relationships["inbound"] == [
+        {"table": "public.hero_power", "columns": ["hero_id"], "references_columns": ["id"]}
+    ]
+
+
+def test_neighbors_payload_includes_neighbor_table_columns() -> None:
+    from core.connectors.base import ColumnSnapshot
+
+    superhero, hero_power = _bird_tables()
+    hero_power = hero_power.model_copy(
+        update={
+            "columns": (
+                ColumnSnapshot(
+                    name="hero_id",
+                    data_type="bigint",
+                    nullable=False,
+                    has_default=False,
+                    is_identity=False,
+                    is_generated=False,
+                ),
+                ColumnSnapshot(
+                    name="power_id",
+                    data_type="bigint",
+                    nullable=False,
+                    has_default=False,
+                    is_identity=False,
+                    is_generated=False,
+                ),
+            )
+        }
+    )
+    column = _column("id", [])
+    payload = meanings.build_meanings_payload(
+        superhero,
+        [column],
+        sample_policy="raw",
+        payload_richness="neighbors",
+        related_tables=(hero_power,),
+    )
+    neighbor_tables = payload["neighbor_tables"]
+    assert len(neighbor_tables) == 1
+    assert neighbor_tables[0]["table"] == "public.hero_power"

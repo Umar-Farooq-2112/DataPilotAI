@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from tools.kb_eval.metrics import bootstrap_ci, precision_recall_f1
+from tools.kb_eval.metrics import bootstrap_ci, precision_recall_f1, token_overlap_f1
 
 
 def test_precision_recall_f1_basic() -> None:
@@ -65,3 +65,29 @@ def test_bootstrap_ci_single_value_is_degenerate() -> None:
 def test_bootstrap_ci_rejects_empty_values() -> None:
     with pytest.raises(ValueError):
         bootstrap_ci([], statistic=lambda xs: 0.0)
+
+
+def test_token_overlap_f1_identical_text_is_one() -> None:
+    text = "the unique identifier of the hero"
+    assert token_overlap_f1(text, text) == 1.0
+
+
+def test_token_overlap_f1_disjoint_text_is_zero() -> None:
+    assert (
+        token_overlap_f1("completely unrelated words here", "totally different content indeed")
+        == 0.0
+    )
+
+
+def test_token_overlap_f1_partial_overlap_is_between_zero_and_one() -> None:
+    score = token_overlap_f1("the id of the superhero's gender", "the gender id of the superhero")
+    assert 0.0 < score < 1.0
+
+
+def test_token_overlap_f1_both_empty_is_one() -> None:
+    assert token_overlap_f1("", "") == 1.0
+
+
+def test_token_overlap_f1_one_empty_is_zero() -> None:
+    assert token_overlap_f1("something", "") == 0.0
+    assert token_overlap_f1("", "something") == 0.0
