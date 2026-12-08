@@ -1,0 +1,2240 @@
+{
+  "status": "LLM-as-judge labels, NOT human-validated - see CLAUDE.md and docs/research/primers/WS4-rules.md's scope note for why this distinction matters. The owner explicitly decided (2026-12-08) to have Claude do this labeling instead of doing it personally, on the condition these are never described as human-labeled or as the owner's own labels anywhere in this repo.",
+  "labeler": "Claude (claude-sonnet-5), applying the classify() criteria in this file - no separate core/llm_gateway model call was made (see module docstring); real spend for this dataset is $0.00.",
+  "generated_at": "2026-12-08T18:18:42.211312+00:00",
+  "seed": 20261208,
+  "sample_size": 100,
+  "population_size": 377,
+  "label_distribution": {
+    "meaningful": 74,
+    "unsure": 13,
+    "not_meaningful": 13
+  },
+  "rules": [
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMM",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.products",
+      "columns": [
+        "unit_price"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": 200,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "unit_price is a required identifying/business attribute on products; support=200 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M93E1JBCA2SYSST3K6EBRYRQ",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.invoice",
+      "columns": [
+        "billing_country"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 412,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.412,
+      "table_row_count": 412,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "billing_country is a required identifying/business attribute on invoice; support=412 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CN1",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.shipments",
+      "columns": [
+        "order_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2872,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2872,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_id is a required identifying/business attribute on shipments; support=2872 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9T",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_list",
+      "columns": [
+        "rating"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "film_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDPD",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "column_comparison",
+      "table": "public.order_details",
+      "columns": [
+        "unit_price"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.order_details",
+          "column": "unit_price"
+        },
+        "right": {
+          "table": "public.products",
+          "column": "unit_price"
+        }
+      },
+      "soft": true,
+      "support": 2155,
+      "violations": 4,
+      "violation_rate": 0.0018561484918793504,
+      "approximate": false,
+      "confidence": 0.998,
+      "table_row_count": 2155,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_details.unit_price <= products.unit_price is a real pricing invariant (a line item's recorded price should not exceed the product's catalog price)."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233H",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "column_comparison",
+      "table": "public.employees",
+      "columns": [
+        "birth_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.employees",
+          "column": "birth_date"
+        },
+        "right": {
+          "table": "public.orders",
+          "column": "required_date"
+        }
+      },
+      "soft": false,
+      "support": 606,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.606,
+      "table_row_count": 9,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "employees has only 9 rows and the compared dates differ by decades (birth/hire date vs. an order date) - holds trivially by scale mismatch, not a real monitored business invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5N",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_05",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2677,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2677,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_date is a required identifying/business attribute on payment_p2022_05; support=2677 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M93E1JBCA2SYSST3K6EBRYRK",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.invoice",
+      "columns": [
+        "customer_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 412,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.412,
+      "table_row_count": 412,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "customer_id is a required identifying/business attribute on invoice; support=412 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5D",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_05",
+      "columns": [
+        "payment_id"
+      ],
+      "params": {
+        "columns": [
+          "payment_id"
+        ]
+      },
+      "soft": false,
+      "support": 2677,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2677,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_id on payment_p2022_05 looks like a primary/business key, zero violations over 2677 rows."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDPE",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "column_comparison",
+      "table": "public.employees",
+      "columns": [
+        "birth_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.employees",
+          "column": "birth_date"
+        },
+        "right": {
+          "table": "public.orders",
+          "column": "order_date"
+        }
+      },
+      "soft": false,
+      "support": 606,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.606,
+      "table_row_count": 9,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "employees has only 9 rows and the compared dates differ by decades (birth/hire date vs. an order date) - holds trivially by scale mismatch, not a real monitored business invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q8Y",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film",
+      "columns": [
+        "release_year"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "release_year is a required identifying/business attribute on film; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EPK",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.film_category",
+      "columns": [
+        "last_update"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.film_category",
+          "column": "last_update"
+        },
+        "right": {
+          "table": "public.inventory",
+          "column": "last_update"
+        }
+      },
+      "soft": false,
+      "support": 4581,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "compares two unrelated entities' own audit `last_update` timestamps that happen to be seeded together - no real business relationship links them."
+    },
+    {
+      "id": "ki_01M9958R8PTEQ56EV1TJD21B84",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.order_status_history",
+      "columns": [
+        "to_status"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 9429,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 9429,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "to_status is a required identifying/business attribute on order_status_history; support=9429 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D61",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_07",
+      "columns": [
+        "payment_id"
+      ],
+      "params": {
+        "columns": [
+          "payment_id"
+        ]
+      },
+      "soft": false,
+      "support": 2334,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2334,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_id on payment_p2022_07 looks like a primary/business key, zero violations over 2334 rows."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH02N",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_03",
+      "columns": [
+        "amount"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2713,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2713,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "amount is a required identifying/business attribute on payment_p2022_03; support=2713 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EP5",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_07",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2334,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2334,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_date is a required identifying/business attribute on payment_p2022_07; support=2334 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5T",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_06",
+      "columns": [
+        "payment_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2654,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2654,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_id is a required identifying/business attribute on payment_p2022_06; support=2654 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMK",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.products",
+      "columns": [
+        "name"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": 200,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "name is a required identifying/business attribute on products; support=200 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDP2",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "employee_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "employee_id is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233D",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "column_comparison",
+      "table": "public.orders",
+      "columns": [
+        "order_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.orders",
+          "column": "order_date"
+        },
+        "right": {
+          "table": "public.orders",
+          "column": "required_date"
+        }
+      },
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_date <= required_date on the same orders row is a real order-lifecycle timing rule (e.g. required/shipped date can't precede the order date)."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5W",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_06",
+      "columns": [
+        "staff_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2654,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2654,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "staff_id is a required identifying/business attribute on payment_p2022_06; support=2654 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9H",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.film_list",
+      "columns": [
+        "fid"
+      ],
+      "params": {
+        "columns": [
+          "fid"
+        ]
+      },
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "film_list is a Pagila SQL view, not a base table - uniqueness here is a property of the view's own query (e.g. a 1:1 join), not an independently intended business key."
+    },
+    {
+      "id": "ki_01M9958R8PTEQ56EV1TJD21B7M",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.customers",
+      "columns": [
+        "email"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1666,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1666,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "email is a required identifying/business attribute on customers; support=1666 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMD",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.payments",
+      "columns": [
+        "method"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3692,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3692,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "method is a required identifying/business attribute on payments; support=3692 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH01Y",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "customer_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 723,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.723,
+      "table_row_count": 723,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "customer_id is a required identifying/business attribute on payment_p2022_01; support=723 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFX",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.customer_list",
+      "columns": [
+        "notes"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "customer_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH025",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_02",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {
+        "columns": [
+          "rental_id"
+        ]
+      },
+      "soft": false,
+      "support": 2401,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2401,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a real FK-like relationship (one payment per rental within the partition's month) over 2401 rows, plausibly a genuine business key."
+    },
+    {
+      "id": "ki_01M994QMBSR0R581N2HD8G41HB",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.address",
+      "columns": [
+        "postal_code"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 603,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.603,
+      "table_row_count": 603,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "postal_code is a required identifying/business attribute on address; support=603 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG75",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.nicer_but_slower_film_list",
+      "columns": [
+        "fid"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "nicer_but_slower_film_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH02S",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_04",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {
+        "columns": [
+          "rental_id"
+        ]
+      },
+      "soft": false,
+      "support": 2547,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2547,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a real FK-like relationship (one payment per rental within the partition's month) over 2547 rows, plausibly a genuine business key."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMJ",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.products",
+      "columns": [
+        "sku"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": 200,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "sku is a required identifying/business attribute on products; support=200 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG73",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.nicer_but_slower_film_list",
+      "columns": [
+        "title"
+      ],
+      "params": {
+        "columns": [
+          "title"
+        ]
+      },
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "nicer_but_slower_film_list is a Pagila SQL view, not a base table - uniqueness here is a property of the view's own query (e.g. a 1:1 join), not an independently intended business key."
+    },
+    {
+      "id": "ki_01M93E1JBCA2SYSST3K6EBRYRW",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.invoice_line",
+      "columns": [
+        "invoice_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2240,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2240,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "invoice_id is a required identifying/business attribute on invoice_line; support=2240 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH028",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_02",
+      "columns": [
+        "customer_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2401,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2401,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "customer_id is a required identifying/business attribute on payment_p2022_02; support=2401 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBSR0R581N2HD8G41GW",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.actor",
+      "columns": [
+        "actor_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": 200,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "actor_id is a required identifying/business attribute on actor; support=200 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDP4",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "required_date"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "required_date is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZEZ",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.city",
+      "columns": [
+        "last_update"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 600,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.6,
+      "table_row_count": 600,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "an audit timestamp maintained by a trigger on every row of city; mundane but a real not-null invariant over 600 rows."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZEV",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.address",
+      "columns": [
+        "last_update"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 603,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.603,
+      "table_row_count": 603,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "an audit timestamp maintained by a trigger on every row of address; mundane but a real not-null invariant over 603 rows."
+    },
+    {
+      "id": "ki_01M994QMBSR0R581N2HD8G41H3",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.actor_info",
+      "columns": [
+        "first_name"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "actor_info is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN2333",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "customer_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "customer_id is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG71",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "range",
+      "table": "public.nicer_but_slower_film_list",
+      "columns": [
+        "length"
+      ],
+      "params": {
+        "min": 0,
+        "min_exclusive": true
+      },
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "length on nicer_but_slower_film_list is a physical quantity that must be positive by construction, a real domain rule, confirmed over 997 rows."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9G",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "range",
+      "table": "public.film_list",
+      "columns": [
+        "length"
+      ],
+      "params": {
+        "min": 0,
+        "min_exclusive": true
+      },
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "length on film_list is a physical quantity that must be positive by construction, a real domain rule, confirmed over 997 rows."
+    },
+    {
+      "id": "ki_01M93E1JBDR0XBYRCBW3R7WZ1N",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.playlist_track",
+      "columns": [
+        "playlist_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 8715,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 8715,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "playlist_id is a required identifying/business attribute on playlist_track; support=8715 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9D",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_category",
+      "columns": [
+        "category_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "category_id is a required identifying/business attribute on film_category; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5Y",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_06",
+      "columns": [
+        "amount"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2654,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2654,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "amount is a required identifying/business attribute on payment_p2022_06; support=2654 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8PTEQ56EV1TJD21B7K",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.customers",
+      "columns": [
+        "id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1666,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1666,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "id is a required identifying/business attribute on customers; support=1666 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH020",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 723,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.723,
+      "table_row_count": 723,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a required identifying/business attribute on payment_p2022_01; support=723 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFF",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.customer",
+      "columns": [
+        "last_update"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": 599,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "an audit timestamp maintained by a trigger on every row of customer; mundane but a real not-null invariant over 599 rows."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q98",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_actor",
+      "columns": [
+        "actor_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 5462,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 5462,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "actor_id is a required identifying/business attribute on film_actor; support=5462 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH02G",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_03",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "columns": [
+          "payment_date"
+        ]
+      },
+      "soft": false,
+      "support": 2713,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2713,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_date is a fine-grained timestamp; exact-timestamp uniqueness among 2713 rows in one monthly partition is expected by clock-granularity chance, not evidence of an intended key."
+    },
+    {
+      "id": "ki_01M93E1JBDR0XBYRCBW3R7WZ1V",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.track",
+      "columns": [
+        "name"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3503,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3503,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "name is a required identifying/business attribute on track; support=3503 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9C",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_category",
+      "columns": [
+        "film_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "film_id is a required identifying/business attribute on film_category; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8PTEQ56EV1TJD21B7G",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "unique",
+      "table": "public.customers",
+      "columns": [
+        "email"
+      ],
+      "params": {
+        "columns": [
+          "email"
+        ]
+      },
+      "soft": false,
+      "support": 1666,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1666,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "email on customers looks like a primary/business key, zero violations over 1666 rows."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMB",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.payments",
+      "columns": [
+        "amount"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3692,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3692,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "amount is a required identifying/business attribute on payments; support=3692 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EP6",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.rental",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 16044,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 16044,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a required identifying/business attribute on rental; support=16044 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFT",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.customer_list",
+      "columns": [
+        "phone"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "customer_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZF2",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.country",
+      "columns": [
+        "country"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 109,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.109,
+      "table_row_count": 109,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "country is a required identifying/business attribute on country; support=109 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q8W",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film",
+      "columns": [
+        "title"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "title is a required identifying/business attribute on film; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EPS",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_01",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_07",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 2737,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 723,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_01.payment_date <= payment_p2022_07.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG7R",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {
+        "columns": [
+          "rental_id"
+        ]
+      },
+      "soft": false,
+      "support": 723,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.723,
+      "table_row_count": 723,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a real FK-like relationship (one payment per rental within the partition's month) over 723 rows, plausibly a genuine business key."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH02K",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_03",
+      "columns": [
+        "staff_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2713,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2713,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "staff_id is a required identifying/business attribute on payment_p2022_03; support=2713 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDNZ",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.order_details",
+      "columns": [
+        "discount"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2155,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2155,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "discount is a required identifying/business attribute on order_details; support=2155 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG7N",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 16049,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": -1,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "payment_date is a required identifying/business attribute on payment; support=16049 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D66",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.payment_p2022_07",
+      "columns": [
+        "rental_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2334,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2334,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_id is a required identifying/business attribute on payment_p2022_07; support=2334 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8RQ7TCKF9XPT8S9NPH",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.shipments",
+      "columns": [
+        "shipped_at"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2872,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2872,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "shipped_at is a required identifying/business attribute on shipments; support=2872 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233A",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "ship_address"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "ship_address is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EQ2",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_03",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_03",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_07",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 10464,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2713,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_03.payment_date <= payment_p2022_07.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN2339",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "ship_name"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "ship_name is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M9958R8RQ7TCKF9XPT8S9NPM",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "column_comparison",
+      "table": "public.order_items",
+      "columns": [
+        "unit_price"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.order_items",
+          "column": "unit_price"
+        },
+        "right": {
+          "table": "public.products",
+          "column": "unit_price"
+        }
+      },
+      "soft": false,
+      "support": 12525,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 12525,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_items.unit_price <= products.unit_price is a real pricing invariant (a line item's recorded price should not exceed the product's catalog price)."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDP6",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "freight"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "freight is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG74",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.nicer_but_slower_film_list",
+      "columns": [
+        "description"
+      ],
+      "params": {
+        "columns": [
+          "description"
+        ]
+      },
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "nicer_but_slower_film_list is a Pagila SQL view, not a base table - uniqueness here is a property of the view's own query (e.g. a 1:1 join), not an independently intended business key."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233M",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "column_comparison",
+      "table": "public.employees",
+      "columns": [
+        "hire_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.employees",
+          "column": "hire_date"
+        },
+        "right": {
+          "table": "public.orders",
+          "column": "required_date"
+        }
+      },
+      "soft": false,
+      "support": 606,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.606,
+      "table_row_count": 9,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "employees has only 9 rows and the compared dates differ by decades (birth/hire date vs. an order date) - holds trivially by scale mismatch, not a real monitored business invariant."
+    },
+    {
+      "id": "ki_01M93E1JBDR0XBYRCBW3R7WZ1R",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "range",
+      "table": "public.track",
+      "columns": [
+        "bytes"
+      ],
+      "params": {
+        "min": 0,
+        "min_exclusive": true
+      },
+      "soft": false,
+      "support": 3503,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3503,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "bytes on track is a physical quantity that must be positive by construction, a real domain rule, confirmed over 3503 rows."
+    },
+    {
+      "id": "ki_01M9958R8RQ7TCKF9XPT8S9NPP",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "column_comparison",
+      "table": "public.refunds",
+      "columns": [
+        "amount"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.refunds",
+          "column": "amount"
+        },
+        "right": {
+          "table": "public.payments",
+          "column": "amount"
+        }
+      },
+      "soft": false,
+      "support": 249,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.249,
+      "table_row_count": 249,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "a refund amount should never exceed the original payment amount - a real business invariant."
+    },
+    {
+      "id": "ki_01M994QMBSR0R581N2HD8G41GX",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.actor",
+      "columns": [
+        "first_name"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 200,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.2,
+      "table_row_count": 200,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "first_name is a required identifying/business attribute on actor; support=200 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q93",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film",
+      "columns": [
+        "replacement_cost"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "replacement_cost is a required identifying/business attribute on film; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDP9",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.orders",
+      "columns": [
+        "ship_city"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 830,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.83,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "ship_city is a required identifying/business attribute on orders; support=830 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EPB",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.rental",
+      "columns": [
+        "last_update"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 16044,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 16044,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "an audit timestamp maintained by a trigger on every row of rental; mundane but a real not-null invariant over 16044 rows."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9B",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.film_category",
+      "columns": [
+        "film_id"
+      ],
+      "params": {
+        "columns": [
+          "film_id"
+        ]
+      },
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "film_id on film_category looks like a primary/business key, zero violations over 1000 rows."
+    },
+    {
+      "id": "ki_01M9958R8PTEQ56EV1TJD21B81",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.order_status_history",
+      "columns": [
+        "id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 9429,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 9429,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "id is a required identifying/business attribute on order_status_history; support=9429 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9N",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_list",
+      "columns": [
+        "title"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "film_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M93E1JBCA2SYSST3K6EBRYRZ",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.invoice_line",
+      "columns": [
+        "quantity"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2240,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2240,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "quantity is a required identifying/business attribute on invoice_line; support=2240 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M95VCC0ZC8YE9V8AX23KFDNW",
+      "connection_id": "conn_01M95V5GMNHWRP7KSNWF1RVAGZ",
+      "connection_name": "ecommerce-db-2",
+      "type": "not_null",
+      "table": "public.order_details",
+      "columns": [
+        "product_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 2155,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2155,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "product_id is a required identifying/business attribute on order_details; support=2155 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBYQ5GSDXBVAA5V5D5S",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_06",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "columns": [
+          "payment_date"
+        ]
+      },
+      "soft": false,
+      "support": 2654,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2654,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_date is a fine-grained timestamp; exact-timestamp uniqueness among 2654 rows in one monthly partition is expected by clock-granularity chance, not evidence of an intended key."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMC",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.payments",
+      "columns": [
+        "paid_at"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3692,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3692,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "paid_at is a required identifying/business attribute on payments; support=3692 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EQ5",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_04",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_04",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_07",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 9894,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2547,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_04.payment_date <= payment_p2022_07.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q91",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film",
+      "columns": [
+        "rental_rate"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 1000,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 1000,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "rental_rate is a required identifying/business attribute on film; support=1000 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFR",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.customer_list",
+      "columns": [
+        "address"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "customer_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M994QMBV9F7V6ZH1BHV81Q9P",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.film_list",
+      "columns": [
+        "description"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "film_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233E",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "column_comparison",
+      "table": "public.orders",
+      "columns": [
+        "order_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.orders",
+          "column": "order_date"
+        },
+        "right": {
+          "table": "public.orders",
+          "column": "shipped_date"
+        }
+      },
+      "soft": false,
+      "support": 809,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.809,
+      "table_row_count": 830,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_date <= shipped_date on the same orders row is a real order-lifecycle timing rule (e.g. required/shipped date can't precede the order date)."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFM",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.customer_list",
+      "columns": [
+        "address"
+      ],
+      "params": {
+        "columns": [
+          "address"
+        ]
+      },
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "customer_list is a Pagila SQL view, not a base table - uniqueness here is a property of the view's own query (e.g. a 1:1 join), not an independently intended business key."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EPP",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_01",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_04",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 2970,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 723,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_01.payment_date <= payment_p2022_04.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M9958R8QRNHJ35DFCTD59CMA",
+      "connection_id": "conn_01M95ZJPWQBX2FTHKJJ1FH45A5",
+      "connection_name": "datapilot-store-rowlevel-test",
+      "type": "not_null",
+      "table": "public.payments",
+      "columns": [
+        "order_id"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3692,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3692,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_id is a required identifying/business attribute on payments; support=3692 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBWM9HW1JZM78PVYG79",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.nicer_but_slower_film_list",
+      "columns": [
+        "price"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 997,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.997,
+      "table_row_count": -1,
+      "llm_judge_label": "unsure",
+      "llm_judge_reason": "nicer_but_slower_film_list is a Pagila SQL view, not a base table - a not_null rule here reflects the view's query shape, not an independently enforceable constraint, and likely duplicates the underlying base-table column's rule."
+    },
+    {
+      "id": "ki_01M994QMBZMMEBQ0P9FZ9X0EPQ",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_01",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_01",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_05",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 3282,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 723,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_01.payment_date <= payment_p2022_05.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M93E1JBDR0XBYRCBW3R7WZ1Z",
+      "connection_id": "conn_01M937HRYDGR56K12DXZ5XHJWJ",
+      "connection_name": "chinook-demo",
+      "type": "not_null",
+      "table": "public.track",
+      "columns": [
+        "milliseconds"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 3503,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 3503,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "milliseconds is a required identifying/business attribute on track; support=3503 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMBTPPXZ6659HF1KZZFB",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "not_null",
+      "table": "public.customer",
+      "columns": [
+        "email"
+      ],
+      "params": {},
+      "soft": false,
+      "support": 599,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 0.599,
+      "table_row_count": 599,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "email is a required identifying/business attribute on customer; support=599 with zero violations is real evidence of a not-null invariant."
+    },
+    {
+      "id": "ki_01M994QMC0NHM1V1D998S0D7Z5",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "column_comparison",
+      "table": "public.payment_p2022_06",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.payment_p2022_06",
+          "column": "payment_date"
+        },
+        "right": {
+          "table": "public.payment_p2022_07",
+          "column": "payment_date"
+        }
+      },
+      "soft": false,
+      "support": 10492,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2654,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_p2022_06.payment_date <= payment_p2022_07.payment_date compares two monthly partitions of the same table - trivially true by the partitioning scheme's own date boundaries, not a discovered business rule."
+    },
+    {
+      "id": "ki_01M994QMBXCDSWEYXP1N8FH026",
+      "connection_id": "conn_01M8SND3KS5F8WBW6AW3AB8GZZ",
+      "connection_name": "pagila-demo2",
+      "type": "unique",
+      "table": "public.payment_p2022_02",
+      "columns": [
+        "payment_date"
+      ],
+      "params": {
+        "columns": [
+          "payment_date"
+        ]
+      },
+      "soft": false,
+      "support": 2401,
+      "violations": 0,
+      "violation_rate": 0.0,
+      "approximate": false,
+      "confidence": 1.0,
+      "table_row_count": 2401,
+      "llm_judge_label": "not_meaningful",
+      "llm_judge_reason": "payment_date is a fine-grained timestamp; exact-timestamp uniqueness among 2401 rows in one monthly partition is expected by clock-granularity chance, not evidence of an intended key."
+    },
+    {
+      "id": "ki_01M93EQ6555G9DEMJE88SN233F",
+      "connection_id": "conn_01M8XSBZ95BAQ648G10M93YVS4",
+      "connection_name": "ecommerce-db",
+      "type": "column_comparison",
+      "table": "public.order_details",
+      "columns": [
+        "unit_price"
+      ],
+      "params": {
+        "op": "<=",
+        "left": {
+          "table": "public.order_details",
+          "column": "unit_price"
+        },
+        "right": {
+          "table": "public.products",
+          "column": "unit_price"
+        }
+      },
+      "soft": true,
+      "support": 2155,
+      "violations": 4,
+      "violation_rate": 0.0018561484918793504,
+      "approximate": false,
+      "confidence": 0.998,
+      "table_row_count": 2155,
+      "llm_judge_label": "meaningful",
+      "llm_judge_reason": "order_details.unit_price <= products.unit_price is a real pricing invariant (a line item's recorded price should not exceed the product's catalog price)."
+    }
+  ]
+}
