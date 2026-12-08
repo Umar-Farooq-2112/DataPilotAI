@@ -11,14 +11,30 @@ there).
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from core.analyzer.queries import BoundedQueryBuilder, BuiltQuery, TableSamplingPlan, select_from
+from core.analyzer.queries import (
+    BoundedQueryBuilder,
+    BuiltQuery,
+    TableSamplingPlan,
+    raw_query,
+    select_from,
+)
 from core.connectors.base import ColumnSnapshot, ResultSet, TableSnapshot
 
 ColumnKind = Literal["numeric", "string", "date", "boolean", "other"]
+DistinctCountSource = Literal["exact_scan", "sampled_raw", "pg_stats"]
+
+# ADR-016: WS1's baseline measured raw sampled `COUNT(DISTINCT)` at 89.3% relative error on a
+# high-cardinality planted column, vs. 0% error from Postgres's own free `pg_stats.n_distinct`
+# (populated by `ANALYZE`) on the same data. `pg_stats` is itself sample-based and only refreshed
+# on `ANALYZE`/autovacuum, so it is only trusted when "fresh enough" - a declared judgment call,
+# not a measured-optimal value (same caveat as `UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY` below it in
+# `core/analyzer/rules/miners.py`): revisit if a future eval finds this threshold wrong.
+PG_STATS_FRESHNESS_MAX_AGE = timedelta(days=7)
 
 _NUMERIC_HINTS = ("int", "numeric", "decimal", "float", "double", "real", "serial", "money")
 _DATE_HINTS = ("timestamp", "date", "time")
@@ -72,6 +88,7 @@ class ColumnProfile(BaseModel):
     null_rate: float
     distinct_count: int
     distinct_count_approximate: bool
+    distinct_count_source: DistinctCountSource = "exact_scan"
     min_value: Any = None
     max_value: Any = None
     top_values: list[TopValue] = []
@@ -137,6 +154,63 @@ def build_stats_query(
     return select_from(plan, ", ".join(parts))
 
 
+def build_pg_stats_distinct_query(schema: str, table: str, column: str) -> BuiltQuery:
+    """ADR-016: Postgres's own free `n_distinct` estimate (populated by `ANALYZE`) for one
+    column, read through `pg_catalog.pg_stats` - allowed past the system-schema block in
+    `core/db_gateway/validator.py` only for this exact, column-restricted shape (never
+    `most_common_vals`/`histogram_bounds`, which carry real customer values)."""
+    return raw_query(
+        "SELECT n_distinct FROM pg_catalog.pg_stats "
+        "WHERE schemaname = :schema AND tablename = :table AND attname = :column",
+        params={"schema": schema, "table": table, "column": column},
+    )
+
+
+def build_pg_stats_freshness_query(schema: str, table: str) -> BuiltQuery:
+    """ADR-016: when a table was last `ANALYZE`d (manually or by autovacuum), to judge whether
+    its `pg_stats` row is fresh enough to trust as a distinct-count estimator."""
+    return raw_query(
+        "SELECT last_analyze, last_autoanalyze FROM pg_catalog.pg_stat_user_tables "
+        "WHERE schemaname = :schema AND relname = :table",
+        params={"schema": schema, "table": table},
+    )
+
+
+def _parse_db_timestamp(value: datetime | str | None) -> datetime | None:
+    """A timestamp read back through `ctx.db`/`QueryExecutor` (real bug found wiring this up:
+    `PostgresConnector._execute` always runs rows through `make_row_json_safe`, which turns every
+    `datetime` into its ISO string before it ever reaches analyzer code - `ResultSet` never
+    carries a live `datetime` object in production, only in a hand-built test `ResultSet`)."""
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(value)
+
+
+def pg_stats_is_fresh(
+    last_analyze: datetime | str | None, last_autoanalyze: datetime | str | None, *, now: datetime
+) -> bool:
+    """ADR-016: fresh means `ANALYZE` (manual or auto) ran at all, and not more than
+    `PG_STATS_FRESHNESS_MAX_AGE` ago. Neither timestamp set means the table was never analyzed -
+    `pg_stats` would have no row for it either, but this is checked independently so a caller
+    doesn't need to special-case "no row" vs. "stale row"."""
+    candidates = [
+        t for t in (_parse_db_timestamp(last_analyze), _parse_db_timestamp(last_autoanalyze))
+        if t is not None
+    ]
+    if not candidates:
+        return False
+    return (now - max(candidates)) <= PG_STATS_FRESHNESS_MAX_AGE
+
+
+def estimate_distinct_from_pg_stats(n_distinct: float, estimated_rows: int) -> int:
+    """Postgres reports `pg_stats.n_distinct` as an absolute count when positive, or as
+    `-(distinct/total)` when negative (near-unique columns, where an absolute count would be
+    unstable across `ANALYZE` runs) - convert to an absolute estimate either way."""
+    if n_distinct < 0:
+        return round(-n_distinct * estimated_rows)
+    return round(n_distinct)
+
+
 def build_top_values_query(plan: TableSamplingPlan, column: ColumnSnapshot) -> BuiltQuery:
     quoted = f'"{column.name}"'
     return select_from(
@@ -177,12 +251,25 @@ def parse_column_profile(
     top_values: ResultSet,
     samples: ResultSet,
     approximate: bool,
+    estimated_rows: int = 0,
+    pg_stats_n_distinct: float | None = None,
+    pg_stats_fresh: bool = False,
 ) -> ColumnProfile:
     stats_row = _row_as_dict(stats)
     total = int(stats_row.get("total_count") or 0)
     nulls = int(stats_row.get("null_count") or 0)
     null_rate = (nulls / total) if total else 0.0
     distinct_count = int(stats_row.get("distinct_count") or 0)
+    distinct_count_source: DistinctCountSource = "exact_scan"
+    if approximate:
+        # ADR-016: raw sampled COUNT(DISTINCT) (kept as the fallback) measured 89.3% relative
+        # error on a high-cardinality planted column; pg_stats.n_distinct matched exactly on the
+        # same data. Prefer pg_stats when its row is fresh enough to trust; otherwise fall back
+        # to the sampled count rather than silently reusing a stale statistic.
+        distinct_count_source = "sampled_raw"
+        if pg_stats_fresh and pg_stats_n_distinct is not None:
+            distinct_count = estimate_distinct_from_pg_stats(pg_stats_n_distinct, estimated_rows)
+            distinct_count_source = "pg_stats"
 
     top_value_names = [c.name for c in top_values.columns]
     top = [
@@ -205,6 +292,7 @@ def parse_column_profile(
         null_rate=null_rate,
         distinct_count=distinct_count,
         distinct_count_approximate=approximate,
+        distinct_count_source=distinct_count_source,
         min_value=stats_row.get("min_value"),
         max_value=stats_row.get("max_value"),
         top_values=top,
@@ -284,6 +372,21 @@ async def profile_table(
     max_rows: int,
 ) -> TableProfile:
     plan = builder.plan(table.qualified_name, estimated_rows=estimated_rows)
+
+    # ADR-016: one table-level freshness check (not per-column) decides whether pg_stats is
+    # trusted as the distinct-count estimator for every column of this table.
+    pg_stats_fresh = False
+    if plan.approximate:
+        freshness = await builder.run(
+            build_pg_stats_freshness_query(table.schema_name, table.name), max_rows=1
+        )
+        freshness_row = _row_as_dict(freshness)
+        pg_stats_fresh = pg_stats_is_fresh(
+            freshness_row.get("last_analyze"),
+            freshness_row.get("last_autoanalyze"),
+            now=datetime.now(UTC),
+        )
+
     profiles: dict[str, ColumnProfile] = {}
     for column in table.columns:
         kind = classify_column(column.data_type)
@@ -294,6 +397,15 @@ async def profile_table(
         samples = await builder.run(
             build_sample_values_query(plan, column), max_rows=MAX_SAMPLE_VALUES
         )
+        pg_stats_n_distinct: float | None = None
+        if plan.approximate and pg_stats_fresh:
+            pg_stats_result = await builder.run(
+                build_pg_stats_distinct_query(table.schema_name, table.name, column.name),
+                max_rows=1,
+            )
+            raw_n_distinct = _row_as_dict(pg_stats_result).get("n_distinct")
+            if raw_n_distinct is not None:
+                pg_stats_n_distinct = float(raw_n_distinct)
         profiles[column.name] = parse_column_profile(
             column,
             kind,
@@ -301,6 +413,9 @@ async def profile_table(
             top_values=top_values,
             samples=samples,
             approximate=plan.approximate,
+            estimated_rows=estimated_rows,
+            pg_stats_n_distinct=pg_stats_n_distinct,
+            pg_stats_fresh=pg_stats_fresh,
         )
 
     return TableProfile(
@@ -316,11 +431,16 @@ async def profile_table(
 
 __all__ = [
     "ColumnKind",
+    "DistinctCountSource",
     "classify_column",
     "TopValue",
     "ColumnProfile",
     "TableProfile",
     "build_stats_query",
+    "build_pg_stats_distinct_query",
+    "build_pg_stats_freshness_query",
+    "pg_stats_is_fresh",
+    "estimate_distinct_from_pg_stats",
     "build_top_values_query",
     "build_sample_values_query",
     "parse_column_profile",
@@ -331,4 +451,5 @@ __all__ = [
     "MAX_TOP_VALUES",
     "MAX_SAMPLE_VALUES",
     "SAMPLE_VALUE_TRUNCATE_CHARS",
+    "PG_STATS_FRESHNESS_MAX_AGE",
 ]

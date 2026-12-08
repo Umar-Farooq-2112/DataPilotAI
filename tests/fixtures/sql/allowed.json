@@ -178,5 +178,22 @@
   {
     "name": "select_unnest",
     "sql": "SELECT * FROM unnest(ARRAY[1,2,3]) AS n"
+  },
+  {
+    "name": "select_pg_stats_distinct_count",
+    "sql": "SELECT n_distinct FROM pg_catalog.pg_stats WHERE schemaname = :schema AND tablename = :table AND attname = :column",
+    "params": {
+      "schema": "public",
+      "table": "customer",
+      "column": "email"
+    }
+  },
+  {
+    "name": "select_pg_stat_user_tables_freshness",
+    "sql": "SELECT last_analyze, last_autoanalyze FROM pg_catalog.pg_stat_user_tables WHERE schemaname = :schema AND relname = :table",
+    "params": {
+      "schema": "public",
+      "table": "customer"
+    }
   }
 ]

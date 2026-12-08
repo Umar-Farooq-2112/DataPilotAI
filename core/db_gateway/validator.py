@@ -33,6 +33,7 @@ NOT_SELECT = "not_select"
 FORBIDDEN_STATEMENT = "forbidden_statement"
 TABLE_NOT_ALLOWED = "table_not_allowed"
 FUNCTION_NOT_ALLOWED = "function_not_allowed"
+COLUMN_NOT_ALLOWED = "column_not_allowed"
 PARAMETER_MISMATCH = "parameter_mismatch"
 TOO_COMPLEX = "too_complex"
 UNBOUNDED_UPDATE = "unbounded_update"
@@ -50,6 +51,19 @@ MAX_NESTING_DEPTH = 30
 MAX_RAW_PAREN_DEPTH = 20
 
 _SYSTEM_SCHEMAS = frozenset({"pg_catalog", "information_schema", "pg_toast"})
+
+# ADR-016: `core/analyzer/profiling.py` reads Postgres's own free `ANALYZE` statistics
+# (`pg_stats.n_distinct`) as a distinct-count estimator when a table is read via `TABLESAMPLE`,
+# and `pg_stat_user_tables` to judge whether that statistic is fresh enough to trust - both
+# through this same validated path (never bypassing the gateway), so both system views need a
+# narrow, explicit exception to the system-schema block below. Only metadata-shaped columns are
+# allowed through (`n_distinct`, timestamps, counts) - never `pg_stats.most_common_vals` /
+# `histogram_bounds`, which are themselves excerpts of real customer column values and would
+# otherwise leak raw data around the masking guardrail (R4) through a system catalog.
+_SYSTEM_STATS_VIEWS: dict[str, frozenset[str]] = {
+    "pg_stats": frozenset({"schemaname", "tablename", "attname", "n_distinct"}),
+    "pg_stat_user_tables": frozenset({"schemaname", "relname", "last_analyze", "last_autoanalyze"}),
+}
 
 # R6.5: denied function name patterns, matched against the unquoted, case-folded function name.
 _DENIED_FUNCTION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
@@ -208,6 +222,7 @@ def validate_sql(
     tree = _parse_single_statement(sql_text)
     _reject_forbidden_shapes(tree)
     _reject_disallowed_tables(tree, allowed_tables)
+    _reject_unsafe_stats_view_query(tree)
     _reject_disallowed_functions(tree)
     bound_params = _reject_bad_parameters(tree, params)
     _reject_too_complex(tree)
@@ -320,6 +335,8 @@ def _reject_disallowed_tables(tree: exp.Query, allowed_tables: frozenset[str]) -
             continue
         schema = _fold_identifier(table.args.get("db"), "public")
         name = _fold_identifier(table.this)
+        if schema.lower() == "pg_catalog" and name.lower() in _SYSTEM_STATS_VIEWS:
+            continue  # ADR-016: narrow, column-checked exception (_reject_unsafe_stats_view_query)
         if schema.lower() in _SYSTEM_SCHEMAS:
             raise SqlRejected(
                 TABLE_NOT_ALLOWED, f"system catalog {schema}.{name} is not allowed in user SQL"
@@ -329,6 +346,40 @@ def _reject_disallowed_tables(tree: exp.Query, allowed_tables: frozenset[str]) -
         key = f"{schema}.{name}"
         if key not in allowed_tables:
             raise SqlRejected(TABLE_NOT_ALLOWED, f"table {key} is not allowed for this connection")
+
+
+def _reject_unsafe_stats_view_query(tree: exp.Query) -> None:
+    """ADR-016: a query may reference `pg_catalog.pg_stats` or `pg_catalog.pg_stat_user_tables`
+    (allowed by `_reject_disallowed_tables` above) only alone, never joined with another table
+    (keeps resolving which columns belong to which table trivial), and only ever select columns
+    from that view's own safe allow-list (never a column carrying raw customer values, like
+    `pg_stats.most_common_vals`)."""
+    real_tables = [table for table in tree.find_all(exp.Table) if _is_real_table(table)]
+    stats_tables = [
+        table
+        for table in real_tables
+        if _fold_identifier(table.args.get("db"), "public").lower() == "pg_catalog"
+        and _fold_identifier(table.this).lower() in _SYSTEM_STATS_VIEWS
+    ]
+    if not stats_tables:
+        return
+    if len(real_tables) != len(stats_tables):
+        raise SqlRejected(
+            TABLE_NOT_ALLOWED,
+            "a system statistics view cannot be queried together with any other table",
+        )
+    if len(stats_tables) > 1:
+        raise SqlRejected(
+            TABLE_NOT_ALLOWED, "only one system statistics view is allowed per statement"
+        )
+    view_name = _fold_identifier(stats_tables[0].this).lower()
+    safe_columns = _SYSTEM_STATS_VIEWS[view_name]
+    for column in tree.find_all(exp.Column):
+        if column.name.lower() not in safe_columns:
+            raise SqlRejected(
+                COLUMN_NOT_ALLOWED,
+                f"column {column.name} of {view_name} is not on the allow-list",
+            )
 
 
 def _function_schema_and_name(func: exp.Func) -> tuple[str | None, str]:

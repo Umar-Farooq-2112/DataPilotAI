@@ -177,6 +177,109 @@ def test_candidate_timestamp_column_falls_back_to_widest_range() -> None:
     assert profiling.candidate_timestamp_column(columns, profiles) == "delivered_on"
 
 
+def test_estimate_distinct_from_pg_stats_handles_positive_and_negative() -> None:
+    # Positive n_distinct is reported as an absolute count already.
+    assert profiling.estimate_distinct_from_pg_stats(18_000.0, 20_000) == 18_000
+    # Negative n_distinct is -(distinct/total); -0.9 over 20,000 rows -> 18,000.
+    assert profiling.estimate_distinct_from_pg_stats(-0.9, 20_000) == 18_000
+
+
+def test_pg_stats_is_fresh_requires_a_recent_analyze() -> None:
+    now = datetime(2026, 1, 8, tzinfo=UTC)
+    recent = datetime(2026, 1, 2, tzinfo=UTC)  # 6 days ago
+    stale = datetime(2025, 1, 1, tzinfo=UTC)
+    assert profiling.pg_stats_is_fresh(recent, None, now=now) is True
+    assert profiling.pg_stats_is_fresh(None, recent, now=now) is True
+    assert profiling.pg_stats_is_fresh(stale, None, now=now) is False
+    assert profiling.pg_stats_is_fresh(None, None, now=now) is False  # never analyzed
+
+
+def test_build_pg_stats_distinct_query_shape() -> None:
+    built = profiling.build_pg_stats_distinct_query("public", "customer", "email")
+    assert "pg_catalog.pg_stats" in built.sql
+    assert built.params == {"schema": "public", "table": "customer", "column": "email"}
+
+
+def test_build_pg_stats_freshness_query_shape() -> None:
+    built = profiling.build_pg_stats_freshness_query("public", "customer")
+    assert "pg_catalog.pg_stat_user_tables" in built.sql
+    assert built.params == {"schema": "public", "table": "customer"}
+
+
+def test_parse_column_profile_prefers_fresh_pg_stats_over_sampled_raw() -> None:
+    column = _column("high_card_val", "text")
+    # The sampled (unscaled) count is grossly wrong (ADR-016's measured 89.3% error case);
+    # pg_stats landed on the true value.
+    stats = _result(["null_count", "total_count", "distinct_count"], [[0, 2000, 1926]])
+    top_values = _result(["value", "frequency"], [])
+    samples = _result(["value"], [])
+    profile = profiling.parse_column_profile(
+        column,
+        "string",
+        stats=stats,
+        top_values=top_values,
+        samples=samples,
+        approximate=True,
+        estimated_rows=20_000,
+        pg_stats_n_distinct=18_000.0,
+        pg_stats_fresh=True,
+    )
+    assert profile.distinct_count == 18_000
+    assert profile.distinct_count_source == "pg_stats"
+    assert profile.distinct_count_approximate is True
+
+
+def test_parse_column_profile_falls_back_to_sampled_raw_when_pg_stats_not_fresh() -> None:
+    column = _column("high_card_val", "text")
+    stats = _result(["null_count", "total_count", "distinct_count"], [[0, 2000, 1926]])
+    top_values = _result(["value", "frequency"], [])
+    samples = _result(["value"], [])
+    profile = profiling.parse_column_profile(
+        column,
+        "string",
+        stats=stats,
+        top_values=top_values,
+        samples=samples,
+        approximate=True,
+        estimated_rows=20_000,
+        pg_stats_n_distinct=18_000.0,
+        pg_stats_fresh=False,
+    )
+    assert profile.distinct_count == 1_926
+    assert profile.distinct_count_source == "sampled_raw"
+
+
+def test_parse_column_profile_falls_back_to_sampled_raw_when_pg_stats_has_no_row() -> None:
+    column = _column("high_card_val", "text")
+    stats = _result(["null_count", "total_count", "distinct_count"], [[0, 2000, 1926]])
+    top_values = _result(["value", "frequency"], [])
+    samples = _result(["value"], [])
+    profile = profiling.parse_column_profile(
+        column,
+        "string",
+        stats=stats,
+        top_values=top_values,
+        samples=samples,
+        approximate=True,
+        estimated_rows=20_000,
+        pg_stats_n_distinct=None,
+        pg_stats_fresh=True,
+    )
+    assert profile.distinct_count == 1_926
+    assert profile.distinct_count_source == "sampled_raw"
+
+
+def test_parse_column_profile_exact_scan_source_when_not_approximate() -> None:
+    column = _column("status", "text")
+    stats = _result(["null_count", "total_count", "distinct_count"], [[0, 10, 3]])
+    top_values = _result(["value", "frequency"], [])
+    samples = _result(["value"], [])
+    profile = profiling.parse_column_profile(
+        column, "string", stats=stats, top_values=top_values, samples=samples, approximate=False
+    )
+    assert profile.distinct_count_source == "exact_scan"
+
+
 def test_candidate_status_and_money_columns() -> None:
     columns = [
         _column("status", "text"),

@@ -171,6 +171,32 @@ every existing full-scan caller's exact prior output).
 Updated: the "Decision" column of the "Profiling" row in `docs/research/RESEARCH_PLAN.md`'s
 traceability matrix (section 7) now names this fix instead of "TBD."
 
+## 9. Fix (same day, ADR-016): the distinct-count estimator itself
+
+The distinct-count-estimation question left open at the end of section 8 is now decided and
+implemented, per `docs/adr/ADR-016-ws1-distinct-count-estimator.md`. Two more planted shapes
+were measured on the same table (low-cardinality `low_card_val`, 5 true distinct values; skewed
+`skewed_val`, one dominant value + 2,000 singleton-tail values, 2,001 true distinct) alongside the
+original `high_card_val`, real run, `tests/evals/reports/ws1-sampling.json`:
+`pg_stats.n_distinct` matched the true value exactly (0% error) on all three shapes, while raw
+sampled `COUNT(DISTINCT)` ranged from exact (low-cardinality, where a 10% sample almost certainly
+contains every value) to ~89-91% relative error (high-cardinality and skewed). **Decision:** use
+`pg_stats.n_distinct` as the primary distinct-count estimator on an approximate table when
+`pg_stats` has a row and its `ANALYZE` is fresh (`pg_stat_user_tables.last_analyze`/
+`last_autoanalyze` within 7 days), falling back to the current raw sampled count only when
+`pg_stats` has no row or is stale - never a naive inverse-sample-fraction scaling (measured to be
+actively worse than doing nothing on the low-cardinality shape). Implemented in
+`core/analyzer/profiling.py`, verified end to end (not just unit-tested) through the real
+`BoundedQueryBuilder`/`QueryExecutor`/`validate_sql`/`PostgresConnector` pipeline - which required
+a real, narrow addition to `core/db_gateway/validator.py`'s system-schema block (previously
+`pg_catalog.pg_stats`/`pg_stat_user_tables` were unconditionally rejected; now allowed only alone,
+only with an explicit safe-column list that excludes any column carrying raw customer values).
+`ColumnProfile` gained `distinct_count_source` so a consumer can see which estimator actually ran.
+Honestly flagged as still thin evidence for the regime that matters most: all three planted shapes
+fit inside `ANALYZE`'s own default full-table sample size, so `pg_stats` effectively did a full
+scan every time here - a genuinely large test-database table (where `ANALYZE`'s own sample is a
+small fraction of the table) still needs to be checked before calling this policy fully settled.
+
 ## Status
 Baseline measurement complete and real (not simulated) on one planted table: distinct-count
 estimation error (89.3% sampled vs. 0% for `pg_stats` on this data) and false-"unique" rate under
@@ -178,7 +204,9 @@ sampling (100% miss rate across 30 trials vs. a full scan's deterministic catch)
 and reported in `tests/evals/reports/ws1-sampling.json`. The gap found while measuring this -
 `evaluate_unique` never flagging `RuleEvidence.approximate`, `core/analyzer/nodes.py` never gating a
 `unique` candidate on `profile.approximate` - is now **fixed** (section 8, ADR-015), re-verified by
-re-running the same real eval against the fixed code. The distinct-count-estimation candidate
-upgrades (`pg_stats` reuse as the primary estimator, error bars) remain open, not yet compared with
-their own cost/complexity tradeoffs - a separate, still-undecided question from the uniqueness fix
-above.
+re-running the same real eval against the fixed code. The distinct-count-estimation question is
+now also **fixed** (section 9, ADR-016): `pg_stats.n_distinct` is the primary estimator on a fresh,
+approximate table, raw sampled `COUNT(DISTINCT)` the fallback, `distinct_count_source` on
+`ColumnProfile` recording which one actually ran - measured real (not simulated) on three planted
+cardinality shapes and re-verified through the real production query path, with the large-table
+regime honestly flagged as still open for the next test-database run.

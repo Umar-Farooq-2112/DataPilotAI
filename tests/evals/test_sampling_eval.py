@@ -43,7 +43,7 @@ import psycopg
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-from core.analyzer.profiling import build_stats_query
+from core.analyzer.profiling import build_stats_query, profile_table
 from core.analyzer.queries import BoundedQueryBuilder
 from core.analyzer.rules import miners
 from core.connectors.base import Limits, ResultSet
@@ -60,6 +60,16 @@ TABLE = "public.profiling_eval"
 N_ROWS = 20_000
 TRUE_DISTINCT_HIGH_CARD = 18_000  # vocab size for high_card_val: row i -> vocab[i % 18_000]
 TRUE_DISTINCT_DUP_TEST = N_ROWS - 1  # one planted duplicate pair: row i -> vocab[i % 19_999]
+
+# ADR-016 extra measurement: a single high-cardinality column is thin evidence for a general
+# estimator-choice policy (the primer's own caveat). Two more planted shapes, same table, same
+# container - low cardinality (every value is almost certainly in any sample) and a skewed/
+# non-uniform distribution (one dominant value plus a long tail of singletons, the shape
+# Postgres's own `ANALYZE` sampling is documented to struggle with).
+TRUE_DISTINCT_LOW_CARD = 5  # low_card_val: row i -> vocab[i % 5]
+SKEWED_DOMINANT_ROWS = 18_000  # 90% of rows share one value
+SKEWED_TAIL_ROWS = N_ROWS - SKEWED_DOMINANT_ROWS  # 2,000 singleton tail values
+TRUE_DISTINCT_SKEWED = 1 + SKEWED_TAIL_ROWS  # the dominant value + one per tail row
 
 # `analyzer_full_scan_max_rows=1_000` forces sampling on a 20_000-row table (owner-delegated
 # scope decision: Pagila never triggers TABLESAMPLE at the shipped 1_000_000 default, so the eval
@@ -87,10 +97,12 @@ def _host_port(container: PostgresContainer) -> tuple[str, int]:
     return container.get_container_host_ip(), int(container.get_exposed_port(5432))
 
 
-async def _plant_data(container: PostgresContainer) -> float:
-    """Plants `profiling_eval` and returns `pg_stats.n_distinct` for `high_card_val` after
-    `ANALYZE` (Postgres's own free cardinality estimate, read directly here since it is
-    measurement/comparison data for the eval report, not something production code path reads)."""
+async def _plant_data(container: PostgresContainer) -> dict[str, float]:
+    """Plants `profiling_eval` (three column shapes - high-cardinality, low-cardinality, and
+    skewed/non-uniform - plus the uniqueness test column) and returns `pg_stats.n_distinct` for
+    each of the three after `ANALYZE` (Postgres's own free cardinality estimate, read directly
+    here since it is measurement/comparison data for the eval report, not something the
+    production code path reads for this purpose)."""
     host, port = _host_port(container)
     conn = await psycopg.AsyncConnection.connect(
         host=host, port=port, dbname=DB_NAME, user=ADMIN_USER, password=ADMIN_PASSWORD
@@ -102,40 +114,52 @@ async def _plant_data(container: PostgresContainer) -> float:
             CREATE TABLE profiling_eval (
                 id serial PRIMARY KEY,
                 high_card_val text NOT NULL,
-                dup_test_val text NOT NULL
+                dup_test_val text NOT NULL,
+                low_card_val text NOT NULL,
+                skewed_val text NOT NULL
             )
             """
         )
         async with cur.copy(
-            "COPY profiling_eval (high_card_val, dup_test_val) FROM STDIN"
+            "COPY profiling_eval (high_card_val, dup_test_val, low_card_val, skewed_val) "
+            "FROM STDIN"
         ) as copy:
             for i in range(N_ROWS):
                 high_card = f"hc{i % TRUE_DISTINCT_HIGH_CARD}"
                 dup_test = f"dt{i % TRUE_DISTINCT_DUP_TEST}"
-                await copy.write(f"{high_card}\t{dup_test}\n")
+                low_card = f"lc{i % TRUE_DISTINCT_LOW_CARD}"
+                # First SKEWED_DOMINANT_ROWS rows all share one value; the remaining rows are
+                # each their own singleton - one dominant value plus a long tail.
+                skewed = "sk_dominant" if i < SKEWED_DOMINANT_ROWS else f"sk_tail{i}"
+                await copy.write(f"{high_card}\t{dup_test}\t{low_card}\t{skewed}\n")
         await cur.execute("GRANT USAGE ON SCHEMA public TO dp_reader")
         await cur.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO dp_reader")
         await cur.execute("ANALYZE profiling_eval")
-        await cur.execute(
-            "SELECT n_distinct FROM pg_stats WHERE schemaname = 'public' "
-            "AND tablename = 'profiling_eval' AND attname = 'high_card_val'"
-        )
-        row = await cur.fetchone()
-        assert row is not None, "ANALYZE did not populate pg_stats for high_card_val"
-        n_distinct_raw = float(row[0])
+        estimates: dict[str, float] = {}
+        for column in ("high_card_val", "low_card_val", "skewed_val"):
+            await cur.execute(
+                "SELECT n_distinct FROM pg_stats WHERE schemaname = 'public' "
+                "AND tablename = 'profiling_eval' AND attname = %s",
+                (column,),
+            )
+            row = await cur.fetchone()
+            assert row is not None, f"ANALYZE did not populate pg_stats for {column}"
+            n_distinct_raw = float(row[0])
+            # Postgres reports n_distinct as an absolute count when positive, or
+            # -(distinct/total) when negative (near-unique columns) - convert to an absolute
+            # estimate either way (same conversion as `estimate_distinct_from_pg_stats`, kept
+            # independent here since this is measurement code reading pg_stats directly, not the
+            # production path under test).
+            estimates[column] = -n_distinct_raw * N_ROWS if n_distinct_raw < 0 else n_distinct_raw
     await conn.commit()
     await conn.close()
-    # Postgres reports n_distinct as an absolute count when positive, or -(distinct/total) when
-    # negative (near-unique columns) - convert to an absolute estimate either way.
-    if n_distinct_raw < 0:
-        return -n_distinct_raw * N_ROWS
-    return n_distinct_raw
+    return estimates
 
 
 @pytest.fixture(scope="module")
-def data_ready(postgres_container: PostgresContainer) -> tuple[PostgresContainer, float]:
-    pg_stats_estimate = asyncio.run(_plant_data(postgres_container))
-    return postgres_container, pg_stats_estimate
+def data_ready(postgres_container: PostgresContainer) -> tuple[PostgresContainer, dict[str, float]]:
+    pg_stats_estimates = asyncio.run(_plant_data(postgres_container))
+    return postgres_container, pg_stats_estimates
 
 
 @pytest.fixture
@@ -172,9 +196,10 @@ def _row_dict(result: ResultSet) -> dict[str, Any]:
 
 
 async def test_sampling_distinct_count_and_uniqueness(
-    data_ready: tuple[PostgresContainer, float], registry: PoolRegistry
+    data_ready: tuple[PostgresContainer, dict[str, float]], registry: PoolRegistry
 ) -> None:
-    container, pg_stats_estimate = data_ready
+    container, pg_stats_estimates = data_ready
+    pg_stats_estimate = pg_stats_estimates["high_card_val"]
     host, port = _host_port(container)
     config = PostgresConnectionConfig(
         connection_id="conn_sampling_eval",
@@ -278,6 +303,59 @@ async def test_sampling_distinct_count_and_uniqueness(
     # mislabeled as full-scan-proven.
     production_threads_approximate_flag = True  # confirmed by reading nodes.py post-fix (ADR-015)
 
+    # ---- 4. ADR-016 extra measurement: pg_stats vs. sampled-raw across cardinality shapes ----
+    # One high-cardinality data point (measured above) is thin evidence for a general
+    # estimator-choice policy - two more real, planted shapes on the same table: low cardinality
+    # (every value is almost certainly present in any sample) and a skewed/non-uniform
+    # distribution (one dominant value plus a long tail of singletons).
+    extra_shapes: dict[str, dict[str, Any]] = {}
+    for column_name, true_distinct in (
+        ("low_card_val", TRUE_DISTINCT_LOW_CARD),
+        ("skewed_val", TRUE_DISTINCT_SKEWED),
+    ):
+        column = next(c for c in table.columns if c.name == column_name)
+        shape_sampled_stats = await sampled_builder.run(
+            build_stats_query(sampled_plan, column, "string"), max_rows=1
+        )
+        shape_full_stats = await full_builder.run(
+            build_stats_query(full_plan, column, "string"), max_rows=1
+        )
+        shape_sampled_distinct = int(_row_dict(shape_sampled_stats)["distinct_count"])
+        shape_exact_distinct = int(_row_dict(shape_full_stats)["distinct_count"])
+        assert shape_exact_distinct == true_distinct  # the full scan must report the true answer
+        shape_pg_stats_estimate = pg_stats_estimates[column_name]
+        shape_sampled_rel_error = (
+            abs(shape_sampled_distinct - shape_exact_distinct) / shape_exact_distinct
+        )
+        shape_pg_stats_rel_error = (
+            abs(shape_pg_stats_estimate - shape_exact_distinct) / shape_exact_distinct
+        )
+        extra_shapes[column_name] = {
+            "true_exact": true_distinct,
+            "measured_exact_full_scan": shape_exact_distinct,
+            "measured_sampled_raw_unscaled": shape_sampled_distinct,
+            "measured_pg_stats_n_distinct_estimate": shape_pg_stats_estimate,
+            "sampled_relative_error": shape_sampled_rel_error,
+            "pg_stats_relative_error": shape_pg_stats_rel_error,
+            "pg_stats_closer_than_sampled": shape_pg_stats_rel_error < shape_sampled_rel_error,
+        }
+
+    # ---- 5. Real end-to-end check of the ADR-016 implementation itself ----------------------
+    # Not a fabricated ResultSet (covered by tests/unit/analyzer/test_profiling.py) - the actual
+    # `profile_table` orchestrator, over the real `BoundedQueryBuilder`/`QueryExecutor`/
+    # `validate_sql`/`PostgresConnector` path, immediately after a real `ANALYZE` (so pg_stats is
+    # genuinely fresh). Confirms the validator's new pg_stats/pg_stat_user_tables allowance
+    # (ADR-016) actually lets this query through end to end, not just in validator unit tests.
+    real_table_profile = await profile_table(
+        sampled_builder, table, estimated_rows=N_ROWS, max_rows=10
+    )
+    real_profiles_by_name = {p.name: p for p in real_table_profile.columns}
+    real_high_card_profile = real_profiles_by_name["high_card_val"]
+    assert real_high_card_profile.distinct_count_source == "pg_stats"
+    assert real_high_card_profile.distinct_count == TRUE_DISTINCT_HIGH_CARD
+    real_low_card_profile = real_profiles_by_name["low_card_val"]
+    real_skewed_profile = real_profiles_by_name["skewed_val"]
+
     report = {
         "table": TABLE,
         "rows": N_ROWS,
@@ -304,6 +382,23 @@ async def test_sampling_distinct_count_and_uniqueness(
             "production_threads_approximate_flag_into_evaluate_unique": (
                 production_threads_approximate_flag
             ),
+        },
+        "adr_016_extra_cardinality_shapes": extra_shapes,
+        "adr_016_real_profile_table_end_to_end": {
+            "high_card_val": {
+                "distinct_count": real_high_card_profile.distinct_count,
+                "distinct_count_source": real_high_card_profile.distinct_count_source,
+            },
+            "low_card_val": {
+                "distinct_count": real_low_card_profile.distinct_count,
+                "distinct_count_source": real_low_card_profile.distinct_count_source,
+                "true_exact": TRUE_DISTINCT_LOW_CARD,
+            },
+            "skewed_val": {
+                "distinct_count": real_skewed_profile.distinct_count,
+                "distinct_count_source": real_skewed_profile.distinct_count_source,
+                "true_exact": TRUE_DISTINCT_SKEWED,
+            },
         },
         "result": "pass",
     }
