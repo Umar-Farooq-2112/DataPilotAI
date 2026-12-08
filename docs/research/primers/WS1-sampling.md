@@ -73,3 +73,11 @@ real query against live Postgres worth confirming before running, the same disci
 `--confirm` gate for LLM spend (this is compute/IO cost, not LLM cost, but the same "ask before
 spending" principle applies). This primer and the verified paper notes are intentionally as far as
 WS1 went without the owner present to confirm that cost.
+
+**Decision (owner-delegated, 2026-12-08):** Pagila (dev) has no table anywhere near
+`ANALYZER_FULL_SCAN_MAX_ROWS` (1,000,000), so `TABLESAMPLE` never actually fires there today - the
+eval overrides `ANALYZER_FULL_SCAN_MAX_ROWS` to a small value *for the eval process only* (an
+environment variable read by `core.common.settings`, never the shipped default) so sampling is
+forced on Pagila's largest tables, comparing the forced-sampled estimate against a true full scan on
+the same (small enough to afford exactly) table, plus `pg_stats.n_distinct`. Zero LLM cost, local
+compute/IO only - no further owner confirmation needed for this specific run.

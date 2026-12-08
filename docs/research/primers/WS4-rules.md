@@ -86,3 +86,16 @@ All four are better made with the owner present than guessed at while they're aw
 with how WS0's `EVAL_BUDGET_USD`/`--confirm` gate and WS3's BIRD-subset/budget decisions were
 already left for the owner, this primer and the verified paper notes are intentionally as far as
 WS4 went without them.
+
+**Decision (owner-delegated, 2026-12-08):** item 1 (ground truth/decoy/precision@k) reuses the
+Datapilot Store's existing self-generated `ground_truth.json` and decoys via
+`tests/evals/test_rule_mining.py`, extended to report precision@k and a deterministic
+ranking-signal comparison (does support/succinctness/coverage/violation-rate correlate with
+ground-truth presence) - explicitly *not* validated against human preference, since that needs item
+2's real human judgment. Item 4 (`status_transition` shape (b)): build it - a bounded,
+well-specified, plausibly common real shape (single status column + `LAG`-derived transitions),
+cheap to implement and unit-test regardless of whether the current dev/test databases happen to
+contain an example. **Items 2 (100-rule human-labeled sample) and 5 (write-guard injected-bad-write
+recall) are explicitly NOT delegable** - CLAUDE.md's own rule is that where there's no ground truth,
+the owner labels the sample; no amount of owner delegation turns that into something Claude can
+substitute for honestly. These stay open, flagged in the handoff note, not guessed at or faked.

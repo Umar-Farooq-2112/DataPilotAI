@@ -77,3 +77,15 @@ representative task suite (what counts as a "task" on the Store DB, what counts 
 judgment call best made with the owner, not guessed at alone - this primer and the verified paper
 notes are intentionally as far as WS7 went without them, matching the same boundary already used
 for WS0/WS1/WS3/WS4/WS6.
+
+
+**Decision (owner-delegated, 2026-12-08):** build a small (5-8 task), single-tool-call task suite
+over the existing Datapilot Store (small scale; schema and entities already known from its own
+`ground_truth.json`), a minimal agent harness (one real-model call per task: pick a generated tool
+and arguments, no multi-step ReAct loop - a measurement instrument, not a product feature, per this
+primer's own scope note), and run the 3-arm ablation (schema-only / +map descriptions / +rule
+constraints) plus the `sqlglot` lint-pass-rate check. Budgeted small and real under the existing $5
+`EVAL_BUDGET_USD` cap, pre-flight estimate printed and `--confirm`-gated like WS3/WS6. The
+tau-bench-style repeated-trial (`pass^k`) reliability read is lower priority than the core 3-arm
+result - include it only if the budget and task suite size comfortably allow it, skip rather than
+shortcut it if not, and say so plainly in the handoff.

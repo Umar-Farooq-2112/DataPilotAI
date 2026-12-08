@@ -75,3 +75,14 @@ radius (which processes, how many times, against which environment) worth confir
 owner before running at scale, consistent with how every destructive or spend-adjacent step in this
 research track has been gated so far. This primer and the verified sources are intentionally as far
 as WS8 went without the owner present to scope that.
+
+
+**Decision (owner-delegated, 2026-12-08):** build the fault-injection matrix as a direct extension
+of the existing `tests/chaos/test_chaos.py` pattern (SIGKILL a random worker process, real local
+Docker Postgres+Redis via testcontainers, no customer data, no network exposure) - one test per step
+boundary kind, N=5 runs each, checking the three named invariants (no lost runs, no duplicate side
+effects, undo fidelity). Same blast radius as the existing chaos test (already accepted into this
+repo), so no new category of risk. Note honestly, matching that existing test's own documented
+precedent: `SIGKILL`/process-group semantics are POSIX-only, so this will be `pytest.mark.skipif` on
+this Windows host exactly like `test_chaos.py` already is - verify it imports, typechecks, and
+`pytest --collect-only`s cleanly, and say explicitly that it has not actually executed here.
