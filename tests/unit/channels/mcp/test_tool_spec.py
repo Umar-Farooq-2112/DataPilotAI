@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from core.channels.mcp.tool_spec import (
     ToolSpec,
     is_secret_column_name,
+    normalize_params_schema,
     tool_spec_from_scope_entry,
 )
 
@@ -132,3 +133,24 @@ def test_max_rows_bounds() -> None:
 )
 def test_is_secret_column_name(name: str, expected: bool) -> None:
     assert is_secret_column_name(name) is expected
+
+
+def test_normalize_params_schema_omitted_required_defaults_to_empty() -> None:
+    """Real bug found by the WS7 ablation eval: an omitted `required` key must mean "nothing is
+    required" (JSON Schema semantics), not "every property is required" - the old default would
+    reject a valid call that simply omits a deliberately-optional filter parameter, exactly what
+    `entity_list_tool`/`entity_search_tool` generate today (see docs/research/handoff/WS7.md)."""
+    normalized = normalize_params_schema(
+        {"properties": {"status": {"type": "string"}, "customer_id": {"type": "integer"}}}
+    )
+    assert normalized["required"] == []
+
+
+def test_normalize_params_schema_explicit_required_passed_through() -> None:
+    normalized = normalize_params_schema(
+        {
+            "properties": {"id": {"type": "integer"}, "status": {"type": "string"}},
+            "required": ["id"],
+        }
+    )
+    assert normalized["required"] == ["id"]

@@ -94,7 +94,11 @@ def normalize_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
     required shape (`additionalProperties: false`, typed/bounded properties) when it isn't already
     (an untyped property - `{}` - becomes a bounded string). Shared by
     `apps/api/routes/mcp_endpoints.py` (hand-written tools) and `core/channels/mcp/synthesize.py`
-    (LLM-drafted tools) so neither re-implements this."""
+    (LLM-drafted tools) so neither re-implements this.
+
+    An omitted `required` key defaults to `[]` (nothing required), per JSON Schema semantics - NOT
+    to every declared property. A generator that wants a property mandatory must say so explicitly
+    (`entity_lookup_tool`/`status_update_tool` already do, for their primary-key columns)."""
     properties = dict(schema.get("properties", {}))
     for name, prop in list(properties.items()):
         if not isinstance(prop, dict) or not prop:
@@ -108,7 +112,7 @@ def normalize_params_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": properties,
-        "required": schema.get("required", list(properties)),
+        "required": schema.get("required", []),
         "additionalProperties": False,
     }
 
