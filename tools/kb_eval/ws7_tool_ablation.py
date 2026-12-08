@@ -255,15 +255,10 @@ def build_tool_catalog(
         spec = generated.spec
         normalized = normalize_params_schema(spec["params_schema"])
         properties = cast(dict[str, Any], normalized["properties"])
-        # `normalize_params_schema` (production code) defaults `required` to *every* property
-        # when a generator doesn't declare one explicitly. `entity_list_tool`/`entity_search_tool`
-        # never declare `required` even though their filter columns are deliberately optional
-        # (rendered as `col = :col OR :col IS NULL`) - a real, pre-existing gap this harness
-        # surfaced (see docs/research/handoff/WS7.md): a production MCP endpoint built from these
-        # templates today would reject a valid, optional-filter call. Not fixed in production code
-        # here (out of scope for a measurement harness); worked around for this ablation by taking
-        # `required` from the template's own declared value instead of the normalizer's default.
-        required = cast(list[str], spec["params_schema"].get("required", []))
+        # `normalize_params_schema` now correctly defaults `required` to `[]` (fixed production
+        # bug - see docs/research/handoff/WS7.md and the commit that fixed it), so this harness
+        # can rely on its own output directly rather than re-deriving `required` itself.
+        required = cast(list[str], normalized["required"])
         # `status_update_tool.generate()` always writes an `enum` key, `[]` when this harness
         # supplied no `allowed_values` (arms A/B's "no confirmed rule" state) - an empty JSON
         # Schema `enum` rejects every value, which would wrongly fail arms A/B outright rather

@@ -18,6 +18,7 @@ from core.builder.knowledge_map import (
 )
 from core.builder.templates import TEMPLATES
 from core.builder.templates.daily_summary import TEMPLATE as daily_summary
+from core.builder.templates.entity_list_tool import TEMPLATE as entity_list_tool
 from core.builder.templates.entity_lookup_tool import TEMPLATE as entity_lookup_tool
 from core.builder.templates.new_records_digest import TEMPLATE as new_records_digest
 from core.builder.templates.rule_violation_watch import TEMPLATE as rule_violation_watch
@@ -171,6 +172,24 @@ def test_entity_lookup_tool_excludes_pii_and_uses_primary_key() -> None:
     assert "customer_email" not in spec["output_columns"]
     assert "order_id" in spec["sql"]
     _run(_validate_spec(entity_lookup_tool, spec))
+
+
+def test_entity_list_tool_filters_stay_optional_after_normalization() -> None:
+    """Real bug (found by the WS7 ablation eval, fixed in `normalize_params_schema`): this
+    template deliberately never declares `required` since its filter columns are optional
+    (`col = :col OR :col IS NULL`) - normalizing its spec must not turn every filter mandatory."""
+    from core.channels.mcp.tool_spec import normalize_params_schema
+
+    km = _km_orders()
+    matches = entity_list_tool.applies(km)
+    assert matches
+    executor = FakeExecutor(rows_queue=[[[10]]])
+    evidence = _run(entity_list_tool.evidence(matches[0], executor))
+    spec = entity_list_tool.generate(matches[0], evidence)
+    assert "required" not in spec["params_schema"]  # the template itself declares none
+    normalized = normalize_params_schema(spec["params_schema"])
+    assert normalized["required"] == []
+    _run(_validate_spec(entity_list_tool, spec))
 
 
 def test_status_update_tool_always_requires_approval() -> None:

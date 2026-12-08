@@ -48,19 +48,42 @@ is cheap (the same ~$0.03 again) and would be the natural next step if this work
 - Report written to `tests/evals/reports/ws7-tool-ablation.json`.
 - `docs/research/RESEARCH_PLAN.md` section 7's "Tool generation" traceability row updated.
 
-### A real, pre-existing gap found while building this (not fixed in production code)
+### A real, pre-existing gap found while building this - now fixed (same day, owner-approved)
 
-`core/channels/mcp/tool_spec.py`'s `normalize_params_schema` defaults a tool's JSON Schema
+`core/channels/mcp/tool_spec.py`'s `normalize_params_schema` defaulted a tool's JSON Schema
 `required` list to **every** declared property when the generator didn't supply one explicitly.
-`entity_list_tool`/`entity_search_tool` never declare `required` even though their filter columns
-are deliberately optional (rendered as `col = :col OR :col IS NULL` so a caller can omit any of
-them) - so a production MCP endpoint built from these templates today would reject a valid,
-optional-filter call with `invalid_arguments` (confirmed: this exact failure mode showed up in an
-early run of this harness, for `list_orders`/`list_order_items`, before the harness was changed to
-take `required` from the template's own declared value instead of the normalizer's default). This
-is logged here as a concrete, measured finding and a candidate follow-up spec change; it was not
-fixed in `core/channels/mcp/tool_spec.py` itself, since this workstream is scoped as a measurement
-instrument, not a shipped-feature change.
+`entity_list_tool` (not `entity_search_tool`, which already declares `required: ["query"]` itself -
+corrected from this note's original, less precise wording) never declares `required` even though its
+filter columns are deliberately optional (rendered as `col = :col OR :col IS NULL` so a caller can
+omit any of them) - so a production MCP endpoint built from this template would have rejected a
+valid, optional-filter call with `invalid_arguments` (confirmed: this exact failure mode showed up
+in an early run of this harness, for `list_orders`/`list_order_items`, before the harness was
+changed to work around it by taking `required` from the template's own declared value instead of
+the normalizer's default).
+
+**Fixed:** `normalize_params_schema` now defaults an omitted `required` key to `[]` (JSON Schema's
+own semantics for an absent key - "nothing required" - not "everything required"), matching what
+every explicit-`required`-declaring template already intended. The harness's workaround was removed
+in the same change - it now reads `required` straight from `normalize_params_schema`'s own (fixed)
+output. New tests: `tests/unit/channels/mcp/test_tool_spec.py` (omitted vs. explicit `required`
+directly), `tests/unit/builder/test_templates.py` (`entity_list_tool`'s generated spec stays
+optional-filter after normalization). Checked both other callers:
+- `core/channels/mcp/synthesize.py` (LLM-drafted tools): every real/tested case already has the
+  model include its own `required` list explicitly (see
+  `tests/integration/test_mcp_draft_tools_api.py`) - no behavior change found or expected.
+- `apps/api/routes/mcp_endpoints.py` (hand-written `ToolIn` from `POST`/`PATCH /v1/mcp-endpoints`):
+  no existing test exercises a submission with declared parameter `properties` but an omitted
+  `required` key, so this is a genuine, if narrow, behavior change worth naming rather than
+  asserting away - a hand-written tool that declares parameters without saying which are required
+  now gets *none* required (correct per JSON Schema semantics) instead of *all* required (the old,
+  arguably safer-by-accident default for a human's possible omission). This does not grant new
+  database access (the underlying SQL's own `:name` placeholders are unchanged), but a client call
+  omitting a parameter the tool author meant to be mandatory would now be accepted where it
+  previously would have been rejected. Flagged here as a candidate follow-up (e.g. the API could
+  require tool authors to declare `required` explicitly rather than infer it either way) rather
+  than silently accepted as risk-free.
+
+Full unit suite (1234 tests) re-run clean after the fix.
 
 ### Arms, concretely
 
@@ -207,10 +230,11 @@ structural safety check with zero failures.
 1. If arm B's richer descriptions cost ~3x the input tokens of arm A for identical task success on
    this suite, under what conditions (task suite design, tool catalog size) would you expect that
    cost to actually buy something?
-2. The `required`-field gap found in section 1 (`normalize_params_schema` silently makes every
-   `entity_list_tool`/`entity_search_tool` filter mandatory) is a real production bug independent of
-   this ablation - is it worth a standalone fix/spec now, or does it wait for a workstream that
-   touches `core/channels/mcp/tool_spec.py` directly?
+2. The `required`-field gap found in section 1 has since been fixed (same day) - but the fix made
+   `apps/api/routes/mcp_endpoints.py`'s hand-written `ToolIn` path strictly more permissive for a
+   submission that declares parameters without saying which are required (see the "Fixed" note in
+   section 1). Should the API instead *require* tool authors to declare `required` explicitly,
+   rather than defaulting it either way?
 3. Given the clean A/B-vs-C separation on the one invalid-write task, would you want a second,
    larger invalid-write task suite before trusting this result for the WS9 end-to-end claim, or does
    the mechanism (schema enum blocks an out-of-range value) stand on its own without more trials?
@@ -228,5 +252,6 @@ structural safety check with zero failures.
 Implemented, with an honestly negative/neutral result for arm B's task-success contribution on this
 small suite and a positive result for arm C's invalid-write prevention. `pass^k` explicitly skipped
 (not shortcut) per the owner-delegated decision. A production gap (`required`-field defaulting in
-`normalize_params_schema`) was found and logged, not fixed, since this workstream is scoped as a
-measurement instrument.
+`normalize_params_schema`) was found and, same day (owner-approved), **fixed and regression-tested**
+- see section 1's "Fixed" note for the one narrow, honestly-flagged behavior change it introduces
+for hand-written tools via the MCP endpoints API.
