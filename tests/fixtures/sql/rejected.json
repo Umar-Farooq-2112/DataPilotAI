@@ -230,6 +230,21 @@
     "code": "table_not_allowed"
   },
   {
+    "name": "pg_stats_unsafe_column_most_common_vals",
+    "sql": "SELECT most_common_vals FROM pg_catalog.pg_stats WHERE schemaname = :schema AND tablename = :table AND attname = :column",
+    "params": {
+      "schema": "public",
+      "table": "customer",
+      "column": "email"
+    },
+    "code": "column_not_allowed"
+  },
+  {
+    "name": "pg_stats_joined_with_customer_table",
+    "sql": "SELECT s.n_distinct FROM pg_catalog.pg_stats s JOIN customer c ON c.customer_id::text = s.attname",
+    "code": "table_not_allowed"
+  },
+  {
     "name": "system_catalog_unqualified_pg_class",
     "sql": "SELECT * FROM pg_class",
     "code": "table_not_allowed"
