@@ -94,5 +94,9 @@ docs-nodes: ## refresh the generated Config/Outputs tables in docs/workflow/node
 eval: ## SPEC-020 R9: reproduce baseline numbers for the dev databases (fake LLM provider, no spend)
 	uv run python -m tools.kb_eval.run --db datapilot_store_small --llm-provider fake
 	uv run python -m tools.kb_eval.run --db pagila --llm-provider fake
+	# WS7's ablation (tools/kb_eval/ws7_tool_ablation.py) needs an already-registered, already-
+	# analyzed connection id/tenant id (unlike the --db registry names above), so it isn't wired
+	# into this generic target; run it directly with --connection-id/--tenant-id, see
+	# docs/research/handoff/WS7.md.
 
 check: lint types test docs-check ## everything CI runs
