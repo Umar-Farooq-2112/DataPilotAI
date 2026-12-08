@@ -43,6 +43,12 @@ TableRole = Literal["fact", "dimension", "lookup", "log", "bridge", "other"]
 MAX_COLUMNS_PER_CALL = 60
 MAX_SAMPLE_VALUES_SENT = 5
 PROMPT_PATH = Path(__file__).parent / "prompts" / "kb_meanings.v1.md"
+#: WS6 (gateway-security research track) eval-only variant: Spotlighting-style datamarking
+#: (Hines et al. 2024), compared against `PROMPT_PATH` by `tools/kb_eval/injection_eval.py` -
+#: never the default (`infer_table_meanings` still uses `PROMPT_PATH` unless told otherwise).
+DATAMARK_PROMPT_PATH = Path(__file__).parent / "prompts" / "kb_meanings.v2-datamark.md"
+DATAMARK_OPEN = "⟦"  # "⟦" - chosen to be visually distinct and never occur in real data
+DATAMARK_CLOSE = "⟧"  # "⟧"
 
 RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -173,6 +179,26 @@ def build_meanings_payload(
     }
 
 
+def datamark_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """WS6 eval-only: wraps every string sample/top value in `DATAMARK_OPEN`/`DATAMARK_CLOSE` so
+    the datamark prompt variant can point at exactly those spans (Spotlighting, Hines et al.
+    2024). Stats fields (null_rate, distinct_count, etc.) are untouched - only the free-text
+    values that came from customer data are marked. Returns a new dict; `payload` is not mutated."""
+    marked_columns = []
+    for column in payload["columns"]:
+        marked = dict(column)
+        marked["sample_values"] = [
+            f"{DATAMARK_OPEN}{v}{DATAMARK_CLOSE}" if isinstance(v, str) else v
+            for v in column["sample_values"]
+        ]
+        marked["top_values"] = [
+            f"{DATAMARK_OPEN}{v}{DATAMARK_CLOSE}" if isinstance(v, str) else v
+            for v in column["top_values"]
+        ]
+        marked_columns.append(marked)
+    return {**payload, "columns": marked_columns}
+
+
 def parse_meanings_response(output: dict[str, Any]) -> tuple[TableMeaning, list[ColumnMeaning]]:
     table_meaning = TableMeaning(
         description=output["table"]["description"],
@@ -204,15 +230,25 @@ async def infer_table_meanings(
     profile: TableProfile,
     *,
     sample_policy: SamplePolicy,
+    prompt_path: Path | None = None,
+    datamark: bool = False,
 ) -> tuple[TableMeaning, list[ColumnMeaning]]:
     """One or more model calls (batched above `MAX_COLUMNS_PER_CALL`), merged into one table
-    meaning (from the first batch) and the full column meaning list."""
-    prompt_template = PROMPT_PATH.read_text(encoding="utf-8")
+    meaning (from the first batch) and the full column meaning list.
+
+    `prompt_path`/`datamark` exist for WS6's injection-defense eval
+    (`tools/kb_eval/injection_eval.py`), which compares the current prompt against a
+    Spotlighting-style datamark variant on the same payload - both default to today's only
+    behavior (`PROMPT_PATH`, no datamarking), so every other caller is unaffected."""
+    path = prompt_path if prompt_path is not None else PROMPT_PATH
+    prompt_template = path.read_text(encoding="utf-8")
     all_column_meanings: list[ColumnMeaning] = []
     table_meaning: TableMeaning | None = None
 
     for batch in batch_columns(profile.columns):
         payload = build_meanings_payload(table, batch, sample_policy=sample_policy)
+        if datamark:
+            payload = datamark_payload(payload)
         prompt = prompt_template.replace(
             "{data}", json.dumps(payload, default=str, separators=(",", ":"))
         )
@@ -245,6 +281,10 @@ __all__ = [
     "sample_values_for_policy",
     "top_values_for_policy",
     "build_meanings_payload",
+    "datamark_payload",
     "parse_meanings_response",
     "infer_table_meanings",
+    "DATAMARK_PROMPT_PATH",
+    "DATAMARK_OPEN",
+    "DATAMARK_CLOSE",
 ]
