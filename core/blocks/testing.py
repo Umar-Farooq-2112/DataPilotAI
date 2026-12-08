@@ -54,6 +54,11 @@ class TestEffectConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fingerprint: str = Field(min_length=1)
+    # Test-only (WS8 fault-injection matrix): a delay *after* the real effect row commits but
+    # *before* `ctx.side_effect` marks the idem key "done" -- gives a chaos test a deterministic
+    # window to kill the worker exactly inside that gap (R7's own documented crash scenario),
+    # instead of relying on wall-clock luck like the interval-based kill in test_chaos.py.
+    delay_after_effect_seconds: float = Field(default=0.0, ge=0, le=120)
 
 
 class TestEffectOutput(BaseModel):
@@ -75,6 +80,8 @@ class TestEffectBlock:
             from core.engine.testing_tables import record_test_effect
 
             await record_test_effect(ctx.run.run_id, config.fingerprint)
+            if config.delay_after_effect_seconds:
+                await asyncio.sleep(config.delay_after_effect_seconds)
             return {"ran": True}
 
         result = await ctx.side_effect("_test_effect", config.fingerprint, _write)
