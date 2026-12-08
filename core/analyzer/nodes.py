@@ -417,6 +417,21 @@ class KbRulesBlock:
             if rule is not None:
                 all_rules.append(rule)
 
+        lag_candidates = miners.detect_status_transition_lag_candidates(tables, profiles_by_table)
+        for lag_candidate in lag_candidates:
+            history_profile = profiles_by_table.get(lag_candidate.history_table)
+            if history_profile is None:
+                continue
+            plan = builder.plan(
+                lag_candidate.history_table, estimated_rows=history_profile.estimated_rows
+            )
+            result = await builder.run(
+                miners.build_status_transition_lag_query(plan, lag_candidate)
+            )
+            rule = miners.evaluate_status_transition_lag(lag_candidate, result)
+            if rule is not None:
+                all_rules.append(rule)
+
         tables_by_name = {t.qualified_name: t for t in tables}
         cross_table_candidates = miners.candidates_cross_table_comparison(
             tables, parsed_relationships, profiles_by_table

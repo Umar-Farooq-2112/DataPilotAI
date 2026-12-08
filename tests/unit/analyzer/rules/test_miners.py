@@ -10,6 +10,7 @@ from core.analyzer.rules import miners
 from core.connectors.base import (
     ColumnMeta,
     ColumnSnapshot,
+    ForeignKeySnapshot,
     PrimaryKeySnapshot,
     ResultSet,
     TableSnapshot,
@@ -404,6 +405,196 @@ def test_evaluate_status_transition_clean_is_not_soft() -> None:
     assert rule is not None
     assert rule.soft is False
     assert rule.evidence.violations == 0
+
+
+# ---- status_transition shape (b): LAG-derived -----------------------------------------------
+
+
+def _fk_table(
+    qualified_name: str,
+    column_names: list[str],
+    *,
+    fk_columns: list[str] | None = None,
+    referenced_table: str | None = None,
+) -> TableSnapshot:
+    schema, _, name = qualified_name.partition(".")
+    columns = tuple(
+        ColumnSnapshot(
+            name=c,
+            data_type="text",
+            nullable=True,
+            has_default=False,
+            is_identity=False,
+            is_generated=False,
+        )
+        for c in column_names
+    )
+    foreign_keys: tuple[ForeignKeySnapshot, ...] = ()
+    if fk_columns and referenced_table:
+        ref_schema, _, ref_name = referenced_table.partition(".")
+        foreign_keys = (
+            ForeignKeySnapshot(
+                name="fk",
+                columns=tuple(fk_columns),
+                referenced_schema=ref_schema,
+                referenced_table=ref_name,
+                referenced_columns=("id",),
+            ),
+        )
+    return TableSnapshot(
+        schema_name=schema, name=name, kind="table", columns=columns, foreign_keys=foreign_keys
+    )
+
+
+def test_detect_status_transition_lag_candidates_finds_single_status_log_table() -> None:
+    log_table = _fk_table(
+        "public.order_status_log",
+        ["id", "order_id", "status", "changed_at"],
+        fk_columns=["order_id"],
+        referenced_table="public.orders",
+    )
+    orders_table = _fk_table("public.orders", ["id", "status"])
+    log_profile = _table_profile(
+        "public.order_status_log", [_column_profile("status", distinct_count=4)]
+    ).model_copy(
+        update={"candidate_status_columns": ["status"], "candidate_timestamp_column": "changed_at"}
+    )
+    orders_profile = _table_profile(
+        "public.orders", [_column_profile("status", distinct_count=4)]
+    ).model_copy(update={"candidate_status_columns": ["status"]})
+    profiles = {"public.order_status_log": log_profile, "public.orders": orders_profile}
+
+    candidates = miners.detect_status_transition_lag_candidates(
+        [log_table, orders_table], profiles
+    )
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.history_table == "public.order_status_log"
+    assert candidate.entity_column == "order_id"
+    assert candidate.time_column == "changed_at"
+    assert candidate.status_column == "status"
+    assert candidate.target_table == "public.orders"
+    assert candidate.target_column == "status"
+
+
+def test_detect_status_transition_lag_candidates_skips_shape_a_tables() -> None:
+    """A table with BOTH a from and a to status column is shape (a)'s job; shape (b) must not
+    also fire on it with a worse, LAG-derived guess over the same data."""
+    history_table = _fk_table(
+        "public.order_status_history",
+        ["id", "order_id", "from_status", "to_status", "changed_at"],
+        fk_columns=["order_id"],
+        referenced_table="public.orders",
+    )
+    profile = _table_profile(
+        "public.order_status_history",
+        [_column_profile("from_status"), _column_profile("to_status")],
+    ).model_copy(
+        update={
+            "candidate_status_columns": ["from_status", "to_status"],
+            "candidate_timestamp_column": "changed_at",
+        }
+    )
+    orders_profile = _table_profile("public.orders", []).model_copy(
+        update={"candidate_status_columns": ["status"]}
+    )
+    profiles = {"public.order_status_history": profile, "public.orders": orders_profile}
+    candidates = miners.detect_status_transition_lag_candidates([history_table], profiles)
+    assert candidates == []
+
+
+def test_detect_status_transition_lag_candidates_requires_log_like_name() -> None:
+    """A single-row-per-entity table (e.g. `orders` itself) with a status + timestamp column is
+    not a log table - without `history`/`log`/`audit` in the name, shape (b) must not fire on it,
+    since there is no reason to believe its rows are an append-only sequence per entity."""
+    table = _fk_table(
+        "public.orders",
+        ["id", "customer_id", "status"],
+        fk_columns=["customer_id"],
+        referenced_table="public.customers",
+    )
+    profile = _table_profile("public.orders", []).model_copy(
+        update={"candidate_status_columns": ["status"], "candidate_timestamp_column": "order_date"}
+    )
+    candidates = miners.detect_status_transition_lag_candidates([table], {"public.orders": profile})
+    assert candidates == []
+
+
+def test_build_status_transition_lag_query_uses_lag_window() -> None:
+    settings = make_settings()
+    plan = plan_table_sampling("public.order_status_log", estimated_rows=1000, settings=settings)
+    candidate = miners.StatusTransitionLagCandidate(
+        history_table="public.order_status_log",
+        entity_column="order_id",
+        time_column="changed_at",
+        status_column="status",
+        target_table="public.orders",
+        target_column="status",
+    )
+    built = miners.build_status_transition_lag_query(plan, candidate)
+    assert "LAG(" in built.sql
+    assert "PARTITION BY" in built.sql
+    assert "prev_status <> status" in built.sql
+
+
+def test_evaluate_status_transition_lag_builds_allowed_set() -> None:
+    candidate = miners.StatusTransitionLagCandidate(
+        history_table="public.order_status_log",
+        entity_column="order_id",
+        time_column="changed_at",
+        status_column="status",
+        target_table="public.orders",
+        target_column="status",
+    )
+    result = _result(
+        ["from_status", "to_status", "transition_count"],
+        [
+            ["pending", "paid", 4000],
+            ["paid", "shipped", 3000],
+            ["pending", "weird_status", 1],  # below threshold: a violation, not an allowed edge
+        ],
+    )
+    rule = miners.evaluate_status_transition_lag(candidate, result)
+    assert rule is not None
+    assert ["pending", "paid"] in rule.params["allowed"]
+    assert rule.params["history"]["status_column"] == "status"
+    assert "from_column" not in rule.params["history"]
+    assert rule.evidence.violations == 1
+    assert rule.soft is True
+    assert rule.table == "public.orders"
+    assert rule.columns == ["status"]
+
+
+def test_evaluate_status_transition_lag_clean_is_not_soft() -> None:
+    candidate = miners.StatusTransitionLagCandidate(
+        history_table="public.order_status_log",
+        entity_column="order_id",
+        time_column="changed_at",
+        status_column="status",
+        target_table="public.orders",
+        target_column="status",
+    )
+    result = _result(
+        ["from_status", "to_status", "transition_count"],
+        [["pending", "paid", 4000], ["paid", "shipped", 3000]],
+    )
+    rule = miners.evaluate_status_transition_lag(candidate, result)
+    assert rule is not None
+    assert rule.soft is False
+    assert rule.evidence.violations == 0
+
+
+def test_evaluate_status_transition_lag_requires_min_support() -> None:
+    candidate = miners.StatusTransitionLagCandidate(
+        history_table="public.order_status_log",
+        entity_column="order_id",
+        time_column="changed_at",
+        status_column="status",
+        target_table="public.orders",
+        target_column="status",
+    )
+    result = _result(["from_status", "to_status", "transition_count"], [["pending", "paid", 5]])
+    assert miners.evaluate_status_transition_lag(candidate, result) is None
 
 
 # ---- column_comparison -----------------------------------------------------------------------
