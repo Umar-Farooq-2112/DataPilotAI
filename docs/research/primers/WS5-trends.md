@@ -47,6 +47,7 @@ dev/test split measurement in the WS0 sense.
 ## Scope note
 No implementation step is proposed here beyond what `RESEARCH_PLAN.md` already specifies (the
 single planted-trend evaluation) - that single check is small enough to not need separate owner
-scoping the way LLM-spend or fault-injection decisions do elsewhere, but is left for the owner to
-confirm fits their priority order rather than run unprompted, since it's still a new eval, not
-already-approved work.
+scoping the way LLM-spend or fault-injection decisions do elsewhere: it costs no LLM budget, touches
+no customer data (a planted, synthetic table in a throwaway container), and its own pass/fail
+criterion is exact arithmetic, not a judgment call. Run; see `docs/research/handoff/WS5.md` for the
+result - this closes WS5 per the plan's own minimal-scope decision.
