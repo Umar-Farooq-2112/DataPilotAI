@@ -49,6 +49,15 @@ SQL_RESPONSE_SCHEMA: dict[str, Any] = {
 
 MAX_ROWS = 1000
 TIMEOUT_S = 15
+# ADR-017: gpt-5-mini is a reasoning model - it spends completion tokens on hidden reasoning
+# before any visible output (same behavior documented in
+# `core/llm_gateway/providers/_openai_shared.py`'s health-check comment, which needed 16 tokens
+# just to avoid a "model output limit was reached" error on a 1-word ping). The original 400 was
+# tight enough that a longer schema (the "with descriptions" condition) left little room for
+# both reasoning and the visible `{"sql": ...}` JSON, truncating it mid-string -
+# `StructuredOutputFailed` after repair retries (which reuse this same cap, so they can't recover
+# from a budget-induced truncation). 1200 gives headroom for reasoning plus a multi-line SQL query.
+SQL_MAX_OUTPUT_TOKENS = 1200
 
 
 class _EvalLlmContext:
@@ -200,7 +209,7 @@ async def run_text_to_sql_eval(
                     tier,
                     prompt=prompt,
                     response_schema=SQL_RESPONSE_SCHEMA,
-                    max_output_tokens=400,
+                    max_output_tokens=SQL_MAX_OUTPUT_TOKENS,
                 )
                 generated_sql = response["output"].get("sql", "")
                 pred_rows, pred_error = await _run_select_safely(executor, generated_sql)
@@ -249,11 +258,13 @@ async def run_text_to_sql_eval(
 
 
 def rough_token_cost(num_questions: int, input_per_mtok: float, output_per_mtok: float) -> float:
-    """Per-call estimate: ~900 input tokens (schema + question), ~250 output tokens (one SQL
-    statement), 2 conditions per question - an upper-bound estimate, not a measured number."""
+    """Per-call estimate: ~900 input tokens (schema + question), ~500 output tokens (hidden
+    reasoning tokens plus one SQL statement - gpt-5-mini is a reasoning model, see
+    `SQL_MAX_OUTPUT_TOKENS`'s comment), 2 conditions per question - an upper-bound estimate, not a
+    measured number."""
     calls = num_questions * 2
     input_tokens = calls * 900
-    output_tokens = calls * 250
+    output_tokens = calls * 500
     input_cost = (input_tokens / 1_000_000) * input_per_mtok
     output_cost = (output_tokens / 1_000_000) * output_per_mtok
     return input_cost + output_cost

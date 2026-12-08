@@ -2,16 +2,16 @@
 status: draft
 owner: research
 last_reviewed: 2026-12-08
-purpose: WS3 handoff note - baseline (sections 1-7) plus payload ablation and downstream check (sections 8-9).
+purpose: WS3 handoff note - baseline (sections 1-7), payload ablation and downstream check (sections 8-9), and ADR-017's payload-default and reliability-fix decision (section 11).
 ---
 # WS3 handoff: table/column meanings
 
 **Status up front:** sections 1-7 below are the original *baseline* note (primer -> papers ->
 baseline run, per `RESEARCH_PLAN.md` section 2) - kept as written. Sections 8-9 are a same-day
 follow-up: the payload ablation (Part A) and the downstream text-to-SQL check (Part B), both
-real-model, real-spend, against the same BIRD mini_dev `superhero` connection. Still no ADR -
-these are measurements the plan's WS3 questions ask for, not yet a "keep current vs. change"
-decision; that's the next step once this is read.
+real-model, real-spend, against the same BIRD mini_dev `superhero` connection. Section 11 is a
+second follow-up that turns these measurements into ADR-017: the "keep current vs. change" payload
+decision, plus a diagnosed-and-fixed reliability confound the measurements surfaced.
 
 ## 1. What changed
 - Built `tools/kb_eval/meanings_eval.py`: runs `core.analyzer.meanings.infer_table_meanings` - the
@@ -126,14 +126,15 @@ outside the full engine before.
       This remains an open validity question, not resolved, just no longer blocking - see section
       8's caveat, repeated here on purpose.
 
-## Status (updated after Part A/B)
+## Status (updated after Part A/B; superseded by section 11/ADR-017 below)
 Baseline run complete and real (not a score, a correctness check) on one BIRD mini_dev database.
 Three real infrastructure bugs found and fixed, regression-tested (section 1-6, unchanged). The
 payload ablation (Part A, section 8) and downstream check (Part B, section 9) are now also done,
 real-model, real-spend, on the same `superhero` connection - see those sections for the actual
-numbers. No ADR yet: WS3's "Candidate upgrades" in `RESEARCH_PLAN.md` (deterministic semantic-type
-pre-pass, explicit "unknown," prompt v2, etc.) still need an owner decision informed by these
-results, which is the next real step, not done here.
+numbers. See section 11 for ADR-017, which decides the payload default and fixes the reliability
+confound these results surfaced. WS3's other "Candidate upgrades" in `RESEARCH_PLAN.md`
+(deterministic semantic-type pre-pass, explicit "unknown," prompt v2, etc.) still need their own
+owner decision, not done here.
 
 ## 8. Part A: payload ablation (real spend: $0.03693365, 15 calls)
 
@@ -282,3 +283,44 @@ descriptions.
    sign-off yet, and the measurements here raise a new, more specific reliability question (the
    structured-output failure rate under longer prompts) that a WS6-adjacent fix might need to
    precede any WS3 prompt-payload decision.
+
+## 11. ADR-017: the decision, and the reliability fix
+
+`docs/adr/ADR-017-ws3-meanings-payload-and-reliability.md` makes both decisions sections 8-10 left
+open:
+
+**Payload default: keep V2 (samples).** Part A's evidence against it is a terse-reference metric
+artifact (section 8), not a real quality regression; no evidence supports V3/V4 either (Part B only
+evaluated V2). No code change - `payload_richness` already defaults to `"samples"`.
+
+**`StructuredOutputFailed` recurrence: diagnosed, and fixed where it was found.** No saved run
+artifacts survived to inspect directly, and a fresh small real re-run to capture it live was
+blocked by a pre-existing environment issue (the shared dev Postgres container's credentials no
+longer match this worktree's `.env`) that this investigation correctly did not try to work around
+(no secrets were read or probed). The diagnosis instead comes from code already in the repo:
+`core/llm_gateway/providers/_openai_shared.py`'s `run_health_check` already carries a comment
+documenting the exact same mechanism, previously observed independently of this investigation -
+`gpt-5-mini`-class reasoning models spend completion tokens on hidden reasoning before any visible
+output, enough that even a 1-token health-check probe used to fail with "model output limit was
+reached." `text_to_sql_eval.py`'s SQL-generation call used `max_output_tokens=400` - tight for that
+reason even before considering the longer "with descriptions" prompt gives the model more to
+reason about - and the gateway's repair-retry loop (`gateway.py::_validate_structured`) never
+raises that budget on retry, so a budget-induced truncation could never be fixed by a retry; only
+exhausted.
+
+**Fix (this change):** `tools/kb_eval/text_to_sql_eval.py`'s SQL-generation call raised from 400 to
+`SQL_MAX_OUTPUT_TOKENS = 1200`, regression-tested
+(`tests/unit/tools/test_text_to_sql_eval_tokens.py`). Scoped to this eval harness only - production
+code (`core/analyzer/meanings.py`) already uses a comfortable 2048, and `ws7_tool_ablation.py`'s
+similarly tight `MAX_OUTPUT_TOKENS = 300` is flagged (not fixed) as a related risk for WS7 to check
+on its own. No new real LLM spend was made for this investigation or fix - real spend for WS3
+remains the $0.11436755 already recorded in sections 3, 8 and 9.
+
+**Not done here, flagged as a real follow-up:** repeating Part B with the fixed budget to get a
+clean, non-confounded downstream-accuracy number. That is new real spend beyond what diagnosing and
+fixing the reliability issue needed.
+
+## Status (final, after ADR-017)
+Baseline, payload ablation and downstream check closed (sections 3, 8, 9). ADR-017 decides to keep
+the V2 (samples) default and fixes the `StructuredOutputFailed` reliability confound at its
+diagnosed source (section 11). Open: a clean post-fix repeat of the downstream check, not started.
