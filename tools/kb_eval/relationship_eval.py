@@ -64,8 +64,15 @@ async def infer_relationships_blind(
         allowed_tables=allowed_tables,
     )
     builder = BoundedQueryBuilder(executor=executor, settings=settings)
+    # Real row estimates from the snapshot (not {}): without these, `builder.plan()` assumes every
+    # table has 0 rows and never applies TABLESAMPLE, so a large table's overlap-check query can
+    # exceed the gateway's plan-cost cap - harmless on small dev databases (Pagila, Chinook), but a
+    # real bug found end to end against airlines' larger tables.
+    row_estimates = {
+        t.qualified_name: t.estimated_row_count for t in tables if t.estimated_row_count is not None
+    }
     relationships = await mine_inferred_relationships(
-        builder, tables, declared=[], row_estimates={}
+        builder, tables, declared=[], row_estimates=row_estimates
     )
     return [
         relationship_subject(

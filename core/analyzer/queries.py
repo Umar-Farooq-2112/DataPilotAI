@@ -70,6 +70,15 @@ class TableSamplingPlan:
         # within [0, 100] and proportional to sample_rows/estimated_rows.
         return f"{self.table} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
 
+    def aliased_source_sql(self, alias: str) -> str:
+        """Like `source_sql`, but with a table alias - needed by any FROM clause that joins this
+        plan's table against another (R6's overlap check). Postgres requires the alias *before*
+        `TABLESAMPLE`, not after (`table AS alias TABLESAMPLE method(args)`), so this cannot be
+        built by appending the alias to `source_sql`'s own string."""
+        if not self.needs_sampling:
+            return f"{self.table} AS {alias}"
+        return f"{self.table} AS {alias} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
+
 
 def plan_table_sampling(
     table: str, *, estimated_rows: int, settings: Settings

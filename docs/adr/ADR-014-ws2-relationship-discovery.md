@@ -127,4 +127,40 @@ re-measuring rather than assuming the fix worked as hypothesized:
 - **Exhaustive IND discovery (SPIDER/BINDER) replacing the name-pattern pre-filter.** Deferred,
   not rejected: worth it only if the test split shows the naming pre-filter itself (as opposed to
   the exact-match bug fixed here) is missing real relationships with no name correspondence at
-  all - not observed in this baseline.
+  all - observed on the airlines test split below; see "Airlines (test split) result" for the
+  concrete case.
+
+## Airlines (test split) result
+Command: `python -m tools.kb_eval.relationship_eval --connection-id <id> --tenant-id <id>
+--ground-truth tests/evals/fixtures/airlines_ground_truth.json --label airlines`, run 2026-12-08
+against the real airlines database (bookings schema, largest table `ticket_flights` ~1.05M rows).
+Report: `tests/evals/reports/ws2-relationships-airlines.json`.
+
+- **Precision 1.0** `[1.0, 1.0]`, **recall 0.571** `[0.143, 0.857]`, **F1 0.727**, 0 false
+  positives, 4/7 declared FKs recovered.
+- **The 3 misses are all a naming-pattern scope limit, not a new defect**: `flights
+  (arrival_airport)/(departure_airport) -> airports_data(airport_code)` have no name
+  correspondence at all between child and parent column (`arrival_airport`/`departure_airport`
+  vs. `airport_code`) - outside what a name-pattern miner can ever find by design. `tickets
+  (book_ref) -> bookings(book_ref)` has an exact name match but not the `_id`/`_<parent>` suffix
+  shape `candidates_inferred` looks for (`book_ref` doesn't end in `_id`) - a real, specific gap
+  in the suffix-matching patterns (not the exact-match bug fixed earlier), left as a candidate
+  upgrade rather than fixed here, since fixing it (matching on`_ref` too, or any non-`_id`
+  convention) risks reopening the coincidental-overlap problem the naming pre-filter exists to
+  avoid, and needs its own measured check before widening.
+- **Two real, previously-latent production bugs found while running this, both fixed and
+  regression-tested, independent of the ADR's own three fixes**: (1) `tools/kb_eval/
+  relationship_eval.py` passed `row_estimates={}` to `mine_inferred_relationships`, so
+  `BoundedQueryBuilder.plan()` always saw `estimated_rows=0` and never applied `TABLESAMPLE` -
+  harmless on small dev databases, but on airlines' ~1.05M-row table the resulting full-scan
+  overlap-check query exceeded the gateway's plan-cost cap and crashed the whole relationships
+  step; fixed by populating `row_estimates` from the schema snapshot's own
+  `TableSnapshot.estimated_row_count`. (2) Once sampling was correctly triggered,
+  `build_overlap_query` was found to compose an invalid SQL alias order
+  (`TABLESAMPLE BERNOULLI(p) AS c` instead of Postgres's required `AS c TABLESAMPLE
+  BERNOULLI(p)`), rejected by the SQL validator's parser - latent since no prior run had ever
+  actually exercised a sampled table through this query. Fixed via `TableSamplingPlan
+  .aliased_source_sql()`. Both fixes also made `mine_inferred_relationships` fail closed per
+  candidate (skip, don't crash the whole step) on a `QueryTooExpensive` it can't avoid entirely
+  (e.g. two large tables neither of which crosses the full-scan threshold alone).
+- WS2 is now closed out on all three target databases (Pagila dev, Chinook test, airlines test).

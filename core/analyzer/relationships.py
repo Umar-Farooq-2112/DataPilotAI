@@ -17,7 +17,7 @@ from core.analyzer.queries import (
     raw_query,
     select_from,
 )
-from core.connectors.base import ResultSet, TableSnapshot
+from core.connectors.base import QueryTooExpensive, ResultSet, TableSnapshot
 
 MIN_CHILD_SUPPORT = 100
 MIN_OVERLAP = 0.99
@@ -162,13 +162,15 @@ def build_overlap_query(
     child_quoted = f'"{candidate.child_column}"'
     parent_table = candidate.parent_table
     parent_quoted = f'"{candidate.parent_column}"'
-    # `child_plan.source_sql` already carries `TABLESAMPLE` (and must attach directly to the
-    # table before any alias), so the alias `c` is added in the FROM clause itself, not folded
-    # into a second TableSamplingPlan (TABLESAMPLE cannot follow an alias).
+    # `aliased_source_sql` puts the alias *before* TABLESAMPLE, the only order Postgres (and the
+    # validator's parser) accepts - a real bug found end to end: the previous version appended the
+    # alias after `source_sql`'s own TABLESAMPLE clause, which is invalid SQL, latent until a
+    # table large enough to need sampling went through this query (never exercised before this
+    # session's row-estimate fix in tools/kb_eval/relationship_eval.py).
     sql = (
         f"SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM {parent_table} p "
         f"WHERE p.{parent_quoted} = c.{child_quoted})) AS matched, count(*) AS support "
-        f"FROM {child_plan.source_sql} c WHERE c.{child_quoted} IS NOT NULL"
+        f"FROM {child_plan.aliased_source_sql('c')} WHERE c.{child_quoted} IS NOT NULL"
     )
     return raw_query(sql, approximate=child_plan.approximate)
 
@@ -253,8 +255,17 @@ async def mine_inferred_relationships(
         parent_plan = builder.plan(candidate.parent_table, estimated_rows=parent_rows)
         overlap_query = build_overlap_query(child_plan, candidate)
         parent_query = build_parent_uniqueness_query(parent_plan, candidate.parent_column)
-        overlap_result = await builder.run(overlap_query, max_rows=1)
-        parent_result = await builder.run(parent_query, max_rows=1)
+        try:
+            overlap_result = await builder.run(overlap_query, max_rows=1)
+            parent_result = await builder.run(parent_query, max_rows=1)
+        except QueryTooExpensive:
+            # A real bug found end to end against a large database (airlines): without a row
+            # estimate on both sides, a candidate pair's overlap check can cost more than the
+            # gateway's plan-cost cap allows. Fail closed on *this candidate only* (don't suggest
+            # an unverified relationship) rather than crashing the whole relationships step - an
+            # unrelated candidate pair that's cheap to verify shouldn't be lost because one pair
+            # wasn't.
+            continue
         query_hash = hashlib.sha256(overlap_query.sql.encode("utf-8")).hexdigest()
         relationship = evaluate_inferred(
             candidate,

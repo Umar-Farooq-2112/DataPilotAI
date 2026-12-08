@@ -65,19 +65,32 @@ understanding would catch this); `employee.reports_to -> employee.employee_id` i
 referential FK, structurally excluded by `candidates_inferred` (child and parent are the same
 table) by design, not a bug in this workstream's fixes.
 
-**airlines (test): data loaded, scoring still blocked.** `make seed-large`'s SQL restore was
-failing with `ERROR: database "demo" does not exist` - a real, pre-existing bug (the vendor's dump
-is a full cluster dump that always targets its own `demo` database regardless of `-d`, and its
-first statement, a bare `DROP DATABASE demo` with no `IF EXISTS`, fails on a fresh load). Fixed in
-`tools/seed/load.py`/`common.py` (separate commit, not part of this workstream's own scope but
-found while completing it) - `airlines` now loads for real (33,121 real flight rows confirmed).
-Its ground truth (`tests/evals/fixtures/airlines_ground_truth.json`, 7 single-column declared
-FKs; one composite FK, `boarding_passes(ticket_no,flight_id)->ticket_flights(...)`, is correctly
-excluded - out of this workstream's scope per ADR-014) is ready. What's still blocking the actual
-eval run: no `connections` row exists for `airlines` yet, and creating one needs the sample
-database's `dp_reader`/`dp_writer` credentials, which are secrets outside what this session can
-read. WS2 is not fully closed out until a connection is registered (by you, or by whoever has
-those credentials) and the eval is run once against it.
+**airlines (test, touched once):** precision 1.0 [1.0, 1.0], recall 0.57 [0.14, 0.86], F1 0.73, 0
+false positives (4 TP, 0 FP, 3 FN) - `tests/evals/reports/ws2-relationships-airlines.json`. The
+`make seed-large` SQL-restore bug (vendor's dump always targets its own `demo` database, bare
+`DROP DATABASE demo` with no `IF EXISTS` fails on a fresh load) was fixed first, separately
+(`airlines` now loads for real, 33,121 real flight rows). The 3 misses are a documented
+naming-pattern scope limit, not a new defect: `flights(arrival_airport)/(departure_airport) ->
+airports_data(airport_code)` have zero lexical correspondence between child and parent column, no
+naming-pattern approach can find these; `tickets(book_ref) -> bookings(book_ref)` matches exactly
+but not the `_id`/`_<parent>` suffix shape the miner looks for (`book_ref` doesn't end in `_id`) -
+a real, specific widening a future variant could make, left open rather than fixed here since it
+risks reopening the coincidental-overlap problem the naming pre-filter exists to prevent.
+
+Running this eval surfaced and fixed **two previously-latent production bugs**, independent of
+this ADR's own three fixes, both in the real `core/analyzer/relationships.py`/`queries.py` code
+paths (not just the eval harness): (1) the eval harness itself passed `row_estimates={}`, so
+`BoundedQueryBuilder.plan()` never saw a real row count and `TABLESAMPLE` never actually fired on
+any prior run, including the dev-split and Chinook runs above - harmless on small tables, but on
+airlines' ~1.05M-row `ticket_flights` the resulting full-scan join exceeded the gateway's
+plan-cost cap and crashed the whole relationships step; (2) once sampling correctly triggered, it
+surfaced an invalid SQL alias order in `build_overlap_query` (`TABLESAMPLE BERNOULLI(p) AS c`,
+which Postgres rejects - the correct order is `AS c TABLESAMPLE BERNOULLI(p)`), latent because no
+database large enough to need sampling had ever gone through this query before. Both fixed and
+regression-tested (including a test that actually runs the SQL validator's parser, not just a
+string match, since a string check alone would not have caught bug 2). `mine_inferred_relationships`
+now also fails closed per-candidate on an unavoidable `QueryTooExpensive` (skip that one pair,
+don't crash the whole step) rather than losing every other candidate too.
 
 ## 4. "Explain it in 2 minutes"
 The worry was that two unrelated columns with overlapping ID ranges (like two tables both using
@@ -95,10 +108,11 @@ relationship the schema just never had a formal constraint for.
    find it?"** We can't rule it out everywhere - only report it wasn't observed on the two
    databases actually tested, and built a specific regression test (synthetic, two unrelated
    overlapping ID columns) that would fail if the loosened support floor reopened it.
-2. **"Why not also run against airlines before writing this up?"** Found and fixed a real,
-   unrelated seed-script bug to get the data loaded at all, but creating its `connections` row
-   needs credentials this session correctly doesn't have access to - documented honestly as an
-   open item rather than silently left out or worked around.
+2. **"What did running against airlines actually find that Pagila/Chinook didn't?"** Two
+   previously-latent production bugs that only a table large enough to need `TABLESAMPLE` could
+   expose: an eval-harness gap that meant sampling had never actually triggered in any prior run,
+   and an invalid SQL alias order that was only reachable once sampling did trigger. Neither was
+   visible on Pagila or Chinook, both too small to cross the sampling threshold.
 3. **"Isn't `store.manager_staff_id` actually a new false positive you're excusing?"** No - it was
    checked, not assumed: `information_schema` confirms `store` has no FK constraint on that
    column in this database copy, and the column and its semantics are real (`store(manager_staff_
@@ -128,11 +142,8 @@ relationship the schema just never had a formal constraint for.
       divide-and-conquer) beyond "BINDER is faster"
 
 ## Status
-Dev split (Pagila) and one test database (Chinook) are measured and the code is implemented.
-`airlines` data is loaded and its ground truth is ready, but scoring it needs a registered
-`connections` row, which needs credentials this session doesn't have - create one (via the web
-UI, pointing at `sample-db`'s `airlines` database) and I (or you) can run
-`uv run python -m tools.kb_eval.relationship_eval --connection-id <id> --tenant-id <id>
---ground-truth tests/evals/fixtures/airlines_ground_truth.json --label airlines` to finish this.
-SPEC-021 stays `draft` until then, and pending your review of the provisional "keep current, fix
-3 bugs" decision in ADR-014.
+All three databases (Pagila dev, Chinook test, airlines test) are measured and the code is
+implemented; WS2 is closed out. Two previously-latent production bugs found while running the
+airlines eval are fixed and regression-tested. SPEC-021 stays `draft` only pending your review of
+the provisional "keep current, fix 3 bugs" decision in ADR-014 - not because any requirement
+remains undone.

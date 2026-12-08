@@ -9,6 +9,7 @@ from core.connectors.base import (
     ColumnSnapshot,
     ForeignKeySnapshot,
     PrimaryKeySnapshot,
+    QueryTooExpensive,
     ResultSet,
     TableSnapshot,
 )
@@ -330,4 +331,84 @@ def test_build_overlap_query_aliases_child_table() -> None:
     )
     built = rel.build_overlap_query(plan, candidate)
     assert "EXISTS" in built.sql
-    assert "public.orders c" in built.sql
+    assert "public.orders AS c" in built.sql
+
+
+def test_build_overlap_query_uses_as_with_tablesample() -> None:
+    """Regression: a bare alias straight after TABLESAMPLE (`TABLESAMPLE BERNOULLI(p) c`) is valid
+    Postgres but the validator's SQL parser rejects it without an explicit `AS` - a real bug found
+    end to end, latent until a table large enough to need sampling reached this query."""
+    from core.analyzer.queries import plan_table_sampling
+    from tests.unit.analyzer.conftest import make_settings
+
+    settings = make_settings()
+    plan = plan_table_sampling(
+        "bookings.ticket_flights", estimated_rows=2_000_000, settings=settings
+    )
+    candidate = rel.InferredCandidate(
+        child_table="bookings.ticket_flights",
+        child_column="ticket_no",
+        parent_table="bookings.tickets",
+        parent_column="ticket_no",
+    )
+    built = rel.build_overlap_query(plan, candidate)
+    assert "AS c TABLESAMPLE BERNOULLI(" in built.sql
+    # The real regression: the validator's parser must accept this SQL, not just a string match.
+    from core.db_gateway.validator import validate_sql
+
+    validate_sql(
+        built.sql,
+        allowed_tables=frozenset({"bookings.ticket_flights", "bookings.tickets"}),
+        params=built.params,
+    )
+
+
+class _TooExpensiveExecutor:
+    """A `QueryExecutor` (SPEC-008 R2) whose first call raises `QueryTooExpensive`, as a real
+    database's query planner would for a large, unestimated candidate pair; later calls return a
+    fixed, passing result."""
+
+    def __init__(self, result: ResultSet) -> None:
+        self._result = result
+        self.call_count = 0
+
+    async def run_select(
+        self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
+    ) -> ResultSet:
+        self.call_count += 1
+        if self.call_count == 1:
+            raise QueryTooExpensive("plan cost exceeds the limit")
+        return self._result
+
+
+async def test_mine_inferred_relationships_skips_a_too_expensive_candidate() -> None:
+    """A real bug found end to end against airlines: without a row estimate on both sides, a
+    candidate pair's overlap check can exceed the gateway's plan-cost cap. `mine_inferred_
+    relationships` must fail closed on that one candidate (skip it, suggest nothing) rather than
+    let the exception crash the whole relationships step and lose every other candidate too."""
+    from core.analyzer.queries import BoundedQueryBuilder
+    from tests.unit.analyzer.conftest import make_settings
+
+    orders = TableSnapshot(
+        schema_name="public",
+        name="orders",
+        kind="table",
+        columns=(_col("id"), _col("customer_id")),
+        primary_key=PrimaryKeySnapshot(name="orders_pkey", columns=("id",)),
+    )
+    customers = TableSnapshot(
+        schema_name="public",
+        name="customers",
+        kind="table",
+        columns=(_col("id"),),
+        primary_key=PrimaryKeySnapshot(name="customers_pkey", columns=("id",)),
+    )
+    executor = _TooExpensiveExecutor(_result(["x"], [[1]]))
+    builder = BoundedQueryBuilder(executor=executor, settings=make_settings())
+
+    relationships = await rel.mine_inferred_relationships(
+        builder, [orders, customers], declared=[], row_estimates={}
+    )
+
+    assert relationships == []
+    assert executor.call_count == 1  # overlap check failed; parent-uniqueness check never ran

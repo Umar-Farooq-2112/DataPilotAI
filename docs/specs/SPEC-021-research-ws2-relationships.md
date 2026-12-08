@@ -17,12 +17,20 @@ Research workstream. Follows `docs/research/RESEARCH_PLAN.md` section 2. Its ADR
 [0.78, 0.97], F1 0.85, via `tools/kb_eval/relationship_eval.py`, deterministic, no LLM, zero
 cost).
 
-**Dev-split status (same day as this draft):** requirements 1-4 are implemented and re-measured -
-`tests/evals/reports/ws2-relationships-pagila-fixed.json` shows precision 0.83 [0.71, 0.93],
-recall 0.97 [0.92, 1.0], F1 0.90. See ADR-014's "Result after the fix" for two corrections to the
-original diagnosis found only by re-measuring. Requirement 5 (Chinook/airlines, test split,
-touched once) is **not yet done** - this spec stays `draft` until that run completes and the
-traceability matrix is updated with real test-split numbers.
+**Status update (2026-12-08):** requirements 1-5 are all now implemented and measured.
+Dev split - `tests/evals/reports/ws2-relationships-pagila-fixed.json`: precision 0.83
+[0.71, 0.93], recall 0.97 [0.92, 1.0], F1 0.90 (see ADR-014's "Result after the fix" for two
+corrections to the original diagnosis found only by re-measuring). Test split (touched once
+each, per requirement 5/AC5) - Chinook: `tests/evals/reports/ws2-relationships-chinook.json`,
+precision 1.0, recall 0.82 [0.55, 1.0], F1 0.90, 0 false positives. Airlines:
+`tests/evals/reports/ws2-relationships-airlines.json`, precision 1.0, recall 0.57 [0.14, 0.86],
+F1 0.73, 0 false positives (3 misses are a documented naming-pattern scope limit, not a defect -
+see ADR-014's "Airlines (test split) result"). The traceability matrix is updated with all three.
+Running the airlines eval also surfaced and fixed 2 previously-latent production bugs in
+`core/analyzer/relationships.py`/`core/analyzer/queries.py` (TABLESAMPLE never actually
+triggering, then an invalid alias order once it did), both regression-tested - see ADR-014.
+This spec stays `draft` pending the owner's review (provisional, written in their absence), not
+because any requirement remains undone.
 
 ## Goal
 Fix the three specific, measured defects in relationship inference - a view mistaken for a
