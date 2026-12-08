@@ -354,7 +354,7 @@ async def _mine_single_column_rules(
 
     for unique_candidate in miners.candidates_unique(table, profile):
         result = await builder.run(miners.build_unique_check_query(plan, unique_candidate))
-        rule = miners.evaluate_unique(unique_candidate, result)
+        rule = miners.evaluate_unique(unique_candidate, result, approximate=plan.approximate)
         if rule is not None:
             found.append(rule)
 

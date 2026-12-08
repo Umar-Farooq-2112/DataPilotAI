@@ -23,8 +23,9 @@ Measures:
    a full scan which catches it on every run (deterministic, p=1.0 by construction - COUNT(DISTINCT)
    over the whole table always finds the duplicate).
 3. Whether `evaluate_unique`'s `RuleEvidence` actually flags a sampled-table rule as `approximate`
-   (it is read directly from `core/analyzer/rules/models.py`: `RuleEvidence.approximate` defaults to
-   `False`, and `evaluate_unique` never passes `approximate=` - confirmed below).
+   (originally found to be a real gap - `evaluate_unique` never passed `approximate=` - fixed per
+   ADR-015, `docs/adr/ADR-015-ws1-approximate-unique-rules.md`: a sampled-table rule is now
+   `evidence.approximate=True` and `soft=True`, with reduced confidence, confirmed below).
 
 Needs Docker (testcontainers), same pattern as `tests/evals/test_rule_mining.py` and
 `tests/evals/test_trends_eval.py`. Zero LLM cost - no `core/llm_gateway` call anywhere in this file.
@@ -230,24 +231,30 @@ async def test_sampling_distinct_count_and_uniqueness(
     full_unique_row = _row_dict(full_unique_result)
     full_violations = int(full_unique_row["total"]) - int(full_unique_row["distinct_count"])
     assert full_violations == 1  # the full scan always catches the one planted duplicate pair
-    full_scan_rule = miners.evaluate_unique(unique_candidate, full_unique_result)
+    full_scan_rule = miners.evaluate_unique(
+        unique_candidate, full_unique_result, approximate=full_plan.approximate
+    )
     assert full_scan_rule is None  # correctly refuses to claim uniqueness
 
     missed_count = 0
     caught_count = 0
     missed_rule_was_flagged_approximate: bool | None = None
+    missed_rule_was_soft: bool | None = None
     for _ in range(UNIQUE_CHECK_TRIALS):
         sampled_unique_result = await sampled_builder.run(
             miners.build_unique_check_query(sampled_plan, unique_candidate)
         )
         row = _row_dict(sampled_unique_result)
         violations = int(row["total"]) - int(row["distinct_count"])
-        rule = miners.evaluate_unique(unique_candidate, sampled_unique_result)
+        rule = miners.evaluate_unique(
+            unique_candidate, sampled_unique_result, approximate=sampled_plan.approximate
+        )
         if violations == 0:
             missed_count += 1
             assert rule is not None  # sample saw no duplicates -> "unique" is (falsely) suggested
             if missed_rule_was_flagged_approximate is None:
                 missed_rule_was_flagged_approximate = rule.evidence.approximate
+                missed_rule_was_soft = rule.soft
         else:
             caught_count += 1
             assert rule is None
@@ -257,18 +264,19 @@ async def test_sampling_distinct_count_and_uniqueness(
     # so P(miss) ~= 99%; asserting >=80% keeps this non-flaky (binomial tail at true p=1% catching
     # >=20% of 30 trials is negligible) while still being a real, falsifiable measurement.
     assert miss_rate >= 0.8, f"expected sampling to usually miss the duplicate, got {miss_rate}"
-    assert missed_rule_was_flagged_approximate is False, (
-        "a 'unique' rule mined from a sampled (approximate) table should be flagged approximate "
-        "in its RuleEvidence, but evaluate_unique never sets it - this assertion documents that "
-        "gap rather than hiding it"
-    )
+    # ADR-015 (fixed): a 'unique' rule mined from a sampled (approximate) table is now correctly
+    # flagged `evidence.approximate=True` and `soft=True` - never silently indistinguishable from a
+    # full-scan-proven one, even though the sample still (unavoidably) missed the real duplicate.
+    assert missed_rule_was_flagged_approximate is True
+    assert missed_rule_was_soft is True
 
-    # ---- 3. Does production code gate `unique` candidates on `profile.approximate`? ----------
-    # `core/analyzer/nodes.py::_mine_single_column_rules` calls `miners.candidates_unique` and runs
-    # `build_unique_check_query`/`evaluate_unique` unconditionally - it never checks
-    # `profile.approximate` before attempting a `unique` rule, so this failure mode is reachable in
-    # production exactly as reproduced above, not merely hypothetical.
-    rules_produced_gate_on_approximate = False  # confirmed False by reading nodes.py; see handoff
+    # ---- 3. Does production code thread the sampling flag into `unique` evaluation? ----------
+    # `core/analyzer/nodes.py::_mine_single_column_rules` calls `miners.candidates_unique` and now
+    # passes `approximate=plan.approximate` into `evaluate_unique` (ADR-015 fix) - it still attempts
+    # a `unique` candidate on an approximate table (by design: still propose the rule, just marked
+    # soft/lower-confidence, not skip it outright), but the resulting evidence is no longer
+    # mislabeled as full-scan-proven.
+    production_threads_approximate_flag = True  # confirmed by reading nodes.py post-fix (ADR-015)
 
     report = {
         "table": TABLE,
@@ -292,7 +300,10 @@ async def test_sampling_distinct_count_and_uniqueness(
             "sampled_trials_caught_duplicate": caught_count,
             "sampled_miss_rate": miss_rate,
             "missed_rule_evidence_approximate_flag": missed_rule_was_flagged_approximate,
-            "production_gates_unique_on_profile_approximate": rules_produced_gate_on_approximate,
+            "missed_rule_was_soft": missed_rule_was_soft,
+            "production_threads_approximate_flag_into_evaluate_unique": (
+                production_threads_approximate_flag
+            ),
         },
         "result": "pass",
     }

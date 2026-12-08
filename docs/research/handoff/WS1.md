@@ -2,13 +2,19 @@
 status: draft
 owner: research
 last_reviewed: 2026-12-08
-purpose: WS1 handoff - first baseline measurement of TABLESAMPLE-based profiling (not a full
-  workstream closeout; no ADR or fix yet).
+purpose: WS1 handoff - baseline measurement of TABLESAMPLE-based profiling, plus the same-day
+  approximate-unique-rule fix (ADR-015).
 ---
-# WS1 handoff: profiling and sampling - first baseline
+# WS1 handoff: profiling and sampling - baseline, plus the approximate-unique-rule fix
 
-**Status up front:** this covers the baseline-measurement stage only (primer -> papers -> baseline
-run, per `RESEARCH_PLAN.md` section 2) - not an ADR, not a fix. Pagila (the dev database) has no
+**Update (same day, owner-approved "whatever required"):** the gap found in section 3 below
+(`evaluate_unique` never flagging `RuleEvidence.approximate`) has been fixed, per
+`docs/adr/ADR-015-ws1-approximate-unique-rules.md` - see section 8. The baseline measurement below
+is unchanged and still the pre-fix record of what was found.
+
+**Status up front:** this covers the baseline-measurement stage (primer -> papers -> baseline
+run, per `RESEARCH_PLAN.md` section 2), now followed by a same-day fix (section 8) with its own ADR.
+Pagila (the dev database) has no
 table anywhere near `ANALYZER_FULL_SCAN_MAX_ROWS` (1,000,000), so `TABLESAMPLE` never actually fires
 there; per the owner-delegated scope decision recorded at the bottom of
 `docs/research/primers/WS1-sampling.md` (2026-12-08), this baseline forces sampling on a planted
@@ -136,13 +142,43 @@ is used, but that its uncertainty isn't being communicated downstream.
       would matter for a customer's live database, as opposed to this one-time planted table that
       was `ANALYZE`d immediately after loading.
 
+## 8. Fix (same day, ADR-015)
+
+The gap in section 3 is now fixed. `evaluate_unique` (`core/analyzer/rules/miners.py`) takes a new
+`approximate: bool = False` keyword; `core/analyzer/nodes.py`'s `_mine_single_column_rules` now
+passes `approximate=plan.approximate` at its one call site. When `approximate=True` and no
+violation is found (the only path to a `unique` rule), the result is still proposed (never silently
+dropped - a human may still want to confirm it) but:
+- `evidence.approximate = True` (previously always `False`, the bug).
+- `soft = True` (previously always `False` for `unique`).
+- `confidence` is halved (`UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY = 0.5`), a declared first guess,
+  not a measured-optimal value (flagged as such in the ADR).
+
+Alternatives considered and rejected: doing nothing (this is the bug), and skipping `unique`
+candidates entirely on approximate tables (would throw away real signal a reviewer might want to
+see). Full reasoning in `docs/adr/ADR-015-ws1-approximate-unique-rules.md`.
+
+**Re-verified real-run confirmation:** `tests/evals/test_sampling_eval.py` was updated to assert the
+fixed behavior instead of merely documenting the gap - re-run for real
+(`uv run pytest tests/evals/test_sampling_eval.py -v`, 2026-12-08): still 1 passed, still 100%
+sampled-miss-rate on the planted duplicate (sampling still can't catch what it doesn't see - the fix
+doesn't and can't change *that*), but now `missed_rule_was_flagged_approximate is True` and
+`missed_rule_was_soft is True` on every one of the 30 trials, where before both were `False`. 1
+existing unit test gained a trivial `import pytest` fix needed for its own new assertions; no other
+test or caller's behavior changed (`evaluate_unique`'s new parameter defaults to `False`, preserving
+every existing full-scan caller's exact prior output).
+
+Updated: the "Decision" column of the "Profiling" row in `docs/research/RESEARCH_PLAN.md`'s
+traceability matrix (section 7) now names this fix instead of "TBD."
+
 ## Status
 Baseline measurement complete and real (not simulated) on one planted table: distinct-count
 estimation error (89.3% sampled vs. 0% for `pg_stats` on this data) and false-"unique" rate under
 sampling (100% miss rate across 30 trials vs. a full scan's deterministic catch) are both measured
-and reported in `tests/evals/reports/ws1-sampling.json`. A real, pre-existing gap was found and
-documented (not fixed): `evaluate_unique` never flags its `RuleEvidence.approximate`, and
-`core/analyzer/nodes.py` never gates a `unique` candidate on `profile.approximate`, so a sampled
-table can produce a confidently-wrong "unique" rule indistinguishable from an exact one. No ADR
-yet - the candidate upgrades (`pg_stats` reuse, exact-verification-before-confirming, error bars)
-still need to be compared with their own cost/complexity tradeoffs before a decision is made.
+and reported in `tests/evals/reports/ws1-sampling.json`. The gap found while measuring this -
+`evaluate_unique` never flagging `RuleEvidence.approximate`, `core/analyzer/nodes.py` never gating a
+`unique` candidate on `profile.approximate` - is now **fixed** (section 8, ADR-015), re-verified by
+re-running the same real eval against the fixed code. The distinct-count-estimation candidate
+upgrades (`pg_stats` reuse as the primary estimator, error bars) remain open, not yet compared with
+their own cost/complexity tradeoffs - a separate, still-undecided question from the uniqueness fix
+above.

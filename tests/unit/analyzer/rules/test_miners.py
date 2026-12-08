@@ -4,6 +4,8 @@ Store's own decoys/constants (R7 AC7) and declared-constraint exclusion (R7 AC8)
 
 from __future__ import annotations
 
+import pytest
+
 from core.analyzer.profiling import ColumnProfile, TableProfile, TopValue
 from core.analyzer.queries import plan_table_sampling
 from core.analyzer.rules import miners
@@ -321,12 +323,32 @@ def test_evaluate_unique_passes_when_distinct_equals_total() -> None:
     rule = miners.evaluate_unique(candidate, result)
     assert rule is not None
     assert rule.params == {"columns": ["email"]}
+    # Full (non-approximate) scan: existing hard-constraint behavior preserved (ADR-015).
+    assert rule.evidence.approximate is False
+    assert rule.soft is False
+    assert rule.confidence == miners.confidence_from_evidence(rule.evidence)
 
 
 def test_evaluate_unique_fails_when_duplicates_exist() -> None:
     candidate = miners.UniqueCandidate(table="public.customers", columns=["email"])
     result = _result(["total", "distinct_count"], [[500, 498]])
     assert miners.evaluate_unique(candidate, result) is None
+
+
+def test_evaluate_unique_on_sampled_table_is_soft_and_flagged_approximate() -> None:
+    """ADR-015: a sampled table's 'no duplicate found' is weak evidence - the rule is still
+    proposed (not silently dropped) but marked soft/approximate with a reduced confidence."""
+    candidate = miners.UniqueCandidate(table="public.customers", columns=["email"])
+    result = _result(["total", "distinct_count"], [[500, 500]])
+    full_rule = miners.evaluate_unique(candidate, result, approximate=False)
+    sampled_rule = miners.evaluate_unique(candidate, result, approximate=True)
+    assert full_rule is not None and sampled_rule is not None
+    assert sampled_rule.evidence.approximate is True
+    assert sampled_rule.soft is True
+    assert sampled_rule.confidence < full_rule.confidence
+    assert sampled_rule.confidence == pytest.approx(
+        full_rule.confidence * miners.UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY
+    )
 
 
 # ---- not_null ------------------------------------------------------------------------------

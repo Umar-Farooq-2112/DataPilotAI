@@ -25,6 +25,13 @@ MIN_SUPPORT = 100
 MAX_VIOLATION_RATE = 0.005  # 0.5%
 MAX_SAMPLE_VIOLATIONS = 5
 
+# ADR-015: a `unique` rule mined from a sampled (approximate) table is weak evidence - Bernoulli
+# sampling can only ever fail to find a duplicate that's really there (WS1 measured a 100% miss
+# rate across 30 trials at 10% sampling), never wrongly invent one. Still propose the rule (so a
+# human sees it in the confirm/edit/reject workflow) but halve its confidence and mark it soft, so
+# it's never treated as a full-scan-verified hard constraint without review.
+UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY = 0.5
+
 _MONEY_SEMANTIC_HINTS = ("money", "quantity", "percentage")
 _FREE_TEXT_HINTS = ("notes", "description", "comment", "bio", "address")
 
@@ -316,7 +323,16 @@ def build_unique_check_query(plan: TableSamplingPlan, candidate: UniqueCandidate
     )
 
 
-def evaluate_unique(candidate: UniqueCandidate, result: ResultSet) -> MinedRule | None:
+def evaluate_unique(
+    candidate: UniqueCandidate, result: ResultSet, *, approximate: bool = False
+) -> MinedRule | None:
+    """`approximate` is the sampling plan's own flag (`TableSamplingPlan.approximate` /
+    `TableProfile.approximate`) for the table this check ran against. "No duplicate found" on a
+    Bernoulli sample is weak evidence of uniqueness (ADR-015) - unlike `violations > 0`, which is
+    conclusive either way, a sample that finds nothing wrong can still be hiding a real duplicate
+    elsewhere in the table. The rule is still proposed (never silently dropped), but marked `soft`
+    and `evidence.approximate=True` with a reduced confidence, so a human reviews it before it is
+    ever treated as a full-scan-verified hard constraint."""
     row = _row_dicts(result)[0] if result.rows else {"total": 0, "distinct_count": 0}
     total = int(row.get("total") or 0)
     distinct = int(row.get("distinct_count") or 0)
@@ -325,15 +341,20 @@ def evaluate_unique(candidate: UniqueCandidate, result: ResultSet) -> MinedRule 
     violations = max(0, total - distinct)
     if violations > 0:
         return None  # not unique on this sample: not suggested
-    evidence = RuleEvidence(support=total, violations=0, violation_rate=0.0, checked_at=_now())
+    evidence = RuleEvidence(
+        support=total, violations=0, violation_rate=0.0, checked_at=_now(), approximate=approximate
+    )
+    confidence = confidence_from_evidence(evidence)
+    if approximate:
+        confidence *= UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY
     return MinedRule(
         type="unique",
         table=candidate.table,
         columns=candidate.columns,
         params={"columns": candidate.columns},
-        soft=False,
+        soft=approximate,
         evidence=evidence,
-        confidence=confidence_from_evidence(evidence),
+        confidence=confidence,
     )
 
 
@@ -913,6 +934,7 @@ def evaluate_column_comparison(
 __all__ = [
     "MIN_SUPPORT",
     "MAX_VIOLATION_RATE",
+    "UNIQUE_APPROXIMATE_CONFIDENCE_PENALTY",
     "AllowedValuesCandidate",
     "candidates_allowed_values",
     "build_allowed_values_split_query",
