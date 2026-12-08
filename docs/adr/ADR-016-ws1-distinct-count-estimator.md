@@ -93,6 +93,14 @@ consumer can see which estimator actually produced the number, in addition to th
   `tests/fixtures/sql/allowed.json` (the two safe queries) and `rejected.json` (an unsafe-column
   query, a query joining a stats view with a customer table) so the corpus documents and
   regression-tests the boundary.
+- **A real gap found in review, same day, and fixed before merge:** the column allow-list loop
+  walked `exp.Column` nodes, but `SELECT *` parses to a separate `exp.Star` node that produces no
+  `exp.Column` at all - so `SELECT * FROM pg_catalog.pg_stats WHERE tablename = :t` sailed through
+  the allow-list untouched and would have returned every column, including the exact
+  `most_common_vals`/`histogram_bounds` leak this exception exists to prevent. Fixed by explicitly
+  rejecting `exp.Star` against either stats view before the per-column check runs; a new
+  `pg_stats_select_star_leaks_most_common_vals` case in `tests/fixtures/sql/rejected.json`
+  regression-tests it.
 - `estimate_distinct_from_pg_stats`: converts `pg_stats.n_distinct`'s dual representation
   (absolute count when positive, `-(distinct/total)` when negative, for near-unique columns) to
   an absolute estimate - same conversion the eval script already did inline.

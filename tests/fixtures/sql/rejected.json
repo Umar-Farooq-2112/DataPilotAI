@@ -240,6 +240,15 @@
     "code": "column_not_allowed"
   },
   {
+    "name": "pg_stats_select_star_leaks_most_common_vals",
+    "sql": "SELECT * FROM pg_catalog.pg_stats WHERE schemaname = :schema AND tablename = :table",
+    "params": {
+      "schema": "public",
+      "table": "customer"
+    },
+    "code": "column_not_allowed"
+  },
+  {
     "name": "pg_stats_joined_with_customer_table",
     "sql": "SELECT s.n_distinct FROM pg_catalog.pg_stats s JOIN customer c ON c.customer_id::text = s.attname",
     "code": "table_not_allowed"

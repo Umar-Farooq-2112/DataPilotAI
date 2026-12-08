@@ -374,6 +374,14 @@ def _reject_unsafe_stats_view_query(tree: exp.Query) -> None:
         )
     view_name = _fold_identifier(stats_tables[0].this).lower()
     safe_columns = _SYSTEM_STATS_VIEWS[view_name]
+    if tree.find(exp.Star) is not None:
+        # `SELECT *` produces no `exp.Column` node for the loop below to check - it would
+        # otherwise sail through this allow-list entirely and return every column, including
+        # `most_common_vals`/`histogram_bounds` (real excerpted customer values), the exact leak
+        # this function exists to prevent.
+        raise SqlRejected(
+            COLUMN_NOT_ALLOWED, f"SELECT * is not allowed against {view_name}; name columns"
+        )
     for column in tree.find_all(exp.Column):
         if column.name.lower() not in safe_columns:
             raise SqlRejected(
