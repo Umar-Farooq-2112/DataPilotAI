@@ -66,8 +66,10 @@ supplement but must be checked against human labels") exists specifically becaus
 
 ## Scope note (before any implementation)
 This workstream's "downstream text-to-SQL" eval needs BIRD-subset data and ColSQL's gold
-descriptions - external downloads, not yet fetched - and the payload-ablation step means multiple
-real LLM calls per table per variant, which is a real-budget decision each time (as WS0's
-`EVAL_BUDGET_USD`/provider guard already enforce). Both are owner-level decisions (how large a
-BIRD subset, what budget) better made with you present than guessed at while you're away - this
-primer and the verified paper notes are intentionally as far as this went without you.
+descriptions, and the payload-ablation step means multiple real LLM calls per table per variant,
+a real-budget decision each time (as WS0's `EVAL_BUDGET_USD`/provider guard already enforce). Both
+were owner-level decisions (how large a BIRD subset, what budget) - resolved 2026-12-08: BIRD's
+own "mini_dev" subset (11 real databases, officially curated by the BIRD team, PostgreSQL-native)
+and a $5 eval budget. See `docs/research/handoff/WS3.md` for the first real baseline run
+this unlocked - a correctness check of the *current* system on real data, not yet the payload
+ablation or the ColSQL/downstream-accuracy comparison, which remain separate, larger next steps.

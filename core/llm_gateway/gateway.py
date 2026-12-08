@@ -371,6 +371,15 @@ class LLMGateway:
             if not errors:
                 return current_response.model_copy(update={"parsed": data})
             if attempts_left <= 0:
+                # Without this, `StructuredOutputFailed` gives no insight into why validation
+                # failed - a real observability gap found end to end while diagnosing a real
+                # failure against gpt-5-mini. Text is truncated (never logged in full: it's model
+                # output, which can echo back customer data from the prompt).
+                logger.warning(
+                    f"structured_output_failed provider_kind={provider_kind} "
+                    f"model={candidate.model} errors={errors} "
+                    f"text_snippet={text[:500]!r}"
+                )
                 return None
             attempts_left -= 1
             new_messages = [

@@ -30,12 +30,46 @@ from core.common.secrets import LocalFileSecretsStore, SecretsStore
 from core.common.settings import Settings, get_settings
 from core.common.tenancy import tenant_context
 from core.db_gateway.gateway import GatewayQueryExecutor, allowed_tables_from_row, get_connection
-from core.engine.llmcontext import EngineLlmContext
+from core.engine import models as _engine_models  # noqa: F401 (registers `steps` for cost_entries' FK)
 from core.llm_gateway.gateway import LLMGateway
+from core.llm_gateway.types import CallContext, GenerateRequest, Message, TextPart
 from tools.kb_eval.budget_guard import check_budget
 from tools.kb_eval.relationship_eval import load_tables
 
 REPORTS_DIR = Path("tests/evals/reports")
+
+
+class _EvalLlmContext:
+    """Like `core.engine.llmcontext.EngineLlmContext`, but for a call made outside any real
+    engine run: `run_id`/`step_id` are `None` (both nullable, `ON DELETE SET NULL`, on
+    `cost_entries` - `EngineLlmContext` itself keeps them required since the engine always has a
+    real run/step, so this script doesn't reuse or loosen that class)."""
+
+    def __init__(self, gateway: LLMGateway, tenant_id: str) -> None:
+        self._gateway = gateway
+        self._tenant_id = tenant_id
+
+    async def generate(
+        self,
+        tier: str,
+        *,
+        prompt: str,
+        response_schema: dict[str, Any] | None,
+        max_output_tokens: int,
+        purpose: str = "kb_eval",
+    ) -> dict[str, Any]:
+        request = GenerateRequest(
+            model="",
+            messages=[Message(role="user", content=[TextPart(text=prompt)])],
+            max_output_tokens=max_output_tokens,
+            response_schema=response_schema,
+            context=CallContext(tenant_id=self._tenant_id, purpose=purpose),
+        )
+        response = await self._gateway.generate(tier, request)  # type: ignore[arg-type]
+        return {
+            "output": response.parsed if response.parsed is not None else {"text": response.text},
+            "usage": response.usage.model_dump(),
+        }
 
 
 def rough_token_estimate(num_tables: int) -> int:
@@ -48,7 +82,7 @@ async def run_meanings_baseline(
     session: AsyncSession,
     secrets: SecretsStore,
     settings: Settings,
-    llm: EngineLlmContext,
+    llm: _EvalLlmContext,
     connection_id: str,
     *,
     sample_policy: SamplePolicy,
@@ -142,9 +176,7 @@ async def _amain(args: argparse.Namespace) -> int:
 
         gateway = get_gateway()
 
-    llm = EngineLlmContext(
-        gateway=gateway, tenant_id=args.tenant_id, run_id="kb_eval", step_id="kb_eval"
-    )
+    llm = _EvalLlmContext(gateway=gateway, tenant_id=args.tenant_id)
 
     with tenant_context(args.tenant_id):
         async with run_session_factory() as session:
