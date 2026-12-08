@@ -429,15 +429,10 @@ _TO_STATUS_HINTS = ("to_status", "new_status", "status_to")
 def detect_status_transition_candidates(
     tables: list[TableSnapshot], profiles_by_table: dict[str, TableProfile]
 ) -> list[StatusTransitionCandidate]:
-    """Shape (a) only (R7): a dedicated history/audit table with `from`/`to` status columns, a
-    time column and a single-column foreign key to the entity table, whose own profile names a
+    """Shape (a) (R7): a dedicated history/audit table with `from`/`to` status columns, a time
+    column and a single-column foreign key to the entity table, whose own profile names a
     status-like column as the target. Shape (b) (a single status column, transitions derived with
-    `LAG`) is not implemented.
-
-    shortcut: shape (b) (single status column + LAG-derived transitions) is not implemented, only
-    shape (a) (dedicated from/to history table); upgrade when a real database needs shape (b) to
-    get a status_transition rule at all.
-    """
+    `LAG`) is `detect_status_transition_lag_candidates` below (WS4 Part A)."""
     candidates: list[StatusTransitionCandidate] = []
     for table in tables:
         name = table.name.lower()
@@ -469,6 +464,126 @@ def detect_status_transition_candidates(
             )
         )
     return candidates
+
+
+@dataclass(frozen=True)
+class StatusTransitionLagCandidate:
+    """Shape (b) (WS4 Part A): a log/history/audit-named table that records a single status value
+    per row (not an explicit from/to pair) alongside a timestamp and a single-column FK to its
+    entity table. The data itself never states a transition directly, so one must be derived with
+    `LAG(status) OVER (PARTITION BY entity_column ORDER BY time_column)` - the previous row's
+    status for the same entity is the "from", the current row's is the "to"."""
+
+    history_table: str
+    entity_column: str
+    time_column: str
+    status_column: str
+    target_table: str
+    target_column: str
+
+
+def detect_status_transition_lag_candidates(
+    tables: list[TableSnapshot], profiles_by_table: dict[str, TableProfile]
+) -> list[StatusTransitionLagCandidate]:
+    """Mirrors `detect_status_transition_candidates`'s shape (a) loop exactly, but looks for ONE
+    status-like column instead of a `from`/`to` pair. A table already matched by shape (a) (it
+    declares both a from and a to column) is skipped here - shape (a)'s explicit pair is strictly
+    better evidence than a `LAG`-derived guess over the same data."""
+    candidates: list[StatusTransitionLagCandidate] = []
+    for table in tables:
+        name = table.name.lower()
+        if "history" not in name and "log" not in name and "audit" not in name:
+            continue
+        cols = {c.name.lower(): c.name for c in table.columns}
+        has_from = any(k in cols for k in _FROM_STATUS_HINTS)
+        has_to = any(k in cols for k in _TO_STATUS_HINTS)
+        if has_from and has_to:
+            continue  # shape (a) already covers this table
+        profile = profiles_by_table.get(table.qualified_name)
+        if profile is None or not profile.candidate_status_columns:
+            continue
+        time_col = profile.candidate_timestamp_column
+        entity_fk = next((fk for fk in table.foreign_keys if len(fk.columns) == 1), None)
+        if time_col is None or entity_fk is None:
+            continue
+        target_table = f"{entity_fk.referenced_schema}.{entity_fk.referenced_table}"
+        target_profile = profiles_by_table.get(target_table)
+        if target_profile is None or not target_profile.candidate_status_columns:
+            continue
+        candidates.append(
+            StatusTransitionLagCandidate(
+                history_table=table.qualified_name,
+                entity_column=entity_fk.columns[0],
+                time_column=time_col,
+                status_column=profile.candidate_status_columns[0],
+                target_table=target_table,
+                target_column=target_profile.candidate_status_columns[0],
+            )
+        )
+    return candidates
+
+
+def build_status_transition_lag_query(
+    plan: TableSamplingPlan, candidate: StatusTransitionLagCandidate
+) -> Any:
+    status_q = f'"{candidate.status_column}"'
+    time_q = f'"{candidate.time_column}"'
+    entity_q = f'"{candidate.entity_column}"'
+    # `raw_query` (R2's escape hatch): a window function over a subquery doesn't fit
+    # `select_from`'s single-GROUP-BY shape.
+    sql = (
+        f"SELECT prev_status AS from_status, status AS to_status, "
+        f"count(*) AS transition_count FROM ("
+        f"SELECT {status_q} AS status, "
+        f"LAG({status_q}) OVER (PARTITION BY {entity_q} ORDER BY {time_q}) AS prev_status "
+        f"FROM {plan.source_sql}"
+        f") lagged WHERE prev_status IS NOT NULL AND prev_status <> status "
+        f"GROUP BY prev_status, status ORDER BY transition_count DESC LIMIT 200"
+    )
+    return raw_query(sql, approximate=plan.approximate)
+
+
+def evaluate_status_transition_lag(
+    candidate: StatusTransitionLagCandidate, result: ResultSet
+) -> MinedRule | None:
+    rows = _row_dicts(result)
+    total = sum(int(r["transition_count"]) for r in rows)
+    if total < MIN_SUPPORT:
+        return None
+    threshold = max(5, total * 0.001)
+    allowed = [
+        (r["from_status"], r["to_status"]) for r in rows if int(r["transition_count"]) >= threshold
+    ]
+    if not allowed:
+        return None
+    violations = sum(
+        int(r["transition_count"])
+        for r in rows
+        if (r["from_status"], r["to_status"]) not in allowed
+    )
+    violation_rate = violations / total if total else 0.0
+    evidence = RuleEvidence(
+        support=total, violations=violations, violation_rate=violation_rate, checked_at=_now()
+    )
+    params = {
+        "history": {
+            "table": candidate.history_table,
+            "entity_column": candidate.entity_column,
+            "time_column": candidate.time_column,
+            "status_column": candidate.status_column,
+        },
+        "target": {"table": candidate.target_table, "column": candidate.target_column},
+        "allowed": [list(t) for t in allowed],
+    }
+    return MinedRule(
+        type="status_transition",
+        table=candidate.target_table,
+        columns=[candidate.target_column],
+        params=params,
+        soft=violations > 0,
+        evidence=evidence,
+        confidence=confidence_from_evidence(evidence),
+    )
 
 
 def build_status_transition_query(
@@ -816,8 +931,13 @@ __all__ = [
     "build_not_null_check_query",
     "evaluate_not_null",
     "StatusTransitionCandidate",
+    "detect_status_transition_candidates",
     "build_status_transition_query",
     "evaluate_status_transition",
+    "StatusTransitionLagCandidate",
+    "detect_status_transition_lag_candidates",
+    "build_status_transition_lag_query",
+    "evaluate_status_transition_lag",
     "ColumnComparisonCandidate",
     "build_column_comparison_query",
     "fetch_column_comparison_violations",

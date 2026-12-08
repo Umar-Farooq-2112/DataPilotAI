@@ -9,8 +9,16 @@ rules with the generator's `ground_truth.json`, and asserts the gates:
 - rule 5 (`payments.amount` vs the order total) is reported `soft: true` with its violation count
 
 A per-rule-type precision/recall report is written to `tests/evals/reports/rule_mining.json`
-(AC2). Needs Docker (testcontainers); this environment could not run it (`docker-py` cannot reach
-the daemon here) - verified instead to import, typecheck and `pytest --collect-only` cleanly.
+(AC2). Needs Docker (testcontainers).
+
+WS4 Part A also wires `status_transition` shape (b) (single status column + `LAG`-derived
+transitions, `core/analyzer/rules/miners.py`'s `detect_status_transition_lag_candidates`) into the
+same pipeline, so its real rule count on the Store is measured (see
+`status_transition_shape_b_rules_found` in the written report), not assumed.
+
+WS4 Part B (`test_rule_ranking_signal_comparison`) reuses the same mined rules to run a
+deterministic ranking-signal comparison (`tools/kb_eval/rule_ranking.py`), written to
+`tests/evals/reports/rule_ranking_signals.json`.
 """
 
 from __future__ import annotations
@@ -38,6 +46,7 @@ from core.connectors.postgres.pool import PoolRegistry
 from core.db_gateway.validator import validate_sql
 from tests.conftest import DEFAULT_ENV
 from tools.datapilot_store import generate as store
+from tools.kb_eval.rule_ranking import RankedItem, compare_ranking_signals
 
 ADMIN_USER = "dp_admin"
 ADMIN_PASSWORD = "admin-pw"
@@ -172,7 +181,9 @@ async def _mine_table_rules(
     return await _mine_single_column_rules(builder, table, profile, _semantic_type_hints(profile))
 
 
-async def _run_analyzer(container: PostgresContainer, registry: PoolRegistry) -> list[MinedRule]:
+async def _run_analyzer(
+    container: PostgresContainer, registry: PoolRegistry
+) -> tuple[list[MinedRule], dict[str, profiling.TableProfile]]:
     host, port = _host_port(container)
     config = PostgresConnectionConfig(
         connection_id="conn_eval",
@@ -220,6 +231,24 @@ async def _run_analyzer(container: PostgresContainer, registry: PoolRegistry) ->
         if rule is not None:
             all_rules.append(rule)
 
+    # WS4 Part A: status_transition shape (b), single status column + LAG-derived transitions.
+    # The Datapilot Store has no shape-(b)-eligible table today (every status column it generates
+    # has a dedicated from/to history table - see the handoff note) so this is expected to find
+    # nothing on the Store; it is wired in so the real count is measured, not assumed.
+    for lag_candidate in miners.detect_status_transition_lag_candidates(
+        list(snapshot.tables), profiles
+    ):
+        history_profile = profiles.get(lag_candidate.history_table)
+        if history_profile is None:
+            continue
+        plan = builder.plan(
+            lag_candidate.history_table, estimated_rows=history_profile.estimated_rows
+        )
+        result = await builder.run(miners.build_status_transition_lag_query(plan, lag_candidate))
+        rule = miners.evaluate_status_transition_lag(lag_candidate, result)
+        if rule is not None:
+            all_rules.append(rule)
+
     for cross_candidate in miners.candidates_cross_table_comparison(
         list(snapshot.tables), all_relationships, profiles
     ):
@@ -232,7 +261,7 @@ async def _run_analyzer(container: PostgresContainer, registry: PoolRegistry) ->
         if rule is not None:
             all_rules.append(rule)
 
-    return all_rules
+    return all_rules, profiles
 
 
 def _matches(gt_rule: dict[str, Any], mined: MinedRule) -> bool:
@@ -266,6 +295,13 @@ def _score(ground_truth: dict[str, Any], mined_rules: list[MinedRule]) -> dict[s
             for rule_type, bucket in by_type.items()
         },
         "mined_rule_count": len(mined_rules),
+        # WS4 Part A: how many status_transition rules came from shape (b) (LAG-derived, a
+        # "status_column" key in params.history) vs shape (a) (an explicit from/to pair).
+        "status_transition_shape_b_rules_found": sum(
+            1
+            for m in mined_rules
+            if m.type == "status_transition" and m.params.get("history", {}).get("status_column")
+        ),
     }
     return report
 
@@ -274,7 +310,7 @@ async def test_rule_mining_precision_recall(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:
     ground_truth = store.generate(seed=SEED, scale=SCALE).ground_truth
-    mined_rules = await _run_analyzer(db_env, registry)
+    mined_rules, _profiles = await _run_analyzer(db_env, registry)
 
     report = _score(ground_truth, mined_rules)
     report_path = Path("tests/evals/reports/rule_mining.json")
@@ -312,6 +348,64 @@ async def test_rule_mining_precision_recall(
     assert any(r.soft and r.evidence.violations > 0 for r in rule5_mined), (
         "rule 5 must be soft with its violation evidence, never a hard rule"
     )
+
+
+def _ranked_items(
+    ground_truth: dict[str, Any],
+    mined_rules: list[MinedRule],
+    profiles: dict[str, profiling.TableProfile],
+) -> list[RankedItem]:
+    items = []
+    for i, rule in enumerate(mined_rules):
+        table_profile = profiles.get(rule.table)
+        estimated_rows = table_profile.estimated_rows if table_profile else 0
+        coverage = (rule.evidence.support / estimated_rows) if estimated_rows else 0.0
+        matches = any(_matches(gt, rule) for gt in ground_truth["rules"])
+        items.append(
+            RankedItem(
+                key=f"{rule.type}:{rule.table}:{','.join(rule.columns)}#{i}",
+                support=float(rule.evidence.support),
+                succinctness=1.0 / len(rule.columns) if rule.columns else 0.0,
+                coverage=coverage,
+                violation_rate=rule.evidence.violation_rate,
+                matches_ground_truth=matches,
+            )
+        )
+    return items
+
+
+async def test_rule_ranking_signal_comparison(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    """WS4 Part B: for each of support/succinctness/coverage/violation-rate, does sorting the
+    Store's mined rules by that signal alone put the ground-truth-matching rules ahead of the
+    rest? A deterministic, code-only comparison - explicitly NOT a claim about what a human
+    reviewer would prefer (that needs the owner's own 100-rule labeled sample, out of scope here,
+    see `docs/research/handoff/WS4.md`)."""
+    ground_truth = store.generate(seed=SEED, scale=SCALE).ground_truth
+    mined_rules, profiles = await _run_analyzer(db_env, registry)
+
+    items = _ranked_items(ground_truth, mined_rules, profiles)
+    rankings = compare_ranking_signals(items)
+
+    report = {
+        "seed": SEED,
+        "scale": SCALE,
+        "n_mined_rules": len(mined_rules),
+        "n_ground_truth_matches": sum(1 for item in items if item.matches_ground_truth),
+        "rankings": [r.model_dump() for r in rankings],
+    }
+    report_path = Path("tests/evals/reports/rule_ranking_signals.json")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(  # noqa: ASYNC240 (one-time report write, nothing else is running)
+        json.dumps(report, indent=2, default=str), encoding="utf-8"
+    )
+
+    # A floor, not the comparison verdict: at least one signal should put a ground-truth match
+    # within the top 20 given the Store's ground-truth rules all have real support. Which signal
+    # orders best is read off the written report (per CLAUDE.md's "never invent numbers"), not
+    # asserted here.
+    assert any(r.first_match_rank is not None and r.first_match_rank <= 20 for r in rankings)
 
 
 async def test_generator_is_deterministic_for_the_eval_seed() -> None:
