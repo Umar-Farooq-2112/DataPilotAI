@@ -17,6 +17,7 @@ COPY core ./core
 COPY apps ./apps
 COPY tools ./tools
 COPY migrations ./migrations
+COPY config ./config
 COPY alembic.ini ./
 
 ENV PATH="/app/.venv/bin:$PATH" \
