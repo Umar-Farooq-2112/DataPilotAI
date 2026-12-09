@@ -68,18 +68,42 @@ def _set_clause(columns: list[str], pk_columns: set[str]) -> str:
     return ", ".join(f"{col} = b.{col}" for col in assignable)
 
 
+def _row_matches_clause(columns: list[str], alias: str = "a") -> str:
+    """A NULL-safe, per-column, type-aware match of `t` against `alias` (a
+    `jsonb_populate_record`-decoded record): `IS NOT DISTINCT FROM`, not `=`, so two NULLs count
+    as matching (plain `=` would make NULL vs. NULL non-matching and falsely report a
+    conflict)."""
+    return " AND ".join(f"t.{col} IS NOT DISTINCT FROM {alias}.{col}" for col in columns)
+
+
 async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
-    """Returns `True` if exactly one row was restored (R8: "one affected row -> undone")."""
+    """Returns `True` if exactly one row was restored (R8: "one affected row -> undone").
+
+    The `WHERE` compares `t` against `entry.after` column-by-column through
+    `jsonb_populate_record` (type-aware) and `IS NOT DISTINCT FROM` (NULL-safe), never
+    `to_jsonb(t) = %(after)s::jsonb` (raw JSONB equality): found live via WS8's fault-injection
+    matrix (boundary (e)) - `make_row_json_safe` (SPEC-005 R7) stringifies a `Decimal` before it
+    ever reaches `entry.after` (so a numeric column's after image is the JSON *string*
+    `"200.00"`), while Postgres's own `to_jsonb(t)` renders that same column as the bare JSON
+    *number* `200.00` - these are never equal under JSONB equality, so a raw-JSONB compare-and-set
+    could never match any row with a numeric/date/UUID column, always reporting a false
+    `'conflict'` and never actually restoring it, even when nothing had conflicted at all.
+    `jsonb_populate_record` casts by the column's real type on both sides (already relied on
+    below for `before`); `IS NOT DISTINCT FROM` (not `=`) keeps a NULL-valued column matching
+    itself, which plain row/column `=` would not."""
     assert entry.before is not None
     pk_columns = set(entry.primary_key.keys())
-    set_clause = _set_clause(list(entry.before.keys()), pk_columns)
+    columns = list(entry.before.keys())
+    set_clause = _set_clause(columns, pk_columns)
     if not set_clause:
         return False
     where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    match_clause = _row_matches_clause(columns)
     sql = (
         f"UPDATE {entry.table_name} AS t SET {set_clause} "  # noqa: S608 - table/cols from our own schema snapshot, not user input
-        f"FROM jsonb_populate_record(NULL::{entry.table_name}, %(before)s::jsonb) AS b "
-        f"WHERE {where_pk} AND to_jsonb(t) = %(after)s::jsonb"
+        f"FROM jsonb_populate_record(NULL::{entry.table_name}, %(before)s::jsonb) AS b, "
+        f"jsonb_populate_record(NULL::{entry.table_name}, %(after)s::jsonb) AS a "
+        f"WHERE {where_pk} AND {match_clause}"
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
     params["before"] = json.dumps(entry.before, default=str)
@@ -91,11 +115,18 @@ async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
 
 async def _undo_insert(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None]:
     """Returns `(restored, conflict_detail)`; `no_delete_privilege` if the write login cannot
-    `DELETE` on this table (the platform never issues `DELETE` for agent statements, R1/R8)."""
+    `DELETE` on this table (the platform never issues `DELETE` for agent statements, R1/R8).
+
+    Same `jsonb_populate_record` + `IS NOT DISTINCT FROM` comparison as `_undo_update`, for the
+    same reason - a raw `to_jsonb(t) = %(after)s::jsonb` compare never matches a row with a
+    numeric/date/UUID column (see `_undo_update`'s docstring)."""
+    assert entry.after is not None
     where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    match_clause = _row_matches_clause(list(entry.after.keys()))
     sql = (
         f"DELETE FROM {entry.table_name} AS t "  # noqa: S608
-        f"WHERE {where_pk} AND to_jsonb(t) = %(after)s::jsonb"
+        f"USING jsonb_populate_record(NULL::{entry.table_name}, %(after)s::jsonb) AS a "
+        f"WHERE {where_pk} AND {match_clause}"
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
     params["after"] = json.dumps(entry.after, default=str)
