@@ -16,8 +16,11 @@ from core.llm_gateway.models import LlmProvider, ModelRoute
 from core.llm_gateway.ports import RouteCandidate
 from core.llm_gateway.provider import ModelProvider
 from core.llm_gateway.registry import build_provider
+from core.observability.logging import get_logger
 
 ROUTE_REFRESH_INTERVAL_S = 30.0
+
+logger = get_logger(__name__)
 
 
 class Clock(Protocol):
@@ -97,7 +100,16 @@ class SqlRouteSource:
         row = self._provider_rows.get(key)
         if row is None or not row.enabled:
             return None
-        provider = await build_provider(row, self.secrets)
+        try:
+            provider = await build_provider(row, self.secrets)
+        except Exception:
+            # A candidate that can't be built (missing secret, bad config) must degrade to "try
+            # the next candidate" like a disabled/missing row does above, not crash the whole
+            # tier - found live during WS6's item 3 eval, where the "mid" tier's first candidate
+            # (anthropic, no key provisioned) was taking down calls that should have fallen back
+            # to its working second candidate (azure).
+            logger.warning(f"llm_provider_build_failed provider_name={provider_name!r}")
+            return None
         self._providers[key] = provider
         return provider
 
