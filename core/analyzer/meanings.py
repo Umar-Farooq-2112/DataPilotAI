@@ -306,6 +306,8 @@ async def infer_table_meanings(
     datamark: bool = False,
     payload_richness: PayloadRichness = "samples",
     related_tables: tuple[TableSnapshot, ...] = (),
+    tier: str = "mid",
+    purpose: str = "analyzer.meanings",
 ) -> tuple[TableMeaning, list[ColumnMeaning]]:
     """One or more model calls (batched above `MAX_COLUMNS_PER_CALL`), merged into one table
     meaning (from the first batch) and the full column meaning list.
@@ -317,7 +319,13 @@ async def infer_table_meanings(
 
     `payload_richness`/`related_tables` exist for WS3's payload ablation
     (`tools/kb_eval/payload_ablation_eval.py`) - see `build_meanings_payload`'s docstring; both
-    default to today's only behavior, so every other caller is unaffected."""
+    default to today's only behavior, so every other caller is unaffected.
+
+    `tier`/`purpose` exist for WS6 item 3's cost/routing eval
+    (`tools/kb_eval/cost_routing_eval.py`), which calls this with `tier="small"` and a
+    distinct `purpose` per variant to measure a cheaper tier's real cost against today's
+    `"mid"` tier, attributing each variant's `cost_entries` rows separately - both default to
+    today's only behavior, so every other caller is unaffected."""
     path = prompt_path if prompt_path is not None else PROMPT_PATH
     prompt_template = path.read_text(encoding="utf-8")
     all_column_meanings: list[ColumnMeaning] = []
@@ -337,11 +345,11 @@ async def infer_table_meanings(
             "{data}", json.dumps(payload, default=str, separators=(",", ":"))
         )
         result = await llm.generate(
-            "mid",
+            tier,
             prompt=prompt,
             response_schema=RESPONSE_SCHEMA,
             max_output_tokens=2048,
-            purpose="analyzer.meanings",
+            purpose=purpose,
         )
         batch_table_meaning, batch_columns_out = parse_meanings_response(result["output"])
         if table_meaning is None:
