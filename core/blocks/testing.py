@@ -19,6 +19,7 @@ from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
 from core.common.settings import get_settings
 from core.engine.errors import NonRetryableError
+from core.engine.sideeffects import Done, NotDone
 
 
 def _test_only() -> None:
@@ -84,7 +85,22 @@ class TestEffectBlock:
                 await asyncio.sleep(config.delay_after_effect_seconds)
             return {"ran": True}
 
-        result = await ctx.side_effect("_test_effect", config.fingerprint, _write)
+        async def _reconcile(_side_effect: Any) -> Any:
+            # Mirrors a real node's reconciler (e.g. db_write's, which checks the target row's
+            # own state): found live by WS8's fault-injection matrix (boundary (b)) - this node
+            # had no reconciler at all, so a crash between the effect committing and the idem
+            # key being marked "done" always failed the step (SideEffectUnknown), which tested
+            # nothing about the real recovery path real side-effecting nodes (db_write, notify,
+            # mcp_write) already have.
+            from core.engine.testing_tables import test_effect_exists
+
+            if await test_effect_exists(ctx.run.run_id, config.fingerprint):
+                return Done({"ran": True})
+            return NotDone()
+
+        result = await ctx.side_effect(
+            "_test_effect", config.fingerprint, _write, reconcile=_reconcile
+        )
         return StepResult(output=TestEffectOutput(ran=bool(result.get("ran", True))).model_dump())
 
 

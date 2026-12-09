@@ -181,6 +181,14 @@ def containers() -> Iterator[tuple[str, str]]:
 def _worker_env(db_url: str, redis_url: str) -> dict[str, str]:
     env = dict(os.environ)
     env.update(DEFAULT_ENV)
+    # Found live (WS8's fault-injection matrix, boundary (d)): `DEFAULT_ENV`'s own generic
+    # SECRETS_FILE/SECRETS_MASTER_KEY clobbered a test's own `monkeypatch.setenv` override for
+    # these two keys (since `env.update(DEFAULT_ENV)` runs after capturing `os.environ`) - the
+    # spawned worker then looked for secrets in the wrong file/under the wrong key, so it could
+    # never find a secret the test process itself wrote (e.g. boundary (d)'s webhook secret).
+    for key in ("SECRETS_FILE", "SECRETS_MASTER_KEY"):
+        if key in os.environ:
+            env[key] = os.environ[key]
     env["DATABASE_URL"] = db_url
     env["REDIS_URL"] = redis_url
     env["WORKER_HEARTBEAT_FILE"] = f"/tmp/datapilot-fault-matrix-heartbeat-{os.getpid()}"
@@ -322,12 +330,16 @@ def _run_boundary_matrix(
     *,
     make_definition: Callable[[int], dict[str, object]],
     condition_sql: str,
-    condition_params: Callable[[str], dict[str, object]],
+    condition_params: Callable[[str, int], dict[str, object]],
 ) -> tuple[list[str], dict[str, int]]:
     """Shared driver for boundaries (a)/(b)/(c): for each of `RUN_COUNT` run instances, seeds one
-    run, spawns one worker, polls `condition_sql` (parameterized per-run by `condition_params`)
-    until true (or times out, recorded as a miss but the run still allowed to finish), kills and
-    replaces the worker, then waits for the run to reach a terminal state. Returns
+    run, spawns one worker, polls `condition_sql` (parameterized per-run by `condition_params`,
+    given both the real `run_id` and the loop index `i` - boundary (c) needs `i` since its
+    fingerprints are keyed by `i`, not `run_id`, found live: the original single-arg
+    `condition_params(run_id)` built a fingerprint keyed by `run_id` while `make_definition(i)`'s
+    own fingerprints were keyed by `i`, so the condition could never match and every kill reported
+    a "miss") until true (or times out, recorded as a miss but the run still allowed to finish),
+    kills and replaces the worker, then waits for the run to reach a terminal state. Returns
     `(run_ids, hit_counts)` where `hit_counts["hit"]`/`["miss"]` count how many of the `RUN_COUNT`
     kills actually landed inside the target window."""
     engine = create_engine(db_url)
@@ -343,7 +355,10 @@ def _run_boundary_matrix(
         worker = _spawn_worker(db_url, redis_url)
         try:
             landed = _poll_until(
-                engine, condition_sql, condition_params(run_id), timeout=CONDITION_TIMEOUT_SECONDS
+                engine,
+                condition_sql,
+                condition_params(run_id, i),
+                timeout=CONDITION_TIMEOUT_SECONDS,
             )
             if landed:
                 hits += 1
@@ -369,7 +384,7 @@ def test_boundary_a_claimed_not_yet_effected(containers: tuple[str, str]) -> Non
             "SELECT EXISTS (SELECT 1 FROM steps WHERE run_id = :run_id "
             "AND node_type = '_test_sleep' AND status = 'running')"
         ),
-        condition_params=lambda run_id: {"run_id": run_id},
+        condition_params=lambda run_id, _i: {"run_id": run_id},
     )
 
     statuses = _wait_for_terminal(engine, run_ids, timeout=TERMINAL_TIMEOUT_SECONDS)
@@ -398,7 +413,7 @@ def test_boundary_b_effected_not_yet_marked_done(containers: tuple[str, str]) ->
             "SELECT 1 FROM side_effects se JOIN steps s ON s.id = se.step_id "
             "WHERE s.run_id = :run_id AND se.status = 'started')"
         ),
-        condition_params=lambda run_id: {"run_id": run_id},
+        condition_params=lambda run_id, _i: {"run_id": run_id},
     )
 
     statuses = _wait_for_terminal(engine, run_ids, timeout=TERMINAL_TIMEOUT_SECONDS)
@@ -428,7 +443,7 @@ def test_boundary_c_step_succeeded_run_not_drained(containers: tuple[str, str]) 
             "AND fingerprint = :fp1) AND EXISTS (SELECT 1 FROM runs WHERE id = :run_id "
             "AND status NOT IN ('succeeded', 'failed', 'cancelled'))"
         ),
-        condition_params=lambda run_id: {"run_id": run_id, "fp1": f"boundary_c_1_{run_id}"},
+        condition_params=lambda run_id, i: {"run_id": run_id, "fp1": f"boundary_c_1_{i}"},
     )
 
     statuses = _wait_for_terminal(engine, run_ids, timeout=TERMINAL_TIMEOUT_SECONDS)
@@ -498,7 +513,9 @@ def test_boundary_d_webhook_mid_delivery(
     # customer credential or webhook signing key.
     secrets_file = f"/tmp/datapilot-fault-matrix-webhook-secret-{os.getpid()}.json"
     monkeypatch.setenv("SECRETS_FILE", secrets_file)
+    monkeypatch.setenv("SECRETS_MASTER_KEY", DEFAULT_ENV["SECRETS_MASTER_KEY"])
     get_settings.cache_clear()
+    get_secrets_store.cache_clear()
     secret_ref = "secret://mcp-endpoints/" + endpoint_id.lower() + "/webhook"
     asyncio.run(get_secrets_store().put(secret_ref, "fault-matrix-test-secret"))
 
@@ -602,6 +619,7 @@ _UNDO_SUBPROCESS_SCRIPT = """
 import asyncio
 import sys
 
+import core.engine.models  # noqa: F401 (registers `steps`/`runs` for undo_log's own FK)
 from core.common.db import get_session_factory
 from core.common.secrets import get_secrets_store
 from core.common.tenancy import tenant_context
@@ -681,8 +699,10 @@ def test_boundary_e_undo_mid_batch(
     settings_env["SECRETS_FILE"] = secrets_file
     monkeypatch.setenv("SECRETS_FILE", secrets_file)
     monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("SECRETS_MASTER_KEY", DEFAULT_ENV["SECRETS_MASTER_KEY"])
 
     get_settings.cache_clear()
+    get_secrets_store.cache_clear()
     # Same container's own admin login, reused as both "read" and "write" -- there is no real
     # customer database here, so there is no separate dp_reader/dp_writer role to create.
     read_ref = f"secret://connections/{connection_id.lower()}/read"
@@ -701,8 +721,12 @@ def test_boundary_e_undo_mid_batch(
                 project_id=project_id,
                 name="demo",
                 engine="postgres",
-                host="unused",
-                port=5432,
+                # Must be the real, resolvable testcontainers host/port, not a placeholder -
+                # found live: `core.common.netguard.resolve_and_validate_host` (correctly)
+                # rejects an unresolvable hostname, so `apply_undo`'s connector could never
+                # actually reach back into this same container to write the real UPDATEs.
+                host=engine.url.host,
+                port=engine.url.port,
                 database="datapilot",
                 read_secret_ref=read_ref,
                 write_secret_ref=write_ref,
