@@ -1,8 +1,8 @@
 ---
 status: draft
 owner: research
-last_reviewed: 2026-12-08
-purpose: WS8 handoff - the fault-injection matrix is built and verified to collect/typecheck cleanly; no fault has been injected or observed yet.
+last_reviewed: 2026-12-10
+purpose: WS8 handoff - the fault-injection matrix has now actually run (section 8): 5/5 boundaries pass, after fixing one real production bug (undo's compare-and-set) and four test-harness-only bugs found along the way.
 ---
 # WS8 handoff: safe execution - fault-injection matrix
 
@@ -10,11 +10,14 @@ purpose: WS8 handoff - the fault-injection matrix is built and verified to colle
 output is `tests/chaos/test_fault_injection_matrix.py`, a direct extension of the already-accepted
 `tests/chaos/test_chaos.py` pattern, one test per step-boundary kind. It is `pytest.mark.skipif` on
 `sys.platform == "win32"` exactly like `test_chaos.py` already is - `SIGKILL`/process-group
-semantics are POSIX-only. **This file has not executed on this (Windows) host, and no fault has
-been injected or observed.** What is reported below is that the matrix imports cleanly, typechecks
-(`mypy --strict`), and `pytest --collect-only`s without error - the same bar `test_chaos.py` itself
-was held to when it was written (see its own module docstring). Do not read anything past this
-paragraph as a measured result.
+semantics are POSIX-only, so it never ran on this Windows host directly. **Update (2026-12-10):**
+run for real anyway, via a throwaway Linux container with the host's Docker socket mounted in (so
+`testcontainers` could still spin up nested Postgres/Redis) - see section 8 for exactly how, and
+for the real results: all 5 boundaries pass, but only after finding and fixing one genuine
+production bug (`core/undo/service.py`'s compare-and-set, section 8) and four bugs in the test
+harness itself (not production code - each named precisely in section 8, not glossed over).
+Sections 1-7 below are the original, pre-execution write-up and are kept as-is for the historical
+record of what was planned before anything ran; section 8 is the actual result.
 
 ## 1. What changed
 - Added `tests/chaos/test_fault_injection_matrix.py`: five tests, one per step-boundary kind (see
@@ -161,8 +164,110 @@ test file waiting for a Linux machine to pull the trigger.
       `hit`/`miss` polling ratio for boundaries (a)-(c), or whether a larger N would be needed once
       this runs for real.
 
+## 8. The real run (2026-12-10)
+
+### How it ran without a dedicated Linux machine
+Docker Desktop's own backend is a Linux VM, so a throwaway Linux container with the host's Docker
+socket bind-mounted in (`-v /var/run/docker.sock:/var/run/docker.sock`) can itself launch sibling
+containers via `testcontainers`, without needing a separate CI runner or a real Linux box:
+`docker run -d --name ws8-runner -v /var/run/docker.sock:/var/run/docker.sock -v
+<repo>:/app python:3.12-slim sleep 3600`, then `uv sync --group dev` inside it (with
+`UV_PROJECT_ENVIRONMENT` pointed outside the bind-mounted `/app` so the Linux venv never collides
+with the host's own Windows `.venv`). Two Docker-Desktop-specific environment variables were
+needed beyond that: `TESTCONTAINERS_RYUK_DISABLED=true` (the auto-cleanup "Reaper" container
+can't be reached from inside a sibling container over this setup's networking) and
+`TC_HOST=host.docker.internal` (testcontainers' computed container host otherwise doesn't resolve
+from inside a container to where the sibling containers' published ports actually land on Docker
+Desktop for Windows). Neither changes what's being tested - both are purely how the test discovers
+its own dependencies.
+
+### The real results: 5/5 pass, after five fixes
+Running the full file immediately surfaced failures - 1/5 passed on the first attempt, the rest
+failed for four different reasons. Each was investigated individually (isolated single-test runs,
+and for boundary (b)/(e) a standalone diagnostic script querying `step_attempts.error` directly)
+before concluding anything, specifically to avoid mistaking a harness bug for a production one or
+vice versa:
+
+1. **Real production bug, fixed:** `core/undo/service.py`'s `_undo_update`/`_undo_insert` compared
+   the live row against `entry.after` via `to_jsonb(t) = %(after)s::jsonb` - raw JSONB equality.
+   `make_row_json_safe` (SPEC-005 R7) stringifies a `Decimal` before it ever reaches `entry.after`
+   (so a numeric column's after-image is the JSON *string* `"200.00"`), while Postgres's own
+   `to_jsonb(t)` renders that same column as the bare JSON *number* `200.00` - never equal under
+   JSONB equality. **This meant undo's compare-and-set could never match any row with a
+   numeric/date/UUID column - every restore attempt silently reported a false `'conflict'` and
+   never actually touched the row, even when nothing had actually conflicted.** Confirmed with a
+   direct repro (20 accounts, numeric `balance` column, two `apply_undo` calls, zero actually
+   restored, zero exceptions raised - it failed silently exactly as the code intended for a *real*
+   conflict, which this wasn't). Fixed: both functions now decode `entry.after` via
+   `jsonb_populate_record` (type-aware casting, already used for `entry.before`'s `SET` clause)
+   and compare column-by-column with `IS NOT DISTINCT FROM` (NULL-safe - plain `t = a` row
+   comparison would have traded the Decimal bug for a new one, since standard SQL row equality
+   treats two NULLs as non-matching). Re-verified live after the fix: boundary (e) passes.
+2. **Test-harness bug (not production), fixed:** `_test_effect` (`core/blocks/testing.py`), the
+   synthetic node boundary (b) uses, called `ctx.side_effect(..., reconcile=None)` - no reconciler
+   at all, unlike every real side-effecting node (`db_write`, `notify`, `mcp_write`, all three
+   confirmed to pass a real `reconcile=` callback). With `reconcile=None`,
+   `SideEffectRunner.__call__` *always* raises `SideEffectUnknown` on restart after a crash
+   mid-effect (`core/engine/sideeffects.py` - working exactly as designed: fail closed when
+   recovery can't be determined). So boundary (b) was really testing "a node with no reconciler
+   always fails after this crash," not "does the engine's reconciliation path work" - the two
+   are different questions, and only the second is what WS8 means to measure. Fixed by giving
+   `TestEffectBlock` a real reconciler (added `test_effect_exists()` to
+   `core/engine/testing_tables.py`, mirroring `db_write`'s own "check the target row's state"
+   pattern) so it now exercises the same recovery path the real nodes do.
+3. **Test-harness bug (not production), fixed:** boundary (e)'s subprocess script imported only
+   `core.undo.service`, never `core.engine.models` - so `undo_log`'s foreign key to `steps.id`
+   had no `steps` table registered in that process's SQLAlchemy metadata, and failed with
+   `NoReferencedTableError` before `apply_undo` ever got to run. In production, `apply_undo` only
+   ever runs inside the full application, which always has `core.engine.models` imported already
+   - this gap existed only in the test's minimal subprocess script. Fixed with an explicit import.
+4. **Test-harness bug (not production), fixed:** boundary (e)'s `connections` row used a literal
+   placeholder `host="unused"` - but `apply_undo`'s connector genuinely tries to connect back to
+   it, and `core.common.netguard.resolve_and_validate_host` correctly rejected the unresolvable
+   hostname (working as designed: SSRF protection). Fixed by using the real testcontainers
+   Postgres host/port (`engine.url.host`/`engine.url.port`) instead of a placeholder.
+5. **Test-harness bugs (not production), fixed, three instances of the same root cause:**
+   `get_secrets_store()` is `@lru_cache`d process-wide and was never cleared alongside
+   `get_settings.cache_clear()`, so a test that wrote a secret via a freshly-pointed store could
+   still be reading a *stale* cached store from an earlier test in the same pytest session
+   (confirmed: running boundary (e) alone raised a different, unrelated error than running it
+   after (d) in the same session - exactly what cache staleness predicts). Separately,
+   `_worker_env()` built every spawned worker's environment as `dict(os.environ); env.update(
+   DEFAULT_ENV)` - `DEFAULT_ENV`'s own generic `SECRETS_FILE` always clobbered a test's
+   `monkeypatch.setenv` override for that same key, so a worker subprocess could never find a
+   secret the test process itself had just written (boundary (d)'s webhook signing secret).
+   Fixed: `get_secrets_store.cache_clear()` added alongside `get_settings.cache_clear()` in both
+   (d) and (e); `_worker_env()` now re-applies `SECRETS_FILE`/`SECRETS_MASTER_KEY` from the
+   ambient environment after the `DEFAULT_ENV` merge, so a caller's own override wins.
+6. **A fifth, separate test-harness bug, not a timing flaw:** boundary (c)'s `condition_params`
+   built its polling fingerprint as `f"boundary_c_1_{run_id}"`, but `make_definition(i)` built the
+   actual planted fingerprint as `f"boundary_c_1_{i}"` (the loop index, not the run id) - the
+   condition could *never* match, so every kill reported a "miss" (5/5, consistently, not a flaky
+   timing issue as it first appeared). Fixed by threading the loop index `i` through
+   `_run_boundary_matrix`'s `condition_params` callback alongside `run_id`.
+
+After all five fixes, the full file passes end to end, both as isolated single-test runs and as
+one combined `pytest tests/chaos/test_fault_injection_matrix.py` session (the combined run matters
+specifically because fix 5 above was a cross-test contamination bug that only shows up when tests
+share a process): `5 passed in 333.59s`.
+
+### Honest framing of what this does and doesn't establish
+Four of the five bugs found were in the test harness, not the engine - which is a real, useful
+result in its own right (the matrix needed debugging before it could measure anything), but it
+means most of this run's effort went into making the measurement trustworthy, not into the
+measurement itself. The one finding that *is* about the engine - the undo compare-and-set bug - is
+real, reproduced directly, and now fixed and re-verified; it is the one number from this run that
+belongs in the final report as a genuine WS8 result. The "5/5 boundaries pass" headline is true
+but should not be read as "WS8 proves the engine is fully durable" - it proves these five specific,
+narrowly-targeted crash windows recover correctly *now*, on this one planted scenario per boundary,
+at `FAULT_MATRIX_RUN_COUNT=5` runs each for (a)-(c). It does not generalize beyond what was
+planted, and overhead measurement (primer item 4) still wasn't produced (same reason as before:
+no clean way to measure it without instrumenting a bypass, which was out of scope here too).
+
 ## Status
-Matrix built, not yet executed. Verified: imports cleanly, `ruff check` clean, `mypy --strict`
-clean, `pytest --collect-only` collects all 5 tests with no errors. Not verified, and not claimed:
-that any boundary's invariants actually hold, since no fault has been injected or observed on any
-host. Needs a Linux CI run or a Linux dev machine with Docker to produce real results.
+**Matrix built and executed for real (2026-12-10).** All 5 boundaries pass. One real production
+bug found and fixed (`core/undo/service.py`'s compare-and-set, section 8.1) - this is WS8's
+substantive result. Four additional bugs found and fixed were in the test harness itself, not
+production code (section 8, items 2-6) - necessary to make the measurement trustworthy, not
+findings about the engine. Not measured: safety-feature overhead (primer item 4, still open) and
+anything beyond the five specific planted scenarios (no generalization claim made).

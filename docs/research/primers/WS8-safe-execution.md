@@ -86,3 +86,12 @@ repo), so no new category of risk. Note honestly, matching that existing test's 
 precedent: `SIGKILL`/process-group semantics are POSIX-only, so this will be `pytest.mark.skipif` on
 this Windows host exactly like `test_chaos.py` already is - verify it imports, typechecks, and
 `pytest --collect-only`s cleanly, and say explicitly that it has not actually executed here.
+
+**Update (2026-12-10):** executed for real, via a throwaway Linux container with the host's
+Docker socket mounted in (no dedicated Linux machine needed) - see
+`docs/research/handoff/WS8.md` section 8. Result: all 5 boundaries pass, after fixing one real
+production bug (`core/undo/service.py`'s compare-and-set compared a `Decimal`-stringified JSON
+value against Postgres's own native-typed `to_jsonb()`, so it could never match a numeric column
+and silently never restored anything) and four bugs in the test harness itself (missing
+reconciler on the test-only effect node, stale cached secrets store, a placeholder hostname, and a
+fingerprint parameter mismatch) - each one found and fixed individually, not papered over.
