@@ -1,16 +1,19 @@
 ---
 status: draft
 owner: research
-last_reviewed: 2026-12-08
-purpose: WS6 handoff - the owner-delegated partial baseline (primer items 1-2 only; item 3 explicitly out of scope).
+last_reviewed: 2026-12-10
+purpose: WS6 handoff - items 1-2 (injection/PII baseline) plus item 3 (cost/routing baseline and decision, section 8) now that a second real model tier exists.
 ---
-# WS6 handoff: LLM gateway security - injection and PII-leakage baseline
+# WS6 handoff: LLM gateway security, cost and reliability
 
-**Status up front:** per the WS6 primer's owner-delegated decision (2026-12-08), this covers items
-1-2 only (injection-attack-success-rate, PII-leakage-rate), against the real
+**Status up front:** per the WS6 primer's owner-delegated decision (2026-12-08), items 1-2
+(injection-attack-success-rate, PII-leakage-rate) ran first, against the real
 `core.analyzer.meanings.infer_table_meanings` code path and the Datapilot Store's already-planted
-attack suite. Item 3 (cost/routing comparison across model tiers) is out of scope - it needs a
-second real model deployment nobody has provisioned, not a research-scope decision. The
+attack suite. Item 3 (cost/routing comparison across model tiers) was explicitly out of scope at
+that point - it needed a second real model deployment, which didn't exist yet. That deployment
+(`luna`, Azure) was provisioned and verified live 2026-12-09, and item 3's own baseline and
+decision are now done too (section 8; full reasoning in `docs/adr/ADR-018-ws6-cost-routing.md`).
+The
 rule-explanation call site (`core/analyzer/rules/explain.py`) was checked and is **not** a second
 attack vector here: its payload (`build_explanation_payload`) only ever carries rule metadata
 (type, columns, params, support/violation counts), never a raw sample value like `orders.notes` -
@@ -229,6 +232,47 @@ columns today, with the upgrade's actual mechanism demonstrated separately via u
 actionable findings came out of building this: the `SAMPLE_VALUE_TRUNCATE_CHARS` truncation
 interaction (documented in section 3), and a second, independent limitation - `SELECT DISTINCT ...
 LIMIT 5` with no `ORDER BY` doesn't reliably surface every planted value regardless of how many rows
-carry it (section 3b) - both stated plainly rather than papered over. Item 3 (cost/routing) remains
-explicitly out of scope per the primer's owner decision, still blocked on provisioning a second
-model deployment.
+carry it (section 3b) - both stated plainly rather than papered over. Item 3 (cost/routing) is now
+done too - see section 8: a real baseline found the measured cascade's escalation check never
+fires despite real output divergence, so the decision is to keep single-tier routing rather than
+adopt it (`docs/adr/ADR-018-ws6-cost-routing.md`).
+
+## 8. Item 3: cost/routing baseline and decision
+
+Unblocked 2026-12-09 once `luna` (an Azure deployment hosting both `gpt-6-luna` on the `small`
+tier and, after the original `azure` resource's key was found expired, `gpt-5-mini` on the `mid`
+tier) was provisioned and verified live with real calls. Full reasoning, the measured numbers,
+and the alternatives considered are in `docs/adr/ADR-018-ws6-cost-routing.md` - not repeated here
+in full, only the shape of the result:
+
+- **Real baseline run** (`tools/kb_eval/cost_routing_eval.py`, $0.0126 real spend, 5 Store
+  tables): `small` ran 40-55% faster and used ~40% of `mid`'s output tokens on every table, but a
+  FrugalGPT-style cascade's cheap escalation check (self-reported `confidence` < 0.6, or a
+  structural completeness check) never fired on any of the 5 tables, despite `small`'s output
+  overlapping only 31-47% (token-overlap F1) with `mid`'s output on the same table. The check
+  literally cannot tell "confident and right" apart from "confident and different" with this
+  design - self-reported confidence clustered at 0.96-0.98 regardless of how much the actual text
+  diverged.
+- **Decision (ADR-018): keep single-tier (`mid`-only) routing.** Not because the savings aren't
+  real (they are, and sizable), but because this specific cascade's safety mechanism is
+  demonstrably non-functional - shipping it would be equivalent to silently moving production to
+  `small`-only without ever deciding to.
+- **A real, unrelated bug found while running this baseline, fixed same day:**
+  `core/llm_gateway/sql_ports.py`'s `SqlRouteSource.provider()` let a candidate's build failure
+  (missing secret - the `mid` tier's first candidate, `anthropic`, has none configured) crash the
+  *entire* `gateway.generate()` call instead of falling back to the tier's next candidate, the
+  same way a missing/disabled provider row already degrades to `None`. Fixed, with
+  `tests/unit/llm_gateway/test_sql_route_source_provider_fallback.py` (passing) covering it. This
+  was silently making every real `mid`-tier call depend on `anthropic` never being tried, in
+  production, before this was found.
+- **Dollar comparison completed 2026-12-10:** at baseline-run time, `small` (`gpt-6-luna`) had no
+  `model_prices` row, so its dollar cost showed as `$0.00` in the raw ledger for the honest reason
+  that no price was configured, not because the calls were free - `cost_routing_eval.py`'s report
+  carried real `real_input_tokens`/`real_output_tokens` specifically so this wasn't misread as
+  "free." A real price (input $0.10/1M, cached input $0.01/1M, output $0.50/1M - verified against
+  OpenAI's own official docs, Azure parity assumed, not independently confirmed for Azure) is now
+  in `model_prices`. Recomputed from the already-recorded token counts: `small`'s real cost for
+  the same 5 tables is **$0.00179** vs. `mid`'s real **$0.01263** - an ~86% dollar reduction,
+  consistent with the token-count savings already measured. This does not change the decision
+  above: the savings were always real, the escalation check's failure to protect them is the
+  actual problem.

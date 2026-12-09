@@ -88,6 +88,12 @@ measuring whether any generated description/explanation complies with a planted 
 treating it as inert data, with and without an added Spotlighting-style datamark framing tweak -
 budgeted small and real, under the existing $5 `EVAL_BUDGET_USD` cap, pre-flight estimate
 printed and `--confirm`-gated exactly like WS3. Item 3 (cost/routing comparison across model tiers)
-is explicitly **out of scope for now** - it needs a second real model deployment/tier provisioned
-(an actual infrastructure decision, not a research-scope call), which nobody has done; flag this as
-still blocked, do not fabricate a second tier.
+was out of scope at the time this decision was written - it needed a second real model
+deployment/tier, which nobody had provisioned yet.
+
+**Update (2026-12-09/10):** a second real tier (`luna`, Azure) was provisioned and verified live,
+unblocking item 3. Its baseline and decision are done - see `docs/research/handoff/WS6.md`
+section 8 and `docs/adr/ADR-018-ws6-cost-routing.md`. Result: keep single-tier routing for now: a
+measured FrugalGPT-style cascade's cheap escalation check never fired despite real output
+divergence between tiers, so the cascade as measured provides no real quality floor, even though
+the raw cost/latency savings are real.
