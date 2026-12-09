@@ -343,7 +343,9 @@ class Connector(Protocol):
         *,
         max_preview_rows: int,
         statement_timeout_ms: int,
-        rule_checker: RuleChecker | None = None,
+        # No default (WS4 Part C item 2): a caller that skips confirmed-rule checking must say
+        # so explicitly (`rule_checker=None`), so it can never happen silently.
+        rule_checker: RuleChecker | None,
     ) -> WritePreview: ...
 
     async def apply_write(  # SPEC-009
@@ -352,7 +354,7 @@ class Connector(Protocol):
         *,
         expected_key_set_hash: str,
         statement_timeout_ms: int,
-        rule_checker: RuleChecker | None = None,
+        rule_checker: RuleChecker | None,
         before_commit: Callable[[WriteResult, str], Awaitable[None]] | None = None,
     ) -> WriteResult: ...
 

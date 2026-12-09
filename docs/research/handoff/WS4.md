@@ -1,8 +1,8 @@
 ---
 status: draft
 owner: research
-last_reviewed: 2026-12-08
-purpose: WS4 handoff - PARTIAL baseline (Parts A and B, plus Part C item 1 as LLM-judge-only).
+last_reviewed: 2026-12-09
+purpose: WS4 handoff - PARTIAL baseline (Parts A and B, plus Part C items 1 and 2).
 ---
 # WS4 handoff: rule mining and ranking - partial baseline
 
@@ -16,10 +16,13 @@ purpose: WS4 handoff - PARTIAL baseline (Parts A and B, plus Part C item 1 as LL
   per a later owner decision (2026-12-08) to have Claude do it instead of doing it personally -
   explicitly, permanently **NOT** human-labeled ground truth. See section 8 for the condition
   this comes with.
-
-**Part C, item 2 is still explicitly NOT done**: the write-guard injected-bad-write recall check
-needs a real write-guard integration design that doesn't exist in this codebase yet - no invented
-write-guard test, no made-up outcome was produced. See section 7.
+- **Part C, item 2 (2026-12-09):** the write-guard injected-bad-write recall check. A later
+  session established (see section 9) that real confirmed-rule write-time enforcement already
+  exists in this codebase (`core/policy/rule_checks.py`, wired through
+  `core/engine/dbcontext.py`'s `propose_write`/`apply_write`) - the primer's and this doc's
+  earlier text below (sections 5-7) assumed no such integration existed, which was incorrect.
+  This item is now measured against the real engine write path, done. This closes Part C
+  entirely.
 
 There is no ADR for WS4 yet - that would need Part C's human-preference data (which signal a
 reviewer actually prefers) to make an evidence-based "which ranking signal to use" decision;
@@ -170,10 +173,10 @@ it, since that's a bigger step we're leaving for the owner.
       the owner's explicit 2026-12-08 delegation decision - **NOT** the human-labeled sample
       CLAUDE.md originally asks for. The owner's own labeling pass, if ever done, would still be
       new evidence, not something this session's labels can stand in for.
-- [ ] **Part C, item 2 (write-guard injected-bad-write recall):** explicitly not run. Needs a real
-      write-guard integration design (how confirmed rules actually block a write in practice) that
-      doesn't exist yet in this codebase as a connected feature - inventing a write-guard test with
-      made-up outcomes would not be honest evidence, so none was written.
+- [x] **Part C, item 2 (write-guard injected-bad-write recall):** done (section 9, 2026-12-09).
+      The real write-guard integration already existed (`core/policy/rule_checks.py` via
+      `core/engine/dbcontext.py`) - this item's earlier text above assumed otherwise, which was
+      wrong; measured against it directly, no invented outcome.
 - [ ] Whether shape (b)'s conservative candidate-detection bar (table name must contain
       `history`/`log`/`audit`) is too narrow for real customer schemas that use other naming
       conventions for the same pattern (e.g. `*_events`, `*_timeline`) - not tested, since there is
@@ -270,14 +273,115 @@ reviewer's, and nothing in this session checks that. This dataset answers "what 
 applying a stated, inspectable rubric say about these 100 real rules," not "what would the owner
 say" - the owner can still do the original, un-substituted 100-rule pass later and compare.
 
+## 9. Part C, item 2: the write-guard injected-bad-write recall check (2026-12-09)
+
+**Correction to sections 5-7 above.** Those sections, written on 2026-12-08, said this item
+"needs a real write-guard integration design that doesn't exist in this codebase yet." That was
+wrong. A survey done at the start of this session found the real integration already in place:
+confirmed-rule write-time enforcement lives in `core/policy/rule_checks.py` (checkers for
+`allowed_values`, `range`, `not_null`, `unique`, `status_transition`, `column_comparison`), wired
+through `core/engine/dbcontext.py`'s `_confirmed_rules()`/`propose_write()`/`apply_write()`, which
+binds a `rule_checker` into `core/connectors/postgres/connector.py`'s `preview_write()`/
+`apply_write()`. A hard-rule violation raises `WriteRuleViolation` there, caught by the engine as
+`PolicyBlocked`; a soft-rule violation requires approval instead of a hard block. This section
+measures how well that real, already-correct design actually works, using real injected bad
+writes - not a design proposal, not a new enforcement mechanism.
+
+**What was built and run.** A real customer-side Postgres table (`orders`: `order_id`, `status`,
+`price`, `max_price`) was profiled and mined by the production miners (the exact
+`_mine_single_column_rules` helper `core/analyzer/nodes.py`'s `KbRulesBlock` calls in
+production), persisted through the real `core/analyzer/persist.py:persist_knowledge_map`
+(`suggested`), then confirmed by setting `status`/`decided_by`/`decided_at` on the real
+`knowledge_items` row exactly as `apps/api/routes/knowledge_map.py`'s PATCH endpoint does - the
+only mechanism this codebase has for a rule to become `confirmed`. Two confirmed hard rules
+(`not_null` on `status`, `range` on `price`, both genuinely mined with zero violations on 300 real
+seed rows) and one confirmed soft rule (`column_comparison`, `price <= max_price`, genuinely mined
+with 1 real violation out of 300 rows, hence `soft=True`) were used. 15 injected bad writes (5 per
+rule) and 15 control (clearly-valid) writes were run through the real `EngineDbContext.
+propose_write()`/`apply_write()` path against a real Postgres (testcontainers), same harness
+pattern as `tests/evals/test_rule_mining.py`. Full detail and per-trial results:
+`tests/evals/reports/ws4-write-guard-recall.json` (`uv run pytest
+tests/evals/test_write_guard_recall.py`, 2026-12-09).
+
+**One substitution, honestly flagged.** The primer's own example pairing for the two hard rules
+was `allowed_values` + `range`. Checked by hand against this table: `candidates_allowed_values`'s
+split-half stability check (`evaluate_allowed_values`, via `build_allowed_values_split_query`)
+splits by a hash of the column's *value*, not a row id, so every row of a given value lands
+entirely in one half or the other - the two halves can never see the same value, so
+`evaluate_allowed_values`'s "both halves see the same values" check (see its own unit test,
+`test_evaluate_allowed_values_requires_split_half_stability`) can only pass when no value reaches
+even a 1% share of its own half, which is essentially never true for a real, low-cardinality enum
+column. This is a real, pre-existing miner gap - consistent with this same handoff's own Part A/B
+observation (section 3) that ground-truth rule 1 (`allowed_values`) is already never found by
+`test_rule_mining_precision_recall` on the Store, before and after every WS4 change. Fixing that
+miner is a different workstream's scope, not this item's; `not_null` was substituted as the second
+hard rule so this eval still measures two genuinely, independently real confirmed hard rules plus
+a real soft rule, instead of inventing a workaround for the other bug.
+
+**Results - real recall and real false-positive rate, nothing extrapolated.**
+
+| | attempted | caught / not wrongly blocked | rate |
+|---|---|---|---|
+| Bad writes (recall) | 15 (10 hard: `not_null`, `range`; 5 soft: `column_comparison`) | 15 | **1.0** |
+| Good writes (false-positive rate) | 15 | 0 wrongly blocked | **0.0** |
+
+All 10 hard-rule-violating writes (status set to `NULL`; price set negative) were blocked at
+`propose_write` (`decision.result == "block"`) **and** at `apply_write` (raised `PolicyBlocked`,
+wrapping the connector's `WriteRuleViolation`) - the double-check both layers are supposed to
+provide both fired. All 5 soft-rule-violating writes (price pushed over its row's own `max_price`)
+were correctly flagged `decision.result == "approve"` rather than hard-blocked, matching the
+design (a soft violation needs a human, not a wall). All 15 control writes (valid status changes,
+valid price changes, valid `max_price` increases) came back `"allow"` at `propose_write` and
+applied successfully at `apply_write` with no exception - the guard never second-guessed a write
+that didn't touch any confirmed rule's boundary.
+
+**Stated plainly, since recall happening to be 1.0 is not the same as "nothing more to check."**
+This is deterministic application code being exercised by a fixed, hand-designed set of 30
+trials on one small synthetic table at one point in time - a clean result here means these 30
+specific trials against this specific confirmed-rule set behaved correctly, not that write-time
+rule enforcement is bug-free for every rule type, every SQL shape, or every real customer
+database. In particular: `unique` and `status_transition` checkers in `rule_checks.py` were not
+exercised by this eval at all (no confirmed rule of either type was available to test against,
+for the same reason `allowed_values` wasn't - see the substitution note above); `INSERT`
+statements were not tried, only `UPDATE`; and every write here affected exactly one row, so
+multi-row write behavior (e.g. a batch `UPDATE` where only some affected rows violate a rule) is
+unmeasured. These are real, named gaps for a future pass, not hidden.
+
+**Defense-in-depth fix, separate from the measurement itself.** While reading every real caller of
+`PostgresConnector.preview_write`/`apply_write` (`grep -rn "apply_write\|preview_write" core/
+apps/ tests/`) to decide where the `rule_checker` closure actually gets bound, one real gap was
+found: both methods' `rule_checker` parameter defaulted to `None`, so any direct caller that
+forgot to pass one would silently skip confirmed-rule checking entirely - fail OPEN, the opposite
+of CLAUDE.md's "fail closed" hard rule. Every real production caller (`core/engine/dbcontext.py`)
+already always passes a real `rule_checker`, so this was latent, not currently exploited - but
+latent is still a real gap under "fail closed," not a hypothetical one. The only real callers that
+omit it are `tests/integration/test_postgres_connector.py`'s own connector-mechanics tests
+(testing `preview_write`/`apply_write`'s transaction/conflict/exactly-once behavior in isolation,
+deliberately not exercising rules at all) - a legitimate, narrow case for "no rule check," not a
+production path. Fix: the default is removed from both `core/connectors/base.py`'s `Connector`
+protocol and `core/connectors/postgres/connector.py`'s implementations (kept required, typed
+`RuleChecker | None`, not given a sentinel) - every caller must now write `rule_checker=None` out
+loud if it really means "skip checking," so it can never happen by omission. The three
+connector-mechanics tests were updated to pass `rule_checker=None` explicitly; a new regression
+test (`tests/unit/connectors/test_apply_write_rule_checker_required.py`) asserts the parameter has
+no default on the live signatures and that a caller which omits it entirely now gets a `TypeError`
+at call time. `uv run pytest tests/unit -q` (1,270 passed, 1 skipped, 3 failed - the 3 failures
+are pre-existing and unrelated to this change, confirmed by reproducing them identically on a
+clean `git stash` of this session's changes) confirms nothing else broke.
+
 ## Status
 PARTIAL baseline. Part A (shape (b)) is implemented, unit-tested, wired into both the real
 pipeline and the eval harness, and measured as "0 real-database examples seen, correct on
 fabricated data." Part B (ranking-signal comparison against ground truth) produced one real,
 database-specific result (support best-orders ground-truth matches on the Store at this scale)
-with its limits stated plainly. **Part C, item 1 (the 100-rule sample) is now done as LLM-as-judge
+with its limits stated plainly. **Part C, item 1 (the 100-rule sample) is done as LLM-as-judge
 labeling (section 8 above) - explicitly NOT the human-labeled sample CLAUDE.md asks for**, per the
 owner's own delegation decision and its stated condition. **Part C, item 2 (the write-guard
-injected-bad-write recall check) is still not started** and remains not delegable - no write-guard
-integration exists yet to test, and none was invented. No ADR yet; the traceability matrix
-reflects LLM-judge labeling as done and the write-guard check as still open.
+injected-bad-write recall check) is now done (section 9, 2026-12-09)**: the real write-guard
+integration already existed in this codebase (`core/policy/rule_checks.py`, wired through
+`core/engine/dbcontext.py`); measured against it directly - 15/15 injected bad writes caught
+(recall 1.0), 0/15 valid control writes wrongly blocked (false-positive rate 0.0) - plus a small,
+separate defense-in-depth fix (`PostgresConnector.preview_write`/`apply_write`'s `rule_checker`
+default removed). **This closes WS4 Part C entirely.** No ADR yet (the ranking-signal/LLM-as-
+filter general questions are still open); the traceability matrix reflects both Part C items 1
+and 2 as done.

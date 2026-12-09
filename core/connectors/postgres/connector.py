@@ -241,7 +241,9 @@ class PostgresConnector:
         *,
         max_preview_rows: int,
         statement_timeout_ms: int,
-        rule_checker: RuleChecker | None = None,
+        # No default (WS4 Part C item 2 defense-in-depth fix): a caller that bypasses confirmed-
+        # rule checking must say so explicitly (`rule_checker=None`), never by omission.
+        rule_checker: RuleChecker | None,
     ) -> WritePreview:
         async with self.connect("write") as conn:
             await self._require_write_support(conn)
@@ -267,7 +269,7 @@ class PostgresConnector:
         *,
         expected_key_set_hash: str,
         statement_timeout_ms: int,
-        rule_checker: RuleChecker | None = None,
+        rule_checker: RuleChecker | None,
         before_commit: Callable[[WriteResult, str], Awaitable[None]] | None = None,
     ) -> WriteResult:
         async with self.connect("write") as conn:

@@ -449,7 +449,7 @@ async def test_preview_write_rolls_back_and_reports_the_diff(
 ) -> None:
     connector = PostgresConnector(_config(db_env), registry=registry)
     preview = await connector.preview_write(
-        _write_sql(1), max_preview_rows=100, statement_timeout_ms=5_000
+        _write_sql(1), max_preview_rows=100, statement_timeout_ms=5_000, rule_checker=None
     )
     assert preview.affected_count == 1
     assert preview.rows[0].before is not None
@@ -469,7 +469,9 @@ async def test_apply_write_commits_exactly_once(
 ) -> None:
     connector = PostgresConnector(_config(db_env), registry=registry)
     sql = _write_sql(2, amount="42.50")
-    preview = await connector.preview_write(sql, max_preview_rows=100, statement_timeout_ms=5_000)
+    preview = await connector.preview_write(
+        sql, max_preview_rows=100, statement_timeout_ms=5_000, rule_checker=None
+    )
 
     committed: list[tuple[object, str]] = []
 
@@ -480,6 +482,7 @@ async def test_apply_write_commits_exactly_once(
         sql,
         expected_key_set_hash=preview.key_set_hash,
         statement_timeout_ms=5_000,
+        rule_checker=None,
         before_commit=before_commit,
     )
     assert result.affected_rows == 1
@@ -502,6 +505,7 @@ async def test_apply_write_detects_key_set_conflict(
             sql,
             expected_key_set_hash="stale-hash-that-will-never-match",
             statement_timeout_ms=5_000,
+            rule_checker=None,
         )
     # rolled back: order 3's amount is unchanged
     async with connector.connect("read") as conn, conn.cursor() as cur:
