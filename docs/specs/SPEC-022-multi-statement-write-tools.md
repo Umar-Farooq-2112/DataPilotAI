@@ -153,7 +153,9 @@ being correct, scoped and visible, not from blocking features.
 - **R13 (out-of-order undo fails safely).** A foreign-key violation raised by an undo statement
   (for example undoing a parent insert while a later step's child row still references it) rolls
   back that statement and records the entry as `conflict` with "still referenced by other rows -
-  undo the later steps first", instead of the undo API failing with a 500 mid-batch.
+  undo the later steps first", instead of the undo API failing with a 500 mid-batch. Undo is also
+  refused (409 `undo_order`) while a later step of the same run still has un-undone writes, which
+  covers cascading foreign keys that would otherwise silently remove later steps' rows.
 - **R14 (existing guardrails unchanged).** Parameter binding, table scope, forbidden statements
   (DDL, `TRUNCATE`, data-modifying CTEs), confirmed-rule checks, preview/conflict re-check,
   exactly-once apply and undo logging apply to every statement.

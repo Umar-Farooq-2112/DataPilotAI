@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import tuple_
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.common.secrets import SecretsStore
@@ -23,10 +24,20 @@ from core.connectors.base import quote_ident, quote_qualified_name
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
 from core.db_gateway.models import UndoLogEntry
+from core.engine.models import Step
 
 
 class UndoNotApplied(LookupError):
     """R8 AC: undo of a step whose write was never applied -> `409`."""
+
+
+class UndoOrderConflict(Exception):
+    """R13: a later step of the same run still has un-undone writes -> `409 undo_order`."""
+
+    def __init__(self, step_id: str, blocking_step_id: str) -> None:
+        super().__init__(f"undo the later steps first (step {blocking_step_id!r} is not undone)")
+        self.step_id = step_id
+        self.blocking_step_id = blocking_step_id
 
 
 @dataclass(frozen=True)
@@ -62,6 +73,33 @@ async def get_undo_plan(session: AsyncSession, step_id: str) -> UndoPlan:
         undone=counts.get("undone", 0),
         conflict=counts.get("conflict", 0),
     )
+
+
+async def check_undo_order(session: AsyncSession, step_id: str) -> None:
+    """Refuses while a LATER step (`created_at`, ties by id) of the same run has `none` entries;
+    an `ON DELETE CASCADE` FK would otherwise silently remove that step's rows."""
+    step = await session.get(Step, step_id)
+    if step is None:
+        return
+    blocking = (
+        (
+            await session.execute(
+                tenant_select(Step)
+                .join(UndoLogEntry, UndoLogEntry.step_id == Step.id)
+                .where(
+                    Step.run_id == step.run_id,
+                    UndoLogEntry.undo_status == "none",
+                    tuple_(Step.created_at, Step.id) > tuple_(step.created_at, step.id),
+                )
+                .order_by(Step.created_at, Step.id)
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if blocking is not None:
+        raise UndoOrderConflict(step_id, blocking.id)
 
 
 def _set_clause(columns: list[str], pk_columns: set[str]) -> str:
@@ -246,4 +284,12 @@ async def apply_undo(
     return UndoOutcome(undone=undone, conflicts=conflicts)
 
 
-__all__ = ["UndoNotApplied", "UndoPlan", "UndoOutcome", "get_undo_plan", "apply_undo"]
+__all__ = [
+    "UndoNotApplied",
+    "UndoOrderConflict",
+    "check_undo_order",
+    "UndoPlan",
+    "UndoOutcome",
+    "get_undo_plan",
+    "apply_undo",
+]

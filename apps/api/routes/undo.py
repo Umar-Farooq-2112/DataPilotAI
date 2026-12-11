@@ -74,6 +74,14 @@ async def undo_step_route(
         await undo_service.get_undo_plan(session, step_id)
     except undo_service.UndoNotApplied as exc:
         raise ApiError(409, "conflict", f"step {step_id!r} was never applied") from exc
+    try:
+        await undo_service.check_undo_order(session, step_id)
+    except undo_service.UndoOrderConflict as exc:
+        raise ApiError(
+            409,
+            "undo_order",
+            f"undo the later steps first (blocked by step {exc.blocking_step_id})",
+        ) from exc
 
     settings = get_settings()
     outcome = await undo_service.apply_undo(
