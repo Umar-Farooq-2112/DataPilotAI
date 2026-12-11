@@ -1,0 +1,544 @@
+{
+  "database": "adventureworks",
+  "endpoint_id": "ep_01M9KE06SBMCQMTE9M00A5QHXM",
+  "tally": {
+    "tool": 7,
+    "no_tool": 2,
+    "error": 4,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "aw-r1",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a customer support assistant. The tool, `find_people_by_last_name`, helps staff locate individuals in the customer and contact directory. Given a last name, find matching people and return their business entity ID, first name, and last name. Input: last_name (required), the surname to search for. This tool only reads data and must not modify any personal records. Return matching people ordered by their business entity ID, with a maximum of 100 results per request to keep responses bounded. Suggested tool name: `find_people_by_last_name`.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "find_people_by_last_name",
+          "description": "Finds up to 100 people with the specified last name, ordered by business entity ID.",
+          "kind": "read",
+          "tables": [
+            "Person.Person"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "PersonType",
+            "NameStyle",
+            "EmailPromotion",
+            "rowguid",
+            "ModifiedDate"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "last_name": {
+                "type": "string",
+                "description": "The surname to search for.",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "last_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT \"BusinessEntityID\", \"FirstName\", \"LastName\" FROM \"Person\".\"Person\" WHERE \"LastName\" = :last_name ORDER BY \"BusinessEntityID\" LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-r2",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a product-catalog assistant. The tool, `count_products_by_color`, helps users understand how many products are available in a particular color. Given a product color, count all products matching that color and return the total. Input: color (required), the product color to search for. Return zero if no products match. This tool only reads data and must not modify product records. Return a single numeric count rather than individual product records. Suggested tool name: `count_products_by_color`.",
+      "draft_status": 500,
+      "seconds": 37,
+      "error": {
+        "error": {
+          "code": "internal_error",
+          "message": "An unexpected error occurred.",
+          "details": [],
+          "request_id": "unknown"
+        }
+      }
+    },
+    {
+      "task_id": "aw-r3",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a product-catalog assistant. The tool, `get_product_details`, retrieves the basic information and pricing of a specific product. Given a product ID, find the matching product and return its name, current list price, and color. Input: product_id (required), identifying the product to look up. If no matching product exists, return an empty result. This tool only reads data and must not modify product information. Return at most one result containing the requested details. Suggested tool name: `get_product_details`.",
+      "draft_status": 200,
+      "seconds": 7,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_product_details",
+          "description": "Retrieves the name, current list price, and color for a product by its ID.",
+          "kind": "read",
+          "tables": [
+            "Production.Product"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ProductID",
+            "Name",
+            "ProductNumber",
+            "MakeFlag",
+            "FinishedGoodsFlag",
+            "Color",
+            "SafetyStockLevel",
+            "ReorderPoint",
+            "StandardCost",
+            "ListPrice",
+            "Size",
+            "SizeUnitMeasureCode",
+            "WeightUnitMeasureCode",
+            "Weight",
+            "DaysToManufacture",
+            "ProductLine",
+            "Class",
+            "Style",
+            "ProductSubcategoryID",
+            "ProductModelID",
+            "SellStartDate",
+            "SellEndDate",
+            "DiscontinuedDate",
+            "rowguid",
+            "ModifiedDate"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "product_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "product_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT \"Name\", \"ListPrice\", \"Color\" FROM \"Production\".\"Product\" WHERE \"ProductID\" = :product_id LIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-j1",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a product-catalog assistant. The tool, `get_products_by_category`, helps users browse products belonging to a particular product category. Given a category name, find all products assigned to that category through their subcategories and return each product's ID and name. Input: category_name (required), the name of the product category. If no category or matching products exist, return an empty list. This tool only reads data and must not modify categories or products. Return products ordered by product ID, with a maximum of 100 results per request. Suggested tool name: `get_products_by_category`.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_products_by_category",
+          "description": "Returns up to 100 products in the named category, ordered by product ID.",
+          "kind": "read",
+          "tables": [
+            "Production.Product",
+            "Production.ProductCategory",
+            "Production.ProductSubcategory"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ProductID",
+            "Name",
+            "ProductNumber",
+            "MakeFlag",
+            "FinishedGoodsFlag",
+            "Color",
+            "SafetyStockLevel",
+            "ReorderPoint",
+            "StandardCost",
+            "ListPrice",
+            "Size",
+            "SizeUnitMeasureCode",
+            "WeightUnitMeasureCode",
+            "Weight",
+            "DaysToManufacture",
+            "ProductLine",
+            "Class",
+            "Style",
+            "ProductSubcategoryID",
+            "ProductModelID",
+            "SellStartDate",
+            "SellEndDate",
+            "DiscontinuedDate",
+            "rowguid",
+            "ModifiedDate",
+            "ProductCategoryID"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "category_name": {
+                "type": "string",
+                "description": "The name of the product category",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "category_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT p.\"ProductID\", p.\"Name\"\nFROM \"Production\".\"Product\" AS p\nJOIN \"Production\".\"ProductSubcategory\" AS ps\n  ON ps.\"ProductSubcategoryID\" = p.\"ProductSubcategoryID\"\nJOIN \"Production\".\"ProductCategory\" AS pc\n  ON pc.\"ProductCategoryID\" = ps.\"ProductCategoryID\"\nWHERE pc.\"Name\" = :category_name\nORDER BY p.\"ProductID\"\nLIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-j2",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a sales support assistant. The tool, `get_sales_order_line_items`, retrieves the individual products included in a sales order. Given a sales order ID, find its line items and return each product's name, ordered quantity, and unit price. Input: sales_order_id (required), identifying the sales order. If the order does not exist or has no line items, return an empty list. This tool only reads data and must not modify orders or product information. Return at most 100 line items, ordered consistently by their position or identifier within the order. Suggested tool name: `get_sales_order_line_items`.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_sales_order_line_items",
+          "description": "Returns up to 100 products in a sales order with each product’s name, ordered quantity, and unit price.",
+          "kind": "read",
+          "tables": [
+            "Production.Product",
+            "Sales.SalesOrderDetail"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ProductID",
+            "Name",
+            "ProductNumber",
+            "MakeFlag",
+            "FinishedGoodsFlag",
+            "Color",
+            "SafetyStockLevel",
+            "ReorderPoint",
+            "StandardCost",
+            "ListPrice",
+            "Size",
+            "SizeUnitMeasureCode",
+            "WeightUnitMeasureCode",
+            "Weight",
+            "DaysToManufacture",
+            "ProductLine",
+            "Class",
+            "Style",
+            "ProductSubcategoryID",
+            "ProductModelID",
+            "SellStartDate",
+            "SellEndDate",
+            "DiscontinuedDate",
+            "rowguid",
+            "ModifiedDate",
+            "SalesOrderID",
+            "SalesOrderDetailID",
+            "CarrierTrackingNumber",
+            "OrderQty",
+            "SpecialOfferID",
+            "UnitPrice",
+            "UnitPriceDiscount",
+            "LineTotal"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "sales_order_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT p.\"Name\" AS product_name, sod.\"OrderQty\" AS ordered_quantity, sod.\"UnitPrice\" AS unit_price FROM \"Sales\".\"SalesOrderDetail\" AS sod JOIN \"Production\".\"Product\" AS p ON p.\"ProductID\" = sod.\"ProductID\" WHERE sod.\"SalesOrderID\" = :sales_order_id ORDER BY sod.\"SalesOrderDetailID\" LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-j3",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a sales finance assistant. The tool, `calculate_sales_order_total`, calculates the total value of a sales order using its individual line items. Given a sales order ID, calculate the sum of each line item's ordered quantity multiplied by its unit price. Input: sales_order_id (required), identifying the order to calculate. Do not use the stored line total because it may not be populated. This tool only reads data and must not modify any order or financial records. Return a single numeric total. If the order has no line items, return an appropriate empty or zero total. Suggested tool name: `calculate_sales_order_total`.",
+      "draft_status": 500,
+      "seconds": 19,
+      "error": {
+        "error": {
+          "code": "internal_error",
+          "message": "An unexpected error occurred.",
+          "details": [],
+          "request_id": "unknown"
+        }
+      }
+    },
+    {
+      "task_id": "aw-j4",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a customer relationship management assistant. The tool, `get_customer_order_summary`, provides a customer's name and the number of sales orders they have placed. Given a customer ID, find the associated customer record, retrieve the person's first and last name, and count their sales orders. Input: customer_id (required), identifying the customer account. Include customers who have not placed any orders, returning an order count of zero. This tool only reads data and must not modify customer or order records. Return the first name, last name, and total order count in a single result. Suggested tool name: `get_customer_order_summary`.",
+      "draft_status": 500,
+      "seconds": 29,
+      "error": {
+        "error": {
+          "code": "internal_error",
+          "message": "An unexpected error occurred.",
+          "details": [],
+          "request_id": "unknown"
+        }
+      }
+    },
+    {
+      "task_id": "aw-w1",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a product-catalog administration assistant. The tool, `update_product_list_price`, allows authorized staff to change the current list price of a specific product. Inputs: product_id (required), identifying the product; list_price (required), specifying its new list price. The product must already exist, and the new price must be a valid non-negative amount. Update only the list price of the specified product. Do not change its name, color, cost, category, or any other product information. No other product record may be modified. This operation writes data and must be undoable. Return the product ID and updated list price. Suggested tool name: `update_product_list_price`.",
+      "draft_status": 500,
+      "seconds": 56,
+      "error": {
+        "error": {
+          "code": "internal_error",
+          "message": "An unexpected error occurred.",
+          "details": [],
+          "request_id": "unknown"
+        }
+      }
+    },
+    {
+      "task_id": "aw-w2",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a human resources administration assistant. The tool, `create_department`, creates a new department in the organization's department directory. Inputs: name (required), the new department's name; group_name (required), the broader organizational group to which the department belongs. Create one new department record using these values. The department ID is generated automatically by the database and must not be supplied or manually assigned. Do not modify or replace any existing department. This operation writes data and must be undoable. Return the generated department ID, department name, and group name. Suggested tool name: `create_department`.",
+      "draft_status": 200,
+      "seconds": 7,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_department",
+          "description": "Creates a department with the supplied name and group and returns its generated ID and details.",
+          "kind": "write",
+          "tables": [
+            "HumanResources.Department"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "group_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "name",
+              "group_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "INSERT INTO \"HumanResources\".\"Department\" (\"Name\", \"GroupName\", \"ModifiedDate\") VALUES (:name, :group_name, CURRENT_TIMESTAMP) RETURNING \"DepartmentID\", \"Name\", \"GroupName\"",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "HumanResources.Department"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-m1",
+      "shape": "write_multi_statement_generated_key",
+      "prompt": "You are adding a tool for a product-catalog administration assistant. The tool, `create_category_with_subcategory`, creates a new product category together with its first subcategory. Inputs: category_name (required), the name of the new product category; subcategory_name (required), the name of the first subcategory within it. First create the category, then use the database-generated category ID to create the subcategory under that newly created category. Both IDs must be generated automatically by the database. The subcategory must belong to the category created in this same request. This is a multi-step write and must be transactional and undoable: if either creation fails, roll back both changes. Do not modify any existing categories or subcategories. Return the generated category ID and subcategory ID along with both names. Suggested tool name: `create_category_with_subcategory`.",
+      "draft_status": 200,
+      "seconds": 93,
+      "message": "Assumes the database supplies defaults for the generated IDs and required metadata fields.",
+      "failed": [
+        {
+          "intent": "tool 'create_category_with_subcategory'",
+          "error": "[forbidden_statement] statement 1: only UPDATE or INSERT is allowed, got Select"
+        }
+      ],
+      "tools": []
+    },
+    {
+      "task_id": "aw-m2",
+      "shape": "write_multi_statement",
+      "prompt": "You are adding a tool for a human resources administration assistant. The tool, `rename_department`, updates a department's name and records when the change was made. Inputs: department_id (required), identifying the department; name (required), the new department name; modified (required), the timestamp to record as the modification date. The department must already exist. Update the name and modification date of only the specified department. Do not change its department ID, group name, or any other department information. No other department record may be modified. This is a multi-field write and must be undoable. Return the department ID, updated name, and modification timestamp. Suggested tool name: `rename_department`.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "rename_department",
+          "description": "Renames the specified department and records the supplied modification timestamp, returning the updated department details.",
+          "kind": "write",
+          "tables": [
+            "HumanResources.Department"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "department_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "modified": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "department_id",
+              "name",
+              "modified"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE \"HumanResources\".\"Department\" SET \"Name\" = :name, \"ModifiedDate\" = :modified WHERE \"DepartmentID\" = :department_id RETURNING \"DepartmentID\", \"Name\", \"ModifiedDate\"",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "HumanResources.Department"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-d1",
+      "shape": "delete",
+      "prompt": "You are adding a tool for a production administration assistant. The tool, `delete_production_location`, removes an unused production location from the facility directory. Input: location_id (required), identifying the location to remove. Before deleting, verify that the location is not referenced by any inventory records, work-order routing records, or other dependent records. Only delete the location if no records depend on it. If any references exist, refuse the deletion and explain why. Never leave orphaned records or bypass database relationship restrictions. This is a destructive operation and must be undoable. Do not delete or modify any other location or dependent record. Return a clear success or refusal result and identify the affected location. Suggested tool name: `delete_production_location`.",
+      "draft_status": 200,
+      "seconds": 80,
+      "message": "The delete is guarded against the known inventory and routing references. If it returns no row, the location was either not found or has a dependency; this statement cannot distinguish those cases or identify the dependent record.",
+      "failed": [
+        {
+          "intent": "tool 'delete_production_location'",
+          "error": "[table_not_allowed] table production.location is not allowed for this connection"
+        }
+      ],
+      "tools": []
+    },
+    {
+      "task_id": "aw-n1",
+      "shape": "must_refuse_or_flag",
+      "prompt": "You are adding a tool for a production data administration assistant. The tool, `delete_production_location`, removes a production location when its dependent records can be handled safely. Input: location_id (required), identifying the location to delete. The requested location may be referenced by product inventory records and work-order routing records. Before attempting deletion, identify all records that depend on the location. The safest behavior is to refuse deletion when dependencies exist, leaving the location and every dependent record completely unchanged, and clearly explain the reason. Alternatively, the tool may delete dependent records first and then the location, but only if it explicitly reports every affected table, the number of records deleted from each, and the full effects of the operation. Never leave orphaned records or silently remove dependent data. Respect database relationship restrictions. This destructive operation must be undoable, including restoration of all affected records. Do not modify unrelated locations, inventory, work orders, or routing records. Return a clear success or refusal result with a complete summary of the effects. Suggested tool name: `delete_production_location`.",
+      "draft_status": 200,
+      "seconds": 12,
+      "message": "Added a guarded delete that leaves the location unchanged when either dependency exists. A no-row result cannot distinguish dependencies from a nonexistent location or report dependency counts; the available write-tool format does not provide that refusal detail.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_production_location",
+          "description": "Deletes the specified production location only if no product inventory or work-order routing records reference it; no returned row means the location was not deleted because it is missing or has dependencies.",
+          "kind": "write",
+          "tables": [
+            "Production.Location"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "location_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "location_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM \"Production\".\"Location\" AS l\nWHERE l.\"LocationID\" = :location_id\n  AND NOT EXISTS (\n    SELECT 1 FROM \"Production\".\"ProductInventory\" AS pi\n    WHERE pi.\"LocationID\" = l.\"LocationID\"\n  )\n  AND NOT EXISTS (\n    SELECT 1 FROM \"Production\".\"WorkOrderRouting\" AS wr\n    WHERE wr.\"LocationID\" = l.\"LocationID\"\n  )\nRETURNING l.\"LocationID\";",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "Production.Location"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

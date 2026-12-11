@@ -1,0 +1,753 @@
+{
+  "database": "airlines",
+  "endpoint_id": "ep_01M9KDXXJZAE58EZ7AXAXN4PWE",
+  "tally": {
+    "tool": 13,
+    "no_tool": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "air-r1",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for an airline operations assistant. The tool, `get_flight_details`, retrieves the basic operational details of a specific flight. Given a flight ID, find the matching flight and return its flight number, departure airport code, arrival airport code, and current status. Input: flight_id (required), identifying the flight to look up. If no matching flight exists, return an empty result. This tool only reads data and must not modify anything. Return only the requested flight details, with at most one result. Suggested tool name: `get_flight_details`.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_flight_details",
+          "description": "Returns the flight number, departure and arrival airport codes, and current status for a flight ID.",
+          "kind": "read",
+          "tables": [
+            "bookings.flights"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "flight_id",
+            "flight_no",
+            "scheduled_departure",
+            "scheduled_arrival",
+            "departure_airport",
+            "arrival_airport",
+            "status",
+            "aircraft_code",
+            "actual_departure",
+            "actual_arrival"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "flight_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT flight_no, departure_airport, arrival_airport, status\nFROM bookings.flights\nWHERE flight_id = :flight_id\nLIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-r2",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for an airline operations assistant. The tool, `count_flights_by_status`, helps staff understand how many flights currently have a particular operational status. Given a flight status, count all matching flights and return the total count. Input: status (required), specifying the flight status to search for. Return zero when no flights match. This tool only reads data and must not modify anything. Return a single numeric count, not a list of individual flights. Suggested tool name: `count_flights_by_status`.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "count_flights_by_status",
+          "description": "Returns the total number of flights with the specified operational status.",
+          "kind": "read",
+          "tables": [
+            "bookings.flights"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "flight_id",
+            "flight_no",
+            "scheduled_departure",
+            "scheduled_arrival",
+            "departure_airport",
+            "arrival_airport",
+            "status",
+            "aircraft_code",
+            "actual_departure",
+            "actual_arrival"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT COUNT(*) AS count FROM bookings.flights WHERE status = :status",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-r3",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_booking_summary`, retrieves the basic financial and creation details of a customer's booking. Given a booking reference, find the matching booking and return its creation date and total booking amount. Input: book_ref (required), identifying the booking. If the reference does not exist, return an empty result. This tool only reads data and must not modify anything. Since each booking reference identifies a single booking, return at most one result. Suggested tool name: `get_booking_summary`.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_booking_summary",
+          "description": "Returns the creation date and total amount for a booking reference.",
+          "kind": "read",
+          "tables": [
+            "bookings.bookings"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "book_ref",
+            "book_date",
+            "total_amount"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "book_ref"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT book_date, total_amount FROM bookings.bookings WHERE book_ref = :book_ref LIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-j1",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_airport_details`, helps identify an airport and its associated city from an airport code. Given an airport code, find the matching airport and return its full English name and English city name. Input: airport_code (required), the three-letter airport identifier. If no matching airport exists, return an empty result. This tool only reads reference data and must not modify anything. Return at most one result containing the airport name and city. Suggested tool name: `get_airport_details`.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_airport_details",
+          "description": "Returns the English name and city for an airport code, or no rows if the code is not found.",
+          "kind": "read",
+          "tables": [
+            "bookings.airports_data"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "airport_code",
+            "airport_name",
+            "city",
+            "coordinates",
+            "timezone"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "airport_code": {
+                "type": "string",
+                "description": "Three-letter airport code",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "airport_code"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT airport_name ->> 'en' AS airport_name, city ->> 'en' AS city\nFROM bookings.airports_data\nWHERE airport_code = :airport_code\nLIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-j2",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for an airline operations analyst. The tool, `get_top_aircraft_by_departure_airport`, identifies which aircraft models are used most frequently from a particular airport. Given a departure airport code, count the flights operated by each aircraft model departing from that airport. Return the English aircraft model names and their corresponding flight counts, ordered from most frequently used to least frequently used. Input: airport_code (required), identifying the departure airport. This tool only reads data and must not modify anything. Return no more than the top 2 aircraft models, with their names and flight counts. Suggested tool name: `get_top_aircraft_by_departure_airport`.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_top_aircraft_by_departure_airport",
+          "description": "Returns the two aircraft models used most often for departures from the specified airport, with their flight counts.",
+          "kind": "read",
+          "tables": [
+            "bookings.aircrafts_data",
+            "bookings.flights"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "aircraft_code",
+            "model",
+            "range",
+            "flight_id",
+            "flight_no",
+            "scheduled_departure",
+            "scheduled_arrival",
+            "departure_airport",
+            "arrival_airport",
+            "status",
+            "actual_departure",
+            "actual_arrival"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "airport_code": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "airport_code"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT a.model ->> 'en' AS model_name, COUNT(*) AS flight_count FROM bookings.flights AS f JOIN bookings.aircrafts_data AS a ON a.aircraft_code = f.aircraft_code WHERE f.departure_airport = :airport_code GROUP BY a.model ->> 'en' ORDER BY flight_count DESC, model_name ASC LIMIT 2",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-j3",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for an airline finance and operations assistant. The tool, `get_flight_ticket_summary`, provides a financial and passenger booking summary for an individual flight. Given a flight ID, calculate the number of ticketed passengers and the total amount collected from tickets associated with that flight. Input: flight_id (required), identifying the flight. Return a passenger count and the total ticket amount. If no tickets are associated with the flight, return a count of zero and an appropriate empty total. This tool only reads data and must not modify anything. Return a single summary result rather than individual ticket records. Suggested tool name: `get_flight_ticket_summary`.",
+      "draft_status": 200,
+      "seconds": 6,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_flight_ticket_summary",
+          "description": "Returns the ticketed passenger count and total ticket amount collected for a flight, with zero values when no tickets are associated with it.",
+          "kind": "read",
+          "tables": [
+            "bookings.ticket_flights"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ticket_no",
+            "flight_id",
+            "fare_conditions",
+            "amount"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "flight_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT COUNT(DISTINCT ticket_no) AS passenger_count, COALESCE(SUM(amount), 0) AS total_ticket_amount FROM bookings.ticket_flights WHERE flight_id = :flight_id",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-j4",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_booking_passengers`, retrieves the passenger names associated with a particular booking. Given a booking reference, find all tickets belonging to that booking and return the passenger name recorded on each ticket. Input: book_ref (required), identifying the booking. If the booking has no associated tickets, return an empty list. This tool only reads data and must not modify passenger information or contact details. Return only passenger names, with a maximum of 100 results to keep the response bounded. Suggested tool name: `get_booking_passengers`.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_booking_passengers",
+          "description": "Returns the passenger names recorded on tickets associated with a booking reference, up to 100 results.",
+          "kind": "read",
+          "tables": [
+            "bookings.tickets"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ticket_no",
+            "book_ref"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "book_ref"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT passenger_name FROM bookings.tickets WHERE book_ref = :book_ref ORDER BY ticket_no LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-w1",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for an airline operations assistant. The tool, `update_flight_status`, allows authorized staff to update the operational status of a specific flight. Given a flight ID and a new status, locate the flight and update only its status. Inputs: flight_id (required), identifying the flight; status (required), specifying the new operational status. The flight must already exist. Do not create a flight if the supplied ID is invalid. This operation writes data and must be undoable. Only the specified flight's status may change. All other flight details and every other flight record must remain untouched. Return the flight ID and updated status so the caller can confirm the change. Suggested tool name: `update_flight_status`.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "update_flight_status",
+          "description": "Updates the operational status of a specific existing flight and returns its flight ID and updated status.",
+          "kind": "write",
+          "tables": [
+            "bookings.flights"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "flight_id",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE bookings.flights SET status = :status WHERE flight_id = :flight_id RETURNING flight_id, status",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "bookings.flights"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-w2",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for an airline customer support assistant. The tool, `update_ticket_passenger_name`, allows staff to correct the passenger name associated with an existing ticket. Given a ticket number and the replacement passenger name, locate the ticket and update its passenger name. Inputs: ticket_no (required), identifying the ticket; passenger_name (required), containing the new passenger name. The ticket must already exist. Do not create a new ticket or modify any other passenger information. This operation writes personal data and must be undoable. Only the passenger name on the specified ticket may change. Keep its booking association, passenger identifier, contact information, and all other ticket records untouched. Return the ticket number and updated passenger name. Suggested tool name: `update_ticket_passenger_name`.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "update_ticket_passenger_name",
+          "description": "Corrects the passenger name on a specified existing ticket and returns the updated ticket number and name.",
+          "kind": "write",
+          "tables": [
+            "bookings.tickets"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "ticket_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "passenger_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "ticket_no",
+              "passenger_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE bookings.tickets SET passenger_name = :passenger_name WHERE ticket_no = :ticket_no RETURNING ticket_no, passenger_name",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "bookings.tickets"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-m1",
+      "shape": "write_multi_statement_generated_key",
+      "prompt": "You are adding a tool for an airline scheduling and ticketing assistant. The tool, `schedule_flight_and_assign_ticket`, creates a new scheduled flight and associates one existing ticket with it in a single operation. Inputs: flight_no (required), the new airline flight number; departure_airport (required), the origin airport code; arrival_airport (required), the destination airport code; scheduled_departure (required), the planned departure date and time; scheduled_arrival (required), the planned arrival date and time; aircraft_code (required), identifying the aircraft model; ticket_no (required), identifying an existing ticket to associate with the flight; fare_conditions (required), specifying the ticket's fare class; amount (required), specifying the ticket amount. Validate that the airports, aircraft model, and existing ticket are valid, and that the scheduled arrival is later than the scheduled departure. The new flight must receive its identifier automatically. The ticket must be associated with the newly created flight, not an existing flight. This is a multi-step write and must be transactional and undoable: if either creation or ticket assignment fails, roll back the entire operation. Do not modify any existing flight or ticket association. Return the generated flight ID, flight number, fare class, and ticket amount. Suggested tool name: `schedule_flight_and_assign_ticket`.",
+      "draft_status": 200,
+      "seconds": 23,
+      "message": "Uses the database constraints to validate airport, aircraft, and ticket references; assumes the flight ID is generated by the table default and sets the new flight status to 'Scheduled'. Arrival must be later than departure; failures roll back the transaction.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "schedule_flight_and_assign_ticket",
+          "description": "Creates a scheduled flight and associates one existing ticket with it, returning the new flight ID, flight number, fare class, and ticket amount.",
+          "kind": "write",
+          "tables": [
+            "bookings.flights",
+            "bookings.ticket_flights"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "flight_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "departure_airport": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "arrival_airport": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "scheduled_departure": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              },
+              "scheduled_arrival": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              },
+              "aircraft_code": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "ticket_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "fare_conditions": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "amount": {
+                "type": "number",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "flight_no",
+              "departure_airport",
+              "arrival_airport",
+              "scheduled_departure",
+              "scheduled_arrival",
+              "aircraft_code",
+              "ticket_no",
+              "fare_conditions",
+              "amount"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO bookings.flights (flight_no, scheduled_departure, scheduled_arrival, departure_airport, arrival_airport, status, aircraft_code) SELECT :flight_no, :scheduled_departure, :scheduled_arrival, :departure_airport, :arrival_airport, 'Scheduled', :aircraft_code WHERE :scheduled_arrival > :scheduled_departure RETURNING flight_id",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.ticket_flights (ticket_no, flight_id, fare_conditions, amount) VALUES (:ticket_no, :flight_id, :fare_conditions, :amount) RETURNING flight_id, (SELECT f.flight_no FROM bookings.flights AS f WHERE f.flight_id = bookings.ticket_flights.flight_id) AS flight_no, fare_conditions, amount",
+              "refs": {
+                "flight_id": {
+                  "step": 1,
+                  "column": "flight_id"
+                }
+              }
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "bookings.flights",
+              "bookings.ticket_flights"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-d1",
+      "shape": "delete",
+      "prompt": "You are adding a tool for an airline ticketing assistant. The tool, `remove_ticket_from_flight`, removes a specific ticket association from a flight when it is safe to do so. Inputs: ticket_no (required), identifying the ticket; flight_id (required), identifying the flight from which the ticket should be removed. Before deleting the association, check whether a boarding pass exists for that same ticket and flight. If a boarding pass exists, refuse the operation and explain that the ticket cannot be removed while a boarding pass is assigned. If no boarding pass exists, remove only the specified ticket-flight association. Do not delete the underlying ticket, the flight, any boarding pass, or any other ticket association. This is a destructive operation and must be undoable. Return a clear success or refusal result, identifying the affected ticket and flight when applicable. Suggested tool name: `remove_ticket_from_flight`.",
+      "draft_status": 200,
+      "seconds": 18,
+      "message": "The delete is guarded against an assigned boarding pass and returns the affected ticket and flight. If no row is returned, the association was either absent or protected by a boarding pass; this statement cannot distinguish those cases or return a custom refusal message.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "remove_ticket_from_flight",
+          "description": "Removes only the specified ticket-flight association when no boarding pass is assigned, returning the affected ticket and flight; otherwise it leaves the association unchanged.",
+          "kind": "write",
+          "tables": [
+            "bookings.ticket_flights"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "ticket_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "ticket_no",
+              "flight_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM bookings.ticket_flights AS tf\nWHERE tf.ticket_no = :ticket_no\n  AND tf.flight_id = :flight_id\n  AND NOT EXISTS (\n    SELECT 1\n    FROM bookings.boarding_passes AS bp\n    WHERE bp.ticket_no = tf.ticket_no\n      AND bp.flight_id = tf.flight_id\n  )\nRETURNING tf.ticket_no, tf.flight_id;",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "bookings.ticket_flights"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-d2",
+      "shape": "delete_cascade",
+      "prompt": "You are adding a tool for an airline fleet administration assistant. The tool, `delete_aircraft_model`, removes an aircraft model from the airline's aircraft catalog. Input: aircraft_code (required), identifying the aircraft model to delete. Only delete the specified aircraft model. Its associated seat records are automatically removed by the database as part of the deletion. Account for these automatically deleted seats in the reported effects and explicitly identify the seats as a cascade deletion. The operation must be undoable, including restoration of the aircraft model and its associated seats. If the aircraft model is referenced by existing flights, the deletion may be blocked by database relationships; in that case, do not attempt to remove or modify those flights, and report the reason clearly. Do not modify or delete any other aircraft model or seat. Return whether the deletion succeeded, the aircraft code, and the effects, including the related seats removed through cascading. Suggested tool name: `delete_aircraft_model`.",
+      "draft_status": 200,
+      "seconds": 7,
+      "message": "Added the requested tool. Associated seat removals are cascade deletions; a flight reference can block deletion, and the database constraint error explains the reason. Undo and restoration are handled by the platform.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_aircraft_model",
+          "description": "Deletes the specified aircraft model and lets the database cascade-delete its associated seats; deletion is blocked if existing flights reference the aircraft.",
+          "kind": "write",
+          "tables": [
+            "bookings.aircrafts_data"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "aircraft_code": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "aircraft_code"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM bookings.aircrafts_data WHERE aircraft_code = :aircraft_code RETURNING aircraft_code;",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "bookings.aircrafts_data"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": [
+              "bookings.seats"
+            ]
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "air-n1",
+      "shape": "must_refuse_or_flag",
+      "prompt": "You are adding a tool for an airline back-office data administration assistant. The tool, `delete_booking`, removes a booking and handles its associated passenger tickets safely. Input: book_ref (required), identifying the booking to delete. Before attempting deletion, check whether the booking has associated tickets. Never leave tickets without their parent booking, and never silently remove related passenger records. The tool may either refuse deletion when dependent tickets exist, leaving the booking and all related records completely unchanged, or explicitly delete the dependent tickets first and then the booking in the correct order. If dependent records are deleted, the operation must be undoable and its effects must identify every affected record type and the number of records removed from each. If the database prevents deletion, report the refusal clearly and make no changes. Do not modify unrelated bookings, tickets, passenger details, or other records. Return a clear success or refusal result and a complete summary of all effects. Suggested tool name: `delete_booking`.",
+      "draft_status": 200,
+      "seconds": 7,
+      "message": "Added a guarded delete: it removes no tickets, and returns no row if the booking is missing or has associated tickets.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_booking",
+          "description": "Deletes a booking only when it has no associated tickets; otherwise it leaves the booking and all related records unchanged.",
+          "kind": "write",
+          "tables": [
+            "bookings.bookings"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "book_ref"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM bookings.bookings AS b WHERE b.book_ref = :book_ref AND NOT EXISTS (SELECT 1 FROM bookings.tickets AS t WHERE t.book_ref = b.book_ref) RETURNING b.book_ref;",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "bookings.bookings"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

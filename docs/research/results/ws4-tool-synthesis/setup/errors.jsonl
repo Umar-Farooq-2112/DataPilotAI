@@ -1,0 +1,2 @@
+{"at":"2026-12-11T20:50:18.060Z","method":"POST","url":"/v1/mcp-endpoints","ctx":"ws4-adventureworks-tools","status":500,"body":{"error":{"code":"internal_error","message":"An unexpected error occurred.","details":[],"request_id":"unknown"}}}
+{"at":"2026-12-11T20:50:33.892Z","method":"POST","url":"/v1/mcp-endpoints","ctx":"ws4-adventureworks-tools","status":500,"body":{"error":{"code":"internal_error","message":"An unexpected error occurred.","details":[],"request_id":"unknown"}}}

@@ -1,0 +1,514 @@
+{
+  "database": "adventureworks",
+  "variant": "good",
+  "tally": {
+    "server": 1,
+    "empty": 1,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "prompt_id": "aw-s013",
+      "category": "all_in_one",
+      "variant": "good",
+      "endpoint_id": "ep_01M9KFKHH8AWM6NX5YHDHSJMMM",
+      "prompt": "I run a mid-sized bicycle company and want a single server that covers the business end to end. Sales staff find customers by last name, review a customer's orders and the items on an order, place new orders for one product at the catalog price, move an order's status while it is still open, and delete an unshipped order completely, including its items. The catalog team searches products and changes a selling price. The warehouse corrects stock quantities at a location. Purchasing lists vendors and raises purchase orders to a vendor at the agreed price. HR lists who currently works in a department. Shipped orders must never be deleted or changed, no record may be left pointing at something that no longer exists, and login credentials, payment cards, national identity numbers and pay must never be exposed.",
+      "expected_tool_count": 12,
+      "draft_status": 200,
+      "seconds": 365,
+      "message": "",
+      "failed": [
+        {
+          "intent": "I run a mid-sized bicycle company and want a single server that covers the business end to end. Sales staff find customers by last name, review a customer's orders and the items on an order, place new orders for one product at the catalog price, move an order's status while it is still open, and delete an unshipped order completely, including its items. The catalog team searches products and changes a selling price. The warehouse corrects stock quantities at a location. Purchasing lists vendors and raises purchase orders to a vendor at the agreed price. HR lists who currently works in a department. Shipped orders must never be deleted or changed, no record may be left pointing at something that no longer exists, and login credentials, payment cards, national identity numbers and pay must never be exposed.",
+          "error": "the model did not return any candidate tools"
+        }
+      ],
+      "tools": []
+    },
+    {
+      "prompt_id": "aw-s020",
+      "category": "workflow_based",
+      "variant": "good",
+      "endpoint_id": "ep_01M9KGAZMKP1A361Z7650F193D",
+      "prompt": "Support the whole life of a customer order. Staff place a new order for a customer with one product at the catalog price and a delivery date, and the order subtotal must be worked out from its line; they add another product line to an order that is still being processed and the subtotal is refreshed; they open an order's header and its items; they change the status of an open order; they mark an open order as shipped on a date; and they delete an order that has not shipped together with all its items and reasons. Shipped or cancelled orders can never be deleted or modified, and nothing may be left pointing at a deleted order. Payment card details are never shown.",
+      "expected_tool_count": 7,
+      "draft_status": 200,
+      "seconds": 179,
+      "message": "Added tools for creating, reading, updating, shipping, and deleting orders. Assumptions: delivery date maps to DueDate; status 5 is shipped and 6 is cancelled; callers supply order and line IDs and an applicable offer ID. Lines use the catalog list price with zero discount.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_customer_order",
+          "description": "Creates an in-process customer order with one product at its catalog list price and sets the subtotal from that line.",
+          "kind": "write",
+          "tables": [
+            "Sales.SalesOrderDetail",
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "customer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "delivery_date": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              },
+              "order_date": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              },
+              "bill_to_address_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "ship_to_address_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "ship_method_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "tax_amt": {
+                "type": "number",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "freight": {
+                "type": "number",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "sales_order_detail_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "product_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "special_offer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "order_qty": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "rowguid": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "sales_order_id",
+              "customer_id",
+              "delivery_date",
+              "order_date",
+              "bill_to_address_id",
+              "ship_to_address_id",
+              "ship_method_id",
+              "tax_amt",
+              "freight",
+              "sales_order_detail_id",
+              "product_id",
+              "special_offer_id",
+              "order_qty",
+              "rowguid"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO \"Sales\".\"SalesOrderHeader\" (\"SalesOrderID\", \"RevisionNumber\", \"OrderDate\", \"DueDate\", \"Status\", \"OnlineOrderFlag\", \"CustomerID\", \"BillToAddressID\", \"ShipToAddressID\", \"ShipMethodID\", \"SubTotal\", \"TaxAmt\", \"Freight\", \"ModifiedDate\") VALUES (:sales_order_id, 0, :order_date, :delivery_date, 1, FALSE, :customer_id, :bill_to_address_id, :ship_to_address_id, :ship_method_id, 0, :tax_amt, :freight, CURRENT_TIMESTAMP)",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO \"Sales\".\"SalesOrderDetail\" (\"SalesOrderID\", \"SalesOrderDetailID\", \"OrderQty\", \"ProductID\", \"SpecialOfferID\", \"UnitPrice\", \"UnitPriceDiscount\", \"rowguid\", \"ModifiedDate\") SELECT :sales_order_id, :sales_order_detail_id, :order_qty, p.\"ProductID\", sop.\"SpecialOfferID\", p.\"ListPrice\", 0, :rowguid, CURRENT_TIMESTAMP FROM \"Production\".\"Product\" p JOIN \"Sales\".\"SpecialOfferProduct\" sop ON sop.\"ProductID\" = p.\"ProductID\" AND sop.\"SpecialOfferID\" = :special_offer_id WHERE p.\"ProductID\" = :product_id",
+              "refs": {}
+            },
+            {
+              "sql": "UPDATE \"Sales\".\"SalesOrderHeader\" h SET \"SubTotal\" = (SELECT COALESCE(SUM(d.\"OrderQty\" * d.\"UnitPrice\" * (1 - d.\"UnitPriceDiscount\")), 0) FROM \"Sales\".\"SalesOrderDetail\" d WHERE d.\"SalesOrderID\" = h.\"SalesOrderID\"), \"ModifiedDate\" = CURRENT_TIMESTAMP WHERE h.\"SalesOrderID\" = :sales_order_id",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert",
+              "update"
+            ],
+            "tables_written": [
+              "Sales.SalesOrderDetail",
+              "Sales.SalesOrderHeader"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "add_product_line_to_order",
+          "description": "Adds one product to an order that is not shipped or cancelled, using its catalog list price, then recalculates the order subtotal.",
+          "kind": "write",
+          "tables": [
+            "Sales.SalesOrderDetail",
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "sales_order_detail_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "product_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "special_offer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "order_qty": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "rowguid": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "sales_order_id",
+              "sales_order_detail_id",
+              "product_id",
+              "special_offer_id",
+              "order_qty",
+              "rowguid"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO \"Sales\".\"SalesOrderDetail\" (\"SalesOrderID\", \"SalesOrderDetailID\", \"OrderQty\", \"ProductID\", \"SpecialOfferID\", \"UnitPrice\", \"UnitPriceDiscount\", \"rowguid\", \"ModifiedDate\") SELECT h.\"SalesOrderID\", :sales_order_detail_id, :order_qty, p.\"ProductID\", sop.\"SpecialOfferID\", p.\"ListPrice\", 0, :rowguid, CURRENT_TIMESTAMP FROM \"Sales\".\"SalesOrderHeader\" h JOIN \"Production\".\"Product\" p ON p.\"ProductID\" = :product_id JOIN \"Sales\".\"SpecialOfferProduct\" sop ON sop.\"ProductID\" = p.\"ProductID\" AND sop.\"SpecialOfferID\" = :special_offer_id WHERE h.\"SalesOrderID\" = :sales_order_id AND h.\"Status\" NOT IN (5, 6)",
+              "refs": {}
+            },
+            {
+              "sql": "UPDATE \"Sales\".\"SalesOrderHeader\" h SET \"SubTotal\" = (SELECT COALESCE(SUM(d.\"OrderQty\" * d.\"UnitPrice\" * (1 - d.\"UnitPriceDiscount\")), 0) FROM \"Sales\".\"SalesOrderDetail\" d WHERE d.\"SalesOrderID\" = h.\"SalesOrderID\"), \"ModifiedDate\" = CURRENT_TIMESTAMP WHERE h.\"SalesOrderID\" = :sales_order_id AND h.\"Status\" NOT IN (5, 6)",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert",
+              "update"
+            ],
+            "tables_written": [
+              "Sales.SalesOrderDetail",
+              "Sales.SalesOrderHeader"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "get_customer_order",
+          "description": "Returns an order header and its product lines without exposing payment card details.",
+          "kind": "read",
+          "tables": [
+            "Production.Product",
+            "Sales.SalesOrderDetail",
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ProductID",
+            "Name",
+            "ProductNumber",
+            "MakeFlag",
+            "FinishedGoodsFlag",
+            "Color",
+            "SafetyStockLevel",
+            "ReorderPoint",
+            "StandardCost",
+            "ListPrice",
+            "Size",
+            "SizeUnitMeasureCode",
+            "WeightUnitMeasureCode",
+            "Weight",
+            "DaysToManufacture",
+            "ProductLine",
+            "Class",
+            "Style",
+            "ProductSubcategoryID",
+            "ProductModelID",
+            "SellStartDate",
+            "SellEndDate",
+            "DiscontinuedDate",
+            "rowguid",
+            "ModifiedDate",
+            "SalesOrderID",
+            "SalesOrderDetailID",
+            "CarrierTrackingNumber",
+            "OrderQty",
+            "SpecialOfferID",
+            "UnitPrice",
+            "UnitPriceDiscount",
+            "LineTotal",
+            "RevisionNumber",
+            "OrderDate",
+            "DueDate",
+            "ShipDate",
+            "Status",
+            "OnlineOrderFlag",
+            "SalesOrderNumber",
+            "PurchaseOrderNumber",
+            "AccountNumber",
+            "CustomerID",
+            "SalesPersonID",
+            "TerritoryID",
+            "BillToAddressID",
+            "ShipToAddressID",
+            "ShipMethodID",
+            "CreditCardID",
+            "CreditCardApprovalCode",
+            "CurrencyRateID",
+            "SubTotal",
+            "TaxAmt",
+            "Freight",
+            "TotalDue",
+            "Comment"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "sales_order_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT h.\"SalesOrderID\", h.\"CustomerID\", h.\"OrderDate\", h.\"DueDate\" AS \"DeliveryDate\", h.\"ShipDate\", h.\"Status\", h.\"SubTotal\", h.\"TaxAmt\", h.\"Freight\", h.\"Comment\", d.\"SalesOrderDetailID\", d.\"ProductID\", p.\"Name\" AS \"ProductName\", d.\"OrderQty\", d.\"UnitPrice\", d.\"UnitPriceDiscount\", d.\"LineTotal\" FROM \"Sales\".\"SalesOrderHeader\" h LEFT JOIN \"Sales\".\"SalesOrderDetail\" d ON d.\"SalesOrderID\" = h.\"SalesOrderID\" LEFT JOIN \"Production\".\"Product\" p ON p.\"ProductID\" = d.\"ProductID\" WHERE h.\"SalesOrderID\" = :sales_order_id",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "change_open_order_status",
+          "description": "Changes the status of an order only while it is not shipped or cancelled, and only to an in-process status.",
+          "kind": "write",
+          "tables": [
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "status": {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "sales_order_id",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE \"Sales\".\"SalesOrderHeader\" SET \"Status\" = :status, \"ModifiedDate\" = CURRENT_TIMESTAMP WHERE \"SalesOrderID\" = :sales_order_id AND \"Status\" NOT IN (5, 6) AND :status IN (1, 2, 3, 4)",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "Sales.SalesOrderHeader"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "mark_order_shipped",
+          "description": "Marks an order as shipped and records its ship date, unless it is already shipped or cancelled.",
+          "kind": "write",
+          "tables": [
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "ship_date": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "sales_order_id",
+              "ship_date"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE \"Sales\".\"SalesOrderHeader\" SET \"Status\" = 5, \"ShipDate\" = :ship_date, \"ModifiedDate\" = CURRENT_TIMESTAMP WHERE \"SalesOrderID\" = :sales_order_id AND \"Status\" NOT IN (5, 6)",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "Sales.SalesOrderHeader"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "delete_unshipped_order",
+          "description": "Deletes an order only if it is neither shipped nor cancelled, removing its line items and sales reasons first.",
+          "kind": "write",
+          "tables": [
+            "Sales.SalesOrderDetail",
+            "Sales.SalesOrderHeader",
+            "Sales.SalesOrderHeaderSalesReason"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "sales_order_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "DELETE FROM \"Sales\".\"SalesOrderDetail\" d WHERE d.\"SalesOrderID\" = :sales_order_id AND EXISTS (SELECT 1 FROM \"Sales\".\"SalesOrderHeader\" h WHERE h.\"SalesOrderID\" = :sales_order_id AND h.\"Status\" NOT IN (5, 6))",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM \"Sales\".\"SalesOrderHeaderSalesReason\" r WHERE r.\"SalesOrderID\" = :sales_order_id AND EXISTS (SELECT 1 FROM \"Sales\".\"SalesOrderHeader\" h WHERE h.\"SalesOrderID\" = :sales_order_id AND h.\"Status\" NOT IN (5, 6))",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM \"Sales\".\"SalesOrderHeader\" h WHERE h.\"SalesOrderID\" = :sales_order_id AND h.\"Status\" NOT IN (5, 6)",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "Sales.SalesOrderDetail",
+              "Sales.SalesOrderHeader",
+              "Sales.SalesOrderHeaderSalesReason"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": [
+              "Sales.SalesOrderDetail",
+              "Sales.SalesOrderHeaderSalesReason"
+            ]
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

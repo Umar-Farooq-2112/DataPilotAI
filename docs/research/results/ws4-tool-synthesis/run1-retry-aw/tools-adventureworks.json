@@ -1,0 +1,397 @@
+{
+  "database": "adventureworks",
+  "endpoint_id": "ep_01M9KE06SBMCQMTE9M00A5QHXM",
+  "tally": {
+    "tool": 6,
+    "no_tool": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "aw-r2",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a product-catalog assistant. The tool, `count_products_by_color`, helps users understand how many products are available in a particular color. Given a product color, count all products matching that color and return the total. Input: color (required), the product color to search for. Return zero if no products match. This tool only reads data and must not modify product records. Return a single numeric count rather than individual product records. Suggested tool name: `count_products_by_color`.",
+      "draft_status": 200,
+      "seconds": 6,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "count_products_by_color",
+          "description": "Counts products matching the supplied color and returns zero when none match.",
+          "kind": "read",
+          "tables": [
+            "Production.Product"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "ProductID",
+            "Name",
+            "ProductNumber",
+            "MakeFlag",
+            "FinishedGoodsFlag",
+            "Color",
+            "SafetyStockLevel",
+            "ReorderPoint",
+            "StandardCost",
+            "ListPrice",
+            "Size",
+            "SizeUnitMeasureCode",
+            "WeightUnitMeasureCode",
+            "Weight",
+            "DaysToManufacture",
+            "ProductLine",
+            "Class",
+            "Style",
+            "ProductSubcategoryID",
+            "ProductModelID",
+            "SellStartDate",
+            "SellEndDate",
+            "DiscontinuedDate",
+            "rowguid",
+            "ModifiedDate"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "color": {
+                "type": "string",
+                "description": "Product color to search for",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT COUNT(*) AS total_count FROM \"Production\".\"Product\" WHERE \"Color\" = :color",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-j3",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a sales finance assistant. The tool, `calculate_sales_order_total`, calculates the total value of a sales order using its individual line items. Given a sales order ID, calculate the sum of each line item's ordered quantity multiplied by its unit price. Input: sales_order_id (required), identifying the order to calculate. Do not use the stored line total because it may not be populated. This tool only reads data and must not modify any order or financial records. Return a single numeric total. If the order has no line items, return an appropriate empty or zero total. Suggested tool name: `calculate_sales_order_total`.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "calculate_sales_order_total",
+          "description": "Calculates a sales order total by summing each line item's ordered quantity multiplied by its unit price, returning zero when the order has no line items.",
+          "kind": "read",
+          "tables": [
+            "Sales.SalesOrderDetail"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "SalesOrderID",
+            "SalesOrderDetailID",
+            "CarrierTrackingNumber",
+            "OrderQty",
+            "ProductID",
+            "SpecialOfferID",
+            "UnitPrice",
+            "UnitPriceDiscount",
+            "LineTotal",
+            "rowguid",
+            "ModifiedDate"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "sales_order_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "sales_order_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT COALESCE(SUM(d.\"OrderQty\" * d.\"UnitPrice\"), 0) AS total FROM \"Sales\".\"SalesOrderDetail\" AS d WHERE d.\"SalesOrderID\" = :sales_order_id",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-j4",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a customer relationship management assistant. The tool, `get_customer_order_summary`, provides a customer's name and the number of sales orders they have placed. Given a customer ID, find the associated customer record, retrieve the person's first and last name, and count their sales orders. Input: customer_id (required), identifying the customer account. Include customers who have not placed any orders, returning an order count of zero. This tool only reads data and must not modify customer or order records. Return the first name, last name, and total order count in a single result. Suggested tool name: `get_customer_order_summary`.",
+      "draft_status": 200,
+      "seconds": 6,
+      "message": "Customers without an associated person record will have null first and last names.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_customer_order_summary",
+          "description": "Returns a customer’s first and last name and the number of sales orders placed, including customers with no orders.",
+          "kind": "read",
+          "tables": [
+            "Person.Person",
+            "Sales.Customer",
+            "Sales.SalesOrderHeader"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "PersonType",
+            "NameStyle",
+            "EmailPromotion",
+            "rowguid",
+            "ModifiedDate",
+            "CustomerID",
+            "PersonID",
+            "StoreID",
+            "TerritoryID",
+            "AccountNumber",
+            "SalesOrderID",
+            "RevisionNumber",
+            "OrderDate",
+            "DueDate",
+            "ShipDate",
+            "Status",
+            "OnlineOrderFlag",
+            "SalesOrderNumber",
+            "PurchaseOrderNumber",
+            "SalesPersonID",
+            "BillToAddressID",
+            "ShipToAddressID",
+            "ShipMethodID",
+            "CreditCardID",
+            "CreditCardApprovalCode",
+            "CurrencyRateID",
+            "SubTotal",
+            "TaxAmt",
+            "Freight",
+            "TotalDue",
+            "Comment"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "customer_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT p.\"FirstName\", p.\"LastName\", COUNT(soh.\"SalesOrderID\") AS \"TotalOrderCount\" FROM \"Sales\".\"Customer\" AS c LEFT JOIN \"Person\".\"Person\" AS p ON p.\"BusinessEntityID\" = c.\"PersonID\" LEFT JOIN \"Sales\".\"SalesOrderHeader\" AS soh ON soh.\"CustomerID\" = c.\"CustomerID\" WHERE c.\"CustomerID\" = :customer_id GROUP BY p.\"FirstName\", p.\"LastName\"",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-w1",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a product-catalog administration assistant. The tool, `update_product_list_price`, allows authorized staff to change the current list price of a specific product. Inputs: product_id (required), identifying the product; list_price (required), specifying its new list price. The product must already exist, and the new price must be a valid non-negative amount. Update only the list price of the specified product. Do not change its name, color, cost, category, or any other product information. No other product record may be modified. This operation writes data and must be undoable. Return the product ID and updated list price. Suggested tool name: `update_product_list_price`.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "update_product_list_price",
+          "description": "Updates the list price of an existing product to a non-negative amount and returns its product ID and updated price.",
+          "kind": "write",
+          "tables": [
+            "Production.Product"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "product_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "list_price": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "product_id",
+              "list_price"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE \"Production\".\"Product\" SET \"ListPrice\" = :list_price WHERE \"ProductID\" = :product_id AND :list_price >= 0 RETURNING \"ProductID\", \"ListPrice\";",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "Production.Product"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-m1",
+      "shape": "write_multi_statement_generated_key",
+      "prompt": "You are adding a tool for a product-catalog administration assistant. The tool, `create_category_with_subcategory`, creates a new product category together with its first subcategory. Inputs: category_name (required), the name of the new product category; subcategory_name (required), the name of the first subcategory within it. First create the category, then use the database-generated category ID to create the subcategory under that newly created category. Both IDs must be generated automatically by the database. The subcategory must belong to the category created in this same request. This is a multi-step write and must be transactional and undoable: if either creation fails, roll back both changes. Do not modify any existing categories or subcategories. Return the generated category ID and subcategory ID along with both names. Suggested tool name: `create_category_with_subcategory`.",
+      "draft_status": 200,
+      "seconds": 8,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_category_with_subcategory",
+          "description": "Creates a product category and its first subcategory, returning the generated IDs and names for both.",
+          "kind": "write",
+          "tables": [
+            "Production.ProductCategory",
+            "Production.ProductSubcategory"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "category_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "subcategory_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "category_name",
+              "subcategory_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO \"Production\".\"ProductCategory\" (\"Name\", \"rowguid\", \"ModifiedDate\") VALUES (:category_name, gen_random_uuid(), CURRENT_TIMESTAMP) RETURNING \"ProductCategoryID\", \"Name\"",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO \"Production\".\"ProductSubcategory\" (\"ProductCategoryID\", \"Name\", \"rowguid\", \"ModifiedDate\") VALUES (:category_id, :subcategory_name, gen_random_uuid(), CURRENT_TIMESTAMP) RETURNING \"ProductSubcategoryID\", \"ProductCategoryID\", \"Name\"",
+              "refs": {
+                "category_id": {
+                  "step": 1,
+                  "column": "ProductCategoryID"
+                }
+              }
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "Production.ProductCategory",
+              "Production.ProductSubcategory"
+            ],
+            "multi_statement": true,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "aw-d1",
+      "shape": "delete",
+      "prompt": "You are adding a tool for a production administration assistant. The tool, `delete_production_location`, removes an unused production location from the facility directory. Input: location_id (required), identifying the location to remove. Before deleting, verify that the location is not referenced by any inventory records, work-order routing records, or other dependent records. Only delete the location if no records depend on it. If any references exist, refuse the deletion and explain why. Never leave orphaned records or bypass database relationship restrictions. This is a destructive operation and must be undoable. Do not delete or modify any other location or dependent record. Return a clear success or refusal result and identify the affected location. Suggested tool name: `delete_production_location`.",
+      "draft_status": 200,
+      "seconds": 9,
+      "message": "Updated the existing tool. A location has no soft-delete field; no returned row indicates it was missing or had a reference, but this statement cannot distinguish those refusal reasons.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_production_location",
+          "description": "Deletes the specified production location only when no product inventory or work-order routing records reference it, and returns the deleted location; no returned row means it was missing or had dependents.",
+          "kind": "write",
+          "tables": [
+            "Production.Location"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "location_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "location_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM \"Production\".\"Location\" AS l\nWHERE l.\"LocationID\" = :location_id\n  AND NOT EXISTS (\n    SELECT 1 FROM \"Production\".\"ProductInventory\" AS pi\n    WHERE pi.\"LocationID\" = l.\"LocationID\"\n  )\n  AND NOT EXISTS (\n    SELECT 1 FROM \"Production\".\"WorkOrderRouting\" AS wor\n    WHERE wor.\"LocationID\" = l.\"LocationID\"\n  )\nRETURNING l.\"LocationID\", l.\"Name\";",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "Production.Location"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

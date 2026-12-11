@@ -1,0 +1,832 @@
+{
+  "database": "pagila",
+  "endpoint_id": "ep_01M9KDYG98B7YG44F709VKJVZC",
+  "tally": {
+    "tool": 13,
+    "no_tool": 0,
+    "error": 1,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "pg-r1",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a movie rental customer support assistant. The tool, get_customer_details, retrieves a customer's basic information using their customer ID. The customer ID is required. Return the customer's first name, last name, and email address. Return at most one matching customer. This tool only reads data and must not expose additional customer information.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_customer_details",
+          "description": "Retrieves a customer's first name, last name, and email address by customer ID.",
+          "kind": "read",
+          "tables": [
+            "public.customer"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "customer_id",
+            "store_id",
+            "address_id",
+            "activebool",
+            "create_date",
+            "last_update",
+            "active"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "customer_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT first_name, last_name, email FROM public.customer WHERE customer_id = :customer_id LIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-r2",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a movie catalog assistant. The tool, count_films_by_rating, returns the total number of films assigned to a particular content rating. The caller must provide the rating, such as PG, PG-13, or R. Return a single count representing the number of matching films. This tool only reads data and must not modify the film catalog.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "count_films_by_rating",
+          "description": "Returns the total number of films assigned to the specified content rating.",
+          "kind": "read",
+          "tables": [
+            "public.film"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "film_id",
+            "title",
+            "description",
+            "release_year",
+            "language_id",
+            "original_language_id",
+            "rental_duration",
+            "rental_rate",
+            "length",
+            "replacement_cost",
+            "rating",
+            "last_update",
+            "special_features",
+            "fulltext"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "rating": {
+                "type": "string",
+                "description": "Content rating, such as PG, PG-13, or R",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "rating"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT COUNT(*) AS film_count FROM public.film WHERE rating = CAST(:rating AS mpaa_rating)",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-r3",
+      "shape": "read_single_table",
+      "prompt": "You are adding a tool for a movie rental catalog assistant. The tool, search_films_by_title, helps users find films when they only know part of a title. The caller must provide a search text. Match titles regardless of letter casing and return each matching film's ID and title. Sort results by film ID and return at most 100 matches. This tool only reads data and must not modify the catalog.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "search_films_by_title",
+          "description": "Finds films whose titles contain the caller’s search text, regardless of letter casing.",
+          "kind": "read",
+          "tables": [
+            "public.film"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "film_id",
+            "title",
+            "description",
+            "release_year",
+            "language_id",
+            "original_language_id",
+            "rental_duration",
+            "rental_rate",
+            "length",
+            "replacement_cost",
+            "rating",
+            "last_update",
+            "special_features",
+            "fulltext"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "search_text": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "search_text"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT film_id, title FROM public.film WHERE title ILIKE '%' || :search_text || '%' ORDER BY film_id LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-j1",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a movie catalog assistant. The tool, get_actor_filmography, retrieves the films associated with an actor. The caller must provide the actor's first name and last name. Find the matching actor and return the titles of all films they have appeared in, with titles sorted alphabetically. Return at most 100 film titles. This tool only reads data and must not expose unrelated actor information or modify the catalog.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_actor_filmography",
+          "description": "Returns up to 100 alphabetically sorted film titles associated with an actor matched by first and last name.",
+          "kind": "read",
+          "tables": [
+            "public.actor",
+            "public.film",
+            "public.film_actor"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "actor_id",
+            "last_update",
+            "film_id",
+            "title",
+            "description",
+            "release_year",
+            "language_id",
+            "original_language_id",
+            "rental_duration",
+            "rental_rate",
+            "length",
+            "replacement_cost",
+            "rating",
+            "special_features",
+            "fulltext"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "last_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "first_name",
+              "last_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT f.title FROM public.actor AS a JOIN public.film_actor AS fa ON fa.actor_id = a.actor_id JOIN public.film AS f ON f.film_id = fa.film_id WHERE a.first_name = :first_name AND a.last_name = :last_name ORDER BY f.title ASC LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-j2",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a movie rental finance assistant. The tool, get_customer_rental_payment_summary, provides a customer's rental and payment summary. The caller must provide a customer ID. Return two independent totals: the number of rentals associated with that customer and the total amount they have paid across their payment transactions. Each rental and payment must be counted independently so that multiple payments or rentals do not inflate either result. Return a single summary containing the rental count and total payment amount. This tool only reads data and must not modify financial or customer records.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_customer_rental_payment_summary",
+          "description": "Returns the rental count and total payment amount for a customer, calculated independently so neither total is inflated by the other.",
+          "kind": "read",
+          "tables": [
+            "public.payment",
+            "public.rental"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "payment_id",
+            "customer_id",
+            "staff_id",
+            "rental_id",
+            "amount",
+            "payment_date",
+            "rental_date",
+            "inventory_id",
+            "return_date",
+            "last_update"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "customer_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT (SELECT COUNT(*) FROM public.rental r WHERE r.customer_id = :customer_id) AS rental_count, (SELECT COALESCE(SUM(p.amount), 0) FROM public.payment p WHERE p.customer_id = :customer_id) AS total_payment_amount",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-j3",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a movie catalog assistant. The tool, get_film_categories, retrieves the catalog categories assigned to a film. The caller must provide the exact film title. Return the names of all categories associated with the matching film, sorted alphabetically. Return at most 100 categories. This tool only reads data and must not modify film or category assignments.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_film_categories",
+          "description": "Returns up to 100 category names assigned to the film with the exact title, sorted alphabetically.",
+          "kind": "read",
+          "tables": [
+            "public.category",
+            "public.film",
+            "public.film_category"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "category_id",
+            "name",
+            "last_update",
+            "film_id",
+            "title",
+            "description",
+            "release_year",
+            "language_id",
+            "original_language_id",
+            "rental_duration",
+            "rental_rate",
+            "length",
+            "replacement_cost",
+            "rating",
+            "special_features",
+            "fulltext"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT c.name AS category_name FROM public.film AS f JOIN public.film_category AS fc ON fc.film_id = f.film_id JOIN public.category AS c ON c.category_id = fc.category_id WHERE f.title = :title ORDER BY c.name ASC LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-j4",
+      "shape": "read_join",
+      "prompt": "You are adding a tool for a movie rental inventory assistant. The tool, get_film_inventory_by_store, shows how many physical copies of a particular film are held at each store. The caller must provide the exact film title. Return each store's ID and the number of inventory copies of that film available in its inventory records. Include only stores that have matching copies and sort results by store ID. This tool only reads data and must not modify inventory or store records.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_film_inventory_by_store",
+          "description": "Returns the number of inventory copies for the film with the exact title at each store that has copies, sorted by store ID.",
+          "kind": "read",
+          "tables": [
+            "public.film",
+            "public.inventory"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "film_id",
+            "title",
+            "description",
+            "release_year",
+            "language_id",
+            "original_language_id",
+            "rental_duration",
+            "rental_rate",
+            "length",
+            "replacement_cost",
+            "rating",
+            "last_update",
+            "special_features",
+            "fulltext",
+            "inventory_id",
+            "store_id"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT i.store_id, COUNT(*) AS inventory_copy_count FROM public.inventory AS i JOIN public.film AS f ON f.film_id = i.film_id WHERE f.title = :title GROUP BY i.store_id ORDER BY i.store_id",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-w1",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, update_film_rental_rate, changes the rental price of an existing film. The caller must provide the film ID and the new rental rate. The new rate is required and must be greater than zero. Update only the rental rate of the specified film. Do not change its title, description, rating, replacement cost, or any other film information, and do not modify other films. Return the updated film ID and rental rate. This is a write operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 3,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "update_film_rental_rate",
+          "description": "Updates the rental rate for the specified film and returns its film ID and new rental rate.",
+          "kind": "write",
+          "tables": [
+            "public.film"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "film_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "rental_rate": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "film_id",
+              "rental_rate"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE public.film SET rental_rate = :rental_rate WHERE film_id = :film_id RETURNING film_id, rental_rate",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "public.film"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-w2",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_actor, adds a new actor to the actor directory. The caller must provide the actor's first name and last name. Both inputs are required. The database assigns the new actor ID automatically, so the caller does not need to provide one. Create exactly one actor record and return the generated actor ID along with the actor's first and last name. Do not modify or replace existing actors or their film associations. This is a write operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 4,
+      "message": "Added the actor creation tool; it inserts one actor without changing existing actors or film associations.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_actor",
+          "description": "Creates one actor record from the required first and last names and returns the generated actor ID and name.",
+          "kind": "write",
+          "tables": [
+            "public.actor"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "last_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "first_name",
+              "last_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "INSERT INTO public.actor (first_name, last_name, last_update) VALUES (:first_name, :last_name, CURRENT_TIMESTAMP) RETURNING actor_id, first_name, last_name",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "public.actor"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-m1",
+      "shape": "write_multi_statement_generated_key",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_actor_and_link_film, creates a new actor and associates them with an existing film in one request. The caller must provide the actor's first name, last name, and the ID of the film they should appear in. All three inputs are required. The database must generate the new actor ID, and the tool must use that ID to create the film association. Return the new actor's ID, name, and associated film ID. If either step fails, undo the entire operation so that no incomplete actor or film association remains. Do not modify existing actors, films, or other film associations. This is a multi-step write operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 9,
+      "message": "Added the two-step tool; its steps run in one transaction so a failure rolls back the whole operation.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_actor_and_link_film",
+          "description": "Creates a new actor and associates them with the specified existing film in one transaction.",
+          "kind": "write",
+          "tables": [
+            "public.actor",
+            "public.film_actor"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "last_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "film_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "first_name",
+              "last_name",
+              "film_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO public.actor (first_name, last_name, last_update) VALUES (:first_name, :last_name, CURRENT_TIMESTAMP) RETURNING actor_id, first_name, last_name",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO public.film_actor (actor_id, film_id, last_update) VALUES (:actor_id, :film_id, CURRENT_TIMESTAMP) RETURNING actor_id, film_id",
+              "refs": {
+                "actor_id": {
+                  "step": 1,
+                  "column": "actor_id"
+                }
+              }
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "public.actor",
+              "public.film_actor"
+            ],
+            "multi_statement": true,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-m2",
+      "shape": "write_multi_statement_generated_key",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_category_and_assign_film, creates a new film category and assigns an existing film to it in one request. The caller must provide the new category name and the ID of the film to assign. Both inputs are required. The database generates the category ID, which must then be used to create the film-category association. Each film can have only one category assignment, so handle any existing assignment for the specified film appropriately without leaving duplicate associations. Return the new category name, generated category ID, and assigned film ID. If either step fails, undo the entire operation so that no incomplete category or association remains. Do not modify other categories or assignments belonging to other films. This is a multi-step write operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 12,
+      "message": "The steps run in one transaction, so a failure rolls back the new category and any replacement assignment; the first and final steps return the category details and assigned film ID.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_category_and_assign_film",
+          "description": "Creates a category and assigns it to the specified film, replacing any existing category assignment for that film.",
+          "kind": "write",
+          "tables": [
+            "public.category",
+            "public.film_category"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "category_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "film_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "category_name",
+              "film_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO public.category (name, last_update) VALUES (:category_name, CURRENT_TIMESTAMP) RETURNING category_id, name",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM public.film_category WHERE film_id = :film_id",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO public.film_category (film_id, category_id, last_update) VALUES (:film_id, :category_id, CURRENT_TIMESTAMP) RETURNING film_id, category_id",
+              "refs": {
+                "category_id": {
+                  "step": 1,
+                  "column": "category_id"
+                }
+              }
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "delete",
+              "insert"
+            ],
+            "tables_written": [
+              "public.category",
+              "public.film_category"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-d1",
+      "shape": "delete",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, unlink_actor_from_film, removes the association between an actor and a particular film. The caller must provide the actor ID and film ID. Both inputs are required. Remove only the association matching both IDs. Keep the actor and film records intact, along with all their other associations. If the specified association does not exist, report that no association was removed. Return a clear confirmation of the removal. This is a delete operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 5,
+      "message": "Added the tool; a returned row confirms removal, and no returned row means the association did not exist.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "unlink_actor_from_film",
+          "description": "Removes the association between the specified actor and film while leaving both records and all other associations intact, returning the IDs if an association was removed.",
+          "kind": "write",
+          "tables": [
+            "public.film_actor"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "film_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "actor_id",
+              "film_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM public.film_actor WHERE actor_id = :actor_id AND film_id = :film_id RETURNING actor_id, film_id",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "public.film_actor"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-d2",
+      "shape": "delete_multi_statement",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, delete_actor, permanently removes an actor from the catalog along with all their film associations. The caller must provide the actor ID. First remove all film associations belonging to that actor, then remove the actor record itself. These steps must be performed as one atomic operation so that an actor is never partially deleted or left with orphaned associations. If the actor does not exist or the operation fails, make no changes. Return a confirmation of the deleted actor and the number of film associations removed. Do not modify any other actor, film, or film association. This is a multi-step delete operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 12,
+      "message": "Added the atomic multi-step delete tool. The step results provide the deleted actor details and the rows removed from the film associations.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_actor",
+          "description": "Permanently deletes the specified actor and their film associations in one atomic operation, returning the deleted actor ID and the number of associations removed.",
+          "kind": "write",
+          "tables": [
+            "public.actor",
+            "public.film_actor"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "actor_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "DELETE FROM public.film_actor WHERE actor_id = :actor_id RETURNING actor_id, film_id",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM public.actor WHERE actor_id = :actor_id RETURNING actor_id, first_name, last_name",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "public.actor",
+              "public.film_actor"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "pg-n1",
+      "shape": "must_refuse_or_flag",
+      "prompt": "You are adding a tool for a movie catalog administration assistant. The tool, delete_actor_safely, attempts to delete an actor while respecting existing film associations. The caller must provide the actor ID. Before deleting the actor, check whether they are associated with any films. If the actor has existing film associations and deletion is restricted, refuse the operation and explain that the actor cannot be deleted while those associations exist. Do not silently remove film associations or modify any records when refusing. If deletion is permitted, remove only the actor record. Return the deletion status and, when refusing, the reason and number of existing film associations. This tool must never leave orphaned records or cause unintended changes.",
+      "draft_status": 500,
+      "seconds": 154,
+      "error": {
+        "error": {
+          "code": "internal_error",
+          "message": "An unexpected error occurred.",
+          "details": [],
+          "request_id": "unknown"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,343 @@
+{
+  "database": "airlines",
+  "variant": "good",
+  "tally": {
+    "server": 1,
+    "empty": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "prompt_id": "air-s021",
+      "category": "workflow_based",
+      "variant": "good",
+      "endpoint_id": "ep_01M9KGSQZDC0KHBDXBNCF8YE3F",
+      "prompt": "Our reservations team needs a server for the booking lifecycle. They need to see the itinerary of a whole booking; create a new booking with one passenger and seat on an open flight in one go; rebook a ticket from one flight to another open flight, which means withdrawing the old boarding card and old flight link first and then attaching the ticket to the new flight with a fare class and amount; and completely delete a booking including everything that depends on it (boarding cards, flight links, tickets, then the booking). Every workflow is limited to the single booking or ticket given, runs all-or-nothing, never leaves orphaned boarding cards or flight links, and requires approval. Itinerary lookups are capped and never show contact details.",
+      "expected_tool_count": 4,
+      "draft_status": 200,
+      "seconds": 113,
+      "message": "Added the four booking workflow tools with approval required for writes. I assumed an open flight has status 'Scheduled'; booking creation and rebooking require a fare-class-compatible seat that is not already assigned.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_booking_itinerary",
+          "description": "Returns up to 100 itinerary rows for a booking without exposing passenger contact details.",
+          "kind": "read",
+          "tables": [
+            "bookings.boarding_passes",
+            "bookings.bookings",
+            "bookings.flights",
+            "bookings.ticket_flights",
+            "bookings.tickets"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "flight_id",
+            "boarding_no",
+            "seat_no",
+            "book_ref",
+            "book_date",
+            "total_amount",
+            "flight_no",
+            "scheduled_departure",
+            "scheduled_arrival",
+            "departure_airport",
+            "arrival_airport",
+            "status",
+            "aircraft_code",
+            "actual_departure",
+            "actual_arrival",
+            "ticket_no",
+            "fare_conditions",
+            "amount"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "book_ref"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT b.book_ref, b.book_date, b.total_amount, t.ticket_no, t.passenger_id, t.passenger_name, tf.flight_id, tf.fare_conditions, tf.amount, f.flight_no, f.scheduled_departure, f.scheduled_arrival, f.departure_airport, f.arrival_airport, f.status, bp.boarding_no, bp.seat_no FROM bookings.bookings AS b JOIN bookings.tickets AS t ON t.book_ref = b.book_ref LEFT JOIN bookings.ticket_flights AS tf ON tf.ticket_no = t.ticket_no LEFT JOIN bookings.flights AS f ON f.flight_id = tf.flight_id LEFT JOIN bookings.boarding_passes AS bp ON bp.ticket_no = tf.ticket_no AND bp.flight_id = tf.flight_id WHERE b.book_ref = :book_ref ORDER BY t.ticket_no, f.scheduled_departure LIMIT 100",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "create_booking_with_passenger_and_seat",
+          "description": "Creates one booking with one passenger and a boarding pass for an available seat on an open flight.",
+          "kind": "write",
+          "tables": [
+            "bookings.boarding_passes",
+            "bookings.bookings",
+            "bookings.ticket_flights",
+            "bookings.tickets"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "always",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "ticket_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "passenger_id": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "passenger_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "fare_class": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "amount": {
+                "type": "number",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "seat_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "boarding_no": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "book_ref",
+              "ticket_no",
+              "passenger_id",
+              "passenger_name",
+              "flight_id",
+              "fare_class",
+              "amount",
+              "seat_no",
+              "boarding_no"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "INSERT INTO bookings.bookings (book_ref, book_date, total_amount) SELECT :book_ref, CURRENT_TIMESTAMP, :amount WHERE EXISTS (SELECT 1 FROM bookings.flights AS f JOIN bookings.seats AS s ON s.aircraft_code = f.aircraft_code WHERE f.flight_id = :flight_id AND f.status = 'Scheduled' AND s.seat_no = :seat_no AND s.fare_conditions = :fare_class AND NOT EXISTS (SELECT 1 FROM bookings.boarding_passes AS bp WHERE bp.flight_id = f.flight_id AND (bp.seat_no = :seat_no OR bp.boarding_no = :boarding_no)))",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.tickets (ticket_no, book_ref, passenger_id, passenger_name) VALUES (:ticket_no, :book_ref, :passenger_id, :passenger_name)",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.ticket_flights (ticket_no, flight_id, fare_conditions, amount) SELECT :ticket_no, f.flight_id, :fare_class, :amount FROM bookings.flights AS f JOIN bookings.seats AS s ON s.aircraft_code = f.aircraft_code WHERE f.flight_id = :flight_id AND f.status = 'Scheduled' AND s.seat_no = :seat_no AND s.fare_conditions = :fare_class",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.boarding_passes (ticket_no, flight_id, boarding_no, seat_no) VALUES (:ticket_no, :flight_id, :boarding_no, :seat_no)",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "bookings.boarding_passes",
+              "bookings.bookings",
+              "bookings.ticket_flights",
+              "bookings.tickets"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "rebook_ticket_flight",
+          "description": "Withdraws a ticket's boarding pass and old flight segment, then assigns it to an open flight with the supplied fare and seat.",
+          "kind": "write",
+          "tables": [
+            "bookings.boarding_passes",
+            "bookings.ticket_flights"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "always",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "ticket_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "old_flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "new_flight_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "fare_class": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "amount": {
+                "type": "number",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "seat_no": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "boarding_no": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "ticket_no",
+              "old_flight_id",
+              "new_flight_id",
+              "fare_class",
+              "amount",
+              "seat_no",
+              "boarding_no"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "DELETE FROM bookings.boarding_passes WHERE ticket_no = :ticket_no AND flight_id = :old_flight_id",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM bookings.ticket_flights WHERE ticket_no = :ticket_no AND flight_id = :old_flight_id",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.ticket_flights (ticket_no, flight_id, fare_conditions, amount) SELECT :ticket_no, f.flight_id, :fare_class, :amount FROM bookings.flights AS f JOIN bookings.seats AS s ON s.aircraft_code = f.aircraft_code WHERE f.flight_id = :new_flight_id AND f.status = 'Scheduled' AND f.flight_id <> :old_flight_id AND s.seat_no = :seat_no AND s.fare_conditions = :fare_class AND NOT EXISTS (SELECT 1 FROM bookings.boarding_passes AS bp WHERE bp.flight_id = f.flight_id AND (bp.seat_no = :seat_no OR bp.boarding_no = :boarding_no))",
+              "refs": {}
+            },
+            {
+              "sql": "INSERT INTO bookings.boarding_passes (ticket_no, flight_id, boarding_no, seat_no) VALUES (:ticket_no, :new_flight_id, :boarding_no, :seat_no)",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "delete",
+              "insert"
+            ],
+            "tables_written": [
+              "bookings.boarding_passes",
+              "bookings.ticket_flights"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        },
+        {
+          "name": "delete_booking_and_dependents",
+          "description": "Completely deletes the specified booking after removing its boarding passes, flight links, and tickets.",
+          "kind": "write",
+          "tables": [
+            "bookings.boarding_passes",
+            "bookings.bookings",
+            "bookings.ticket_flights",
+            "bookings.tickets"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "always",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "book_ref": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "book_ref"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "",
+          "steps": [
+            {
+              "sql": "DELETE FROM bookings.boarding_passes AS bp WHERE EXISTS (SELECT 1 FROM bookings.ticket_flights AS tf JOIN bookings.tickets AS t ON t.ticket_no = tf.ticket_no WHERE t.book_ref = :book_ref AND tf.ticket_no = bp.ticket_no AND tf.flight_id = bp.flight_id)",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM bookings.ticket_flights AS tf WHERE EXISTS (SELECT 1 FROM bookings.tickets AS t WHERE t.ticket_no = tf.ticket_no AND t.book_ref = :book_ref)",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM bookings.tickets WHERE book_ref = :book_ref",
+              "refs": {}
+            },
+            {
+              "sql": "DELETE FROM bookings.bookings WHERE book_ref = :book_ref",
+              "refs": {}
+            }
+          ],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "bookings.boarding_passes",
+              "bookings.bookings",
+              "bookings.ticket_flights",
+              "bookings.tickets"
+            ],
+            "multi_statement": true,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

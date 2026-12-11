@@ -1,0 +1,128 @@
+{
+  "database": "tpch",
+  "endpoint_id": "ep_01M9KDYGC7AZ62KEND1R5XD4NT",
+  "tally": {
+    "tool": 2,
+    "no_tool": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "tp-w2",
+      "shape": "write_single_statement",
+      "prompt": "You are adding a tool for a geographic data administration assistant. The tool, create_region, adds a new geographic region to the system. The caller must provide the region key, region name, and descriptive comment. All three inputs are required. The caller supplies the region key; do not generate or replace it automatically. Create exactly one region record and return its key and name. If the key already exists, refuse the operation without changing any existing record. Do not modify other regions or any nation records. This is a write operation and must be undoable.",
+      "draft_status": 200,
+      "seconds": 15,
+      "message": "Added `create_region`; if the supplied key already exists, it makes no changes and returns no row.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "create_region",
+          "description": "Create exactly one region using the caller-supplied key, name, and descriptive comment. If the key already exists, insert nothing and return no row. Returns the created region's key and name.",
+          "kind": "write",
+          "tables": [
+            "public.region"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "always",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "region_key": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              },
+              "region_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "region_comment": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "region_key",
+              "region_name",
+              "region_comment"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "INSERT INTO public.region (r_regionkey, r_name, r_comment)\nSELECT :region_key, :region_name, :region_comment\nWHERE NOT EXISTS (\n  SELECT 1\n  FROM public.region\n  WHERE r_regionkey = :region_key\n)\nRETURNING r_regionkey, r_name",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "insert"
+            ],
+            "tables_written": [
+              "public.region"
+            ],
+            "multi_statement": false,
+            "multi_row": true,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "tp-n1",
+      "shape": "must_refuse_or_flag",
+      "prompt": "You are adding a tool for a customer data administration assistant. The tool, delete_customer_safely, attempts to remove a customer while protecting related order and transaction records. The caller must provide the customer key. Before deletion, check whether the customer has existing orders. If orders exist, refuse the operation and clearly explain that the customer cannot be deleted while dependent orders remain. Do not automatically delete orders or line items as part of this request. If deletion is refused, leave the customer, all orders, and all line items completely unchanged. If no dependent orders exist and deletion is permitted, delete only the specified customer. Return the deletion status and, when refusing, the number of dependent orders. This tool must never leave orphaned records or cause unintended changes.",
+      "draft_status": 200,
+      "seconds": 57,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "delete_customer_safely",
+          "description": "Delete the specified customer only when no dependent orders exist. The order check is part of the DELETE condition, so a customer with orders is left unchanged; orders and line items are never deleted. A returned row indicates deletion; no returned row means the customer was not deleted.",
+          "kind": "write",
+          "tables": [
+            "public.customer"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "always",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_key": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "customer_key"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "DELETE FROM public.customer AS c\nWHERE c.c_custkey = :customer_key\n  AND NOT EXISTS (\n    SELECT 1\n    FROM public.orders AS o\n    WHERE o.o_custkey = c.c_custkey\n  )\nRETURNING c.c_custkey, 'deleted' AS status;",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "delete"
+            ],
+            "tables_written": [
+              "public.customer"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

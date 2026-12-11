@@ -1,0 +1,70 @@
+{
+  "database": "chinook",
+  "endpoint_id": "ep_01M9KDXXM3NX64WHJRF82N6S5T",
+  "tally": {
+    "tool": 1,
+    "no_tool": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "chk-w1",
+      "shape": "write_single_statement",
+      "prompt": "Create a customer record maintenance tool for authorized support staff to update a customer's phone number. Inputs: customer_id is required and identifies the customer; phone is required and contains the new phone number. Update only the phone number belonging to the specified customer. Do not change the customer's name, email, address, country, company, support representative, or any other customer record. If the customer does not exist or the input is invalid, make no changes and return a clear error. Return the customer ID and updated phone number. Suggested tool name: update_customer_phone.",
+      "draft_status": 200,
+      "seconds": 11,
+      "message": "Input validation requires a non-empty phone number of at most 24 characters; if the customer ID does not match a row, the update returns no rows.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "update_customer_phone",
+          "description": "Updates only the phone number for the specified customer and returns the customer ID and updated phone number.",
+          "kind": "write",
+          "tables": [
+            "public.customer"
+          ],
+          "max_rows": 50,
+          "columns": [],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "phone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              }
+            },
+            "required": [
+              "customer_id",
+              "phone"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "UPDATE public.customer SET phone = :phone WHERE customer_id = :customer_id RETURNING customer_id, phone",
+          "steps": [],
+          "effects": {
+            "kinds": [
+              "update"
+            ],
+            "tables_written": [
+              "public.customer"
+            ],
+            "multi_statement": false,
+            "multi_row": false,
+            "cascades_to": []
+          },
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}

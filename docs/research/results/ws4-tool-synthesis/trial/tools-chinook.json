@@ -1,0 +1,108 @@
+{
+  "database": "chinook",
+  "endpoint_id": "ep_01M9KDXXM3NX64WHJRF82N6S5T",
+  "tally": {
+    "tool": 2,
+    "no_tool": 0,
+    "error": 0,
+    "apply_failed": 0
+  },
+  "results": [
+    {
+      "task_id": "chk-r1",
+      "shape": "read_single_table",
+      "prompt": "Create a read-only tool for customer support staff to retrieve a customer's basic contact details using their customer ID. Return the customer's first name, last name, email address, and country. Inputs: customer_id is required and identifies the customer. Do not modify customer data or expose additional personal information beyond the requested fields. Return one customer record when found, or a clear not-found result. Return at most one record. Suggested tool name: get_customer_details.",
+      "draft_status": 200,
+      "seconds": 10,
+      "message": "",
+      "failed": [],
+      "tools": [
+        {
+          "name": "get_customer_details",
+          "description": "Retrieve a customer's first name, last name, email address, and country by customer ID, returning a not-found status when no matching customer exists.",
+          "kind": "read",
+          "tables": [
+            "public.customer"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "customer_id",
+            "company",
+            "support_rep_id"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "customer_id": {
+                "type": "integer",
+                "minimum": -9223372036854776000,
+                "maximum": 9223372036854776000
+              }
+            },
+            "required": [
+              "customer_id"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "SELECT CASE WHEN c.customer_id IS NULL THEN 'not_found' ELSE 'found' END AS result, c.first_name, c.last_name, c.email, c.country FROM (SELECT :customer_id::integer AS customer_id) AS requested LEFT JOIN public.customer AS c ON c.customer_id = requested.customer_id LIMIT 1",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    },
+    {
+      "task_id": "chk-j1",
+      "shape": "read_join",
+      "prompt": "Create a read-only catalog tool for users who want to browse an artist's albums. Given an artist's name, return the titles of albums associated with that artist. Inputs: artist_name is required and identifies the artist by name. Do not modify artist or album records. If no matching artist or albums are found, return an empty list with a clear status. Return at most 100 album titles. Suggested tool name: list_albums_by_artist.",
+      "draft_status": 200,
+      "seconds": 11,
+      "message": "Added the read-only catalog tool. If multiple artists share the supplied name, it returns albums for all of them, capped at 100.",
+      "failed": [],
+      "tools": [
+        {
+          "name": "list_albums_by_artist",
+          "description": "List up to 100 album titles for artists matching the supplied name, with a status indicating whether any albums were found.",
+          "kind": "read",
+          "tables": [
+            "public.album",
+            "public.artist",
+            "public.matching_albums"
+          ],
+          "max_rows": 50,
+          "columns": [
+            "album_id",
+            "title",
+            "artist_id",
+            "name"
+          ],
+          "write_policy": "auto",
+          "enabled": true,
+          "params_schema": {
+            "type": "object",
+            "properties": {
+              "artist_name": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "artist_name"
+            ],
+            "additionalProperties": false
+          },
+          "sql": "WITH matching_albums AS (SELECT al.album_id, al.title FROM public.artist AS ar JOIN public.album AS al ON al.artist_id = ar.artist_id WHERE ar.name = :artist_name ORDER BY al.title, al.album_id LIMIT 100) SELECT CASE WHEN COUNT(*) = 0 THEN 'no_matching_artist_or_albums' ELSE 'ok' END AS status, COALESCE(array_agg(title ORDER BY title, album_id), ARRAY[]::varchar[]) AS album_titles FROM matching_albums",
+          "steps": [],
+          "effects": null,
+          "warnings": [],
+          "webhook": null
+        }
+      ],
+      "apply_status": 200
+    }
+  ]
+}
