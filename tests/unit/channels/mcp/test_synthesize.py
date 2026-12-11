@@ -491,3 +491,24 @@ async def test_malformed_step_fails_only_its_own_candidate(bad_steps: list[dict[
     )
     assert [t.spec.name for t in result.tools] == ["get_order"]
     assert len(result.failed) == 1 and "steps" in result.failed[0].error
+
+
+async def test_malformed_steps_are_ignored_for_read_and_delete_candidates() -> None:
+    junk = json.dumps([{"sql": ""}])
+    handle = use_fake_gateway()
+    delete = {**GOOD_TOOL, "name": "old_tool", "action": "delete", "steps": junk}
+    handle.fake.queue_generate(
+        _generate_response({"tools": [{**GOOD_TOOL, "steps": junk}, delete]})
+    )
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="x",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=_endpoint(["old_tool"]),
+    )
+    assert [t.spec.name for t in result.tools] == ["get_order"]
+    assert result.deletions == ["old_tool"] and result.failed == []
+    assert len(handle.fake.call_log) == 1

@@ -313,7 +313,7 @@ def _validate_candidate(
     tables the candidate is validated against are the LLM's own claim intersected with the
     connection's real schema and any scope ceiling (a user-given `tables` list, or an existing
     endpoint's own declared `tables`) - never the LLM's claim alone."""
-    if candidate.steps_error:
+    if candidate.steps_error and candidate.kind == "write" and candidate.action != "delete":
         raise SqlRejected("forbidden_statement", f"steps: {candidate.steps_error}")
     claimed = frozenset(candidate.tables)
     allowed = claimed & schema_tables
