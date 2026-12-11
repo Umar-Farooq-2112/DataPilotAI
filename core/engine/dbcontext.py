@@ -476,9 +476,9 @@ class EngineDbContext:
     ) -> dict[str, Any]:
         """R6: applies `validated`, re-checking the affected key set and confirmed rules inside
         the same transaction. Must be called from inside `ctx.side_effect`'s `fn` (exactly-once);
-        `before_commit` writes `undo_log` and marks the side-effect row "committing" with the
-        customer transaction's `xid8`, in its own committed transaction, before the customer
-        transaction itself commits (R6.3/R6.4)."""
+        `before_commit` writes the internal `undo_log` record and marks the side-effect row
+        "committing" with the customer transaction's `xid8`, in its own committed transaction,
+        before the customer transaction itself commits (R6.3/R6.4)."""
         assert self.connection is not None
         connector = await self._effective_connector()
         confirmed_rules = await self._confirmed_rules(validated.table)
@@ -541,7 +541,6 @@ class EngineDbContext:
         return {
             "affected_rows": result.affected_rows,
             "key_set_hash": result.key_set_hash,
-            "undo_step_id": self.step_id,
         }
 
     async def reconcile_write(self, side_effect: SideEffect) -> ReconcileResult:
@@ -564,7 +563,6 @@ class EngineDbContext:
                     {
                         "affected_rows": None,  # the caller re-derives this from undo_log on read
                         "key_set_hash": None,
-                        "undo_step_id": self.step_id,
                         "reconciled": True,
                     }
                 )

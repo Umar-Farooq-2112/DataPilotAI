@@ -247,8 +247,7 @@ def summarize_write_run(
         )
         if k > 1:
             message += (
-                f"; statements 1-{k - 1} were applied and were not rolled back - "
-                f"undo them from run {run_id}"
+                f"; statements 1-{k - 1} were applied and were not rolled back"
             )
         return WriteToolResult(
             "blocked",
@@ -289,7 +288,6 @@ def effects_summary(effects: ToolEffects | None) -> str:
         *(["many rows"] if effects.multi_row else []),
         f"{n} table{'s' if n != 1 else ''}",
         *([f"may cascade into {', '.join(effects.cascades_to)}"] if effects.cascades_to else []),
-        f"undo {effects.undo}",
     ]
     return f"[effects: {'; '.join(parts)}]"
 

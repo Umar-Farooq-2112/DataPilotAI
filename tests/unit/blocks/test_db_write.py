@@ -156,12 +156,12 @@ async def test_allowed_write_applies_immediately() -> None:
         proposal=_Proposal(
             decision=Decision(result="allow"), validated=_validated(), preview=_preview()
         ),
-        apply_result={"affected_rows": 1, "key_set_hash": "hash-1", "undo_step_id": "stp_1"},
+        apply_result={"affected_rows": 1, "key_set_hash": "hash-1"},
     )
     ctx = FakeCtx(db=db)
     result = await DbWriteBlock().run(ctx, _config(approval="auto"), {})
     assert result.output["affected_rows"] == 1
-    assert result.output["undo_ref"] == "stp_1"
+    assert "undo_ref" not in result.output
 
 
 async def test_blocked_write_raises_policy_blocked_with_reasons() -> None:
@@ -195,7 +195,7 @@ async def test_approval_required_suspends(base_env: None) -> None:
 
 async def test_resume_after_approve_applies_the_write() -> None:
     db = FakeWriteDb(
-        apply_result={"affected_rows": 2, "key_set_hash": "h", "undo_step_id": "stp_2"}
+        apply_result={"affected_rows": 2, "key_set_hash": "h"}
     )
     approval = FakeApproval(
         id="apr_1",
@@ -241,7 +241,7 @@ async def test_apply_conflict_then_allow_retries_with_fresh_preview() -> None:
         ),
         apply_results=[
             {"conflict": True, "preview": fresh_preview.model_dump(mode="json")},
-            {"affected_rows": 1, "key_set_hash": "fresh", "undo_step_id": "stp_3"},
+            {"affected_rows": 1, "key_set_hash": "fresh"},
         ],
         reevaluate_decision=Decision(result="allow"),
     )
@@ -288,7 +288,7 @@ async def test_practice_mode_auto_grants_instead_of_suspending(base_env: None) -
     )
     db = FakeWriteDb(
         proposal=_Proposal(decision=decision, validated=_validated(), preview=_preview()),
-        apply_result={"affected_rows": 1, "key_set_hash": "hash-1", "undo_step_id": "stp_1"},
+        apply_result={"affected_rows": 1, "key_set_hash": "hash-1"},
     )
     ctx = FakeCtx(db=db, run=FakeRunInfo(mode="practice"))
     result = await DbWriteBlock().run(ctx, _config(approval="always"), {})

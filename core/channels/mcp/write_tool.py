@@ -132,7 +132,6 @@ def compute_effects(
         multi_statement=len(validated) > 1,
         multi_row=multi_row,
         cascades_to=tuple(sorted(cascades)),
-        undo="partial" if cascades else "full",
     )
 
 
@@ -145,8 +144,8 @@ def _collect_cascades(
         for fk in table.foreign_keys:
             if f"{fk.referenced_schema}.{fk.referenced_table}" != parent:
                 continue
-            # on_delete None = snapshot predates the field: unknown, so assume it cascades.
-            if fk.on_delete is None or fk.on_delete in _CASCADING:
+            # on_delete None (snapshot predates the field) is not reported as a cascade.
+            if fk.on_delete in _CASCADING:
                 visited.add(name)
                 out.add(name)
                 _collect_cascades(name, tables, visited, out)

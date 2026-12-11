@@ -1,7 +1,7 @@
 """The `mcp_write` internal node (SPEC-013 R7): the one node behind every MCP write tool call.
 
 Structurally the same SPEC-009 write path as `db_write` (`core/blocks/db_write.py`) - validate,
-preview, policy, approve, apply exactly once, undo log - with two MCP-specific differences,
+preview, policy, approve, apply exactly once, write record - with two MCP-specific differences,
 neither of which `db_write` itself should carry:
 
 1. `allowed_tables` restricts the write (and anything it reads) to the calling endpoint's table
@@ -73,7 +73,6 @@ class McpWriteOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     affected_rows: int
-    undo_ref: str | None = None
     written_keys: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -262,7 +261,6 @@ class McpWriteBlock:
         affected = result["affected_rows"]
         output = McpWriteOutput(
             affected_rows=len(written) if affected is None else affected,
-            undo_ref=result.get("undo_step_id"),
             written_keys=written,
         )
         return StepResult(output=output.model_dump())

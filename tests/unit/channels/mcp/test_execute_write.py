@@ -97,7 +97,7 @@ def test_summary_blocked_at_statement_2_says_statement_1_applied() -> None:
     assert r.status == "blocked"
     assert r.message == (
         "statement 2 of 2 was not applied (too many rows); statements 1-1 were applied and "
-        "were not rolled back - undo them from run run_1"
+        "were not rolled back"
     )
     assert r.affected_rows == 1
 
@@ -134,10 +134,9 @@ def test_effects_summary_text() -> None:
         multi_statement=True,
         multi_row=True,
         cascades_to=("public.order_lines",),
-        undo="partial",
     )
     assert effects_summary(e) == (
-        "[effects: deletes; many rows; 2 tables; may cascade into public.order_lines; undo partial]"
+        "[effects: deletes; many rows; 2 tables; may cascade into public.order_lines]"
     )
     assert effects_summary(None) == ""
 

@@ -2566,11 +2566,6 @@ export interface components {
             multi_statement: boolean;
             /** Tables Written */
             tables_written: string[];
-            /**
-             * Undo
-             * @enum {string}
-             */
-            undo: "full" | "partial";
         };
         /**
          * ToolIn

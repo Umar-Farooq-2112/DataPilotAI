@@ -46,7 +46,6 @@ class DbWriteOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     affected_rows: int
-    undo_ref: str | None = None
 
 
 DB_WRITE_EXAMPLE: dict[str, Any] = {
@@ -223,9 +222,7 @@ class DbWriteBlock:
                 ctx, config, validated, new_preview, approval_id=approval_id, attempt=attempt + 1
             )
 
-        output = DbWriteOutput(
-            affected_rows=result["affected_rows"], undo_ref=result.get("undo_step_id")
-        )
+        output = DbWriteOutput(affected_rows=result["affected_rows"])
         return StepResult(output=output.model_dump())
 
 

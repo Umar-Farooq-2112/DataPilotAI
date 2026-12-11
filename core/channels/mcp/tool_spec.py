@@ -55,7 +55,14 @@ class ToolEffects(BaseModel):
     multi_statement: bool
     multi_row: bool
     cascades_to: tuple[str, ...]
-    undo: Literal["full", "partial"]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_undo(cls, data: object) -> object:
+        # Scopes stored before ADR-022 carry an `undo` flag; ignore it.
+        if isinstance(data, dict) and "undo" in data:
+            return {k: v for k, v in data.items() if k != "undo"}
+        return data
 
 
 class ToolSpec(BaseModel):

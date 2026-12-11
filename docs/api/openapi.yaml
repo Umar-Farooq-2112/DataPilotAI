@@ -3941,14 +3941,6 @@
             },
             "title": "Tables Written",
             "type": "array"
-          },
-          "undo": {
-            "enum": [
-              "full",
-              "partial"
-            ],
-            "title": "Undo",
-            "type": "string"
           }
         },
         "required": [
@@ -3956,8 +3948,7 @@
           "tables_written",
           "multi_statement",
           "multi_row",
-          "cascades_to",
-          "undo"
+          "cascades_to"
         ],
         "title": "ToolEffects",
         "type": "object"

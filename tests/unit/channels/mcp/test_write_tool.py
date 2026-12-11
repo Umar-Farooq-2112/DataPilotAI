@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from core.channels.mcp.tool_spec import StepRef, WriteStep
+from core.channels.mcp.tool_spec import StepRef, ToolEffects, WriteStep
 from core.channels.mcp.write_tool import ValidatedWriteTool, validate_write_tool
 from core.connectors.base import (
     ColumnSnapshot,
@@ -175,22 +175,22 @@ def test_or_in_where_is_multi_row() -> None:
     assert r.effects.multi_row
 
 
-def test_delete_from_cascade_parent_lists_child_and_partial_undo() -> None:
+def test_delete_from_cascade_parent_lists_child() -> None:
     r = _run(sql="DELETE FROM public.orders WHERE id = :id", props=("id",))
-    assert r.effects.cascades_to == ("public.order_lines",) and r.effects.undo == "partial"
+    assert r.effects.cascades_to == ("public.order_lines",)
 
 
-def test_delete_from_no_action_parent_is_full_undo() -> None:
+def test_delete_from_no_action_parent_has_no_cascade() -> None:
     r = _run(sql="DELETE FROM public.orders WHERE id = :id", props=("id",), on_delete="no_action")
-    assert r.effects.cascades_to == () and r.effects.undo == "full"
+    assert r.effects.cascades_to == ()
 
 
-def test_unknown_on_delete_rule_is_treated_as_partial() -> None:
+def test_unknown_on_delete_rule_is_not_reported_as_cascade() -> None:
     r = _run(sql="DELETE FROM public.orders WHERE id = :id", props=("id",), on_delete=None)
-    assert r.effects.cascades_to == ("public.order_lines",) and r.effects.undo == "partial"
+    assert r.effects.cascades_to == ()
 
 
-def test_self_referencing_cascade_lists_the_table_and_partial_undo() -> None:
+def test_self_referencing_cascade_lists_the_table() -> None:
     self_fk = ForeignKeySnapshot(
         name="fk_parent",
         columns=("parent_id",),
@@ -211,7 +211,7 @@ def test_self_referencing_cascade_lists_the_table_and_partial_undo() -> None:
         tables_by_name=tables,
         max_steps=20,
     )
-    assert r.effects.cascades_to == ("public.notes",) and r.effects.undo == "partial"
+    assert r.effects.cascades_to == ("public.notes",)
 
 
 def test_single_statement_write_tool_gets_effects_too() -> None:
@@ -219,7 +219,6 @@ def test_single_statement_write_tool_gets_effects_too() -> None:
     assert r.effects.kinds == ("update",)
     assert r.effects.tables_written == ("public.orders",)
     assert not r.effects.multi_statement and not r.effects.multi_row
-    assert r.effects.undo == "full"
 
 
 def test_unparseable_statement_is_a_clean_rejection() -> None:
@@ -228,3 +227,17 @@ def test_unparseable_statement_is_a_clean_rejection() -> None:
         _run(steps, props=("status",))
     assert e.value.code == "forbidden_statement"
     assert e.value.message.startswith("statement 2:")
+
+
+def test_legacy_stored_effects_with_undo_key_still_load() -> None:
+    e = ToolEffects.model_validate(
+        {
+            "kinds": ["delete"],
+            "tables_written": ["public.a"],
+            "multi_statement": False,
+            "multi_row": False,
+            "cascades_to": [],
+            "undo": "partial",
+        }
+    )
+    assert not hasattr(e, "undo")

@@ -185,7 +185,7 @@ async def test_allowed_write_applies_immediately_and_scopes_the_proposal() -> No
         proposal=_Proposal(
             decision=Decision(result="allow"), validated=_validated(), preview=_preview()
         ),
-        apply_result={"affected_rows": 1, "key_set_hash": "hash-1", "undo_step_id": "stp_1"},
+        apply_result={"affected_rows": 1, "key_set_hash": "hash-1"},
     )
     ctx = FakeCtx(db=db)
     result = await McpWriteBlock().run(ctx, _config(approval="auto_if_rows_under:5"), {})
@@ -242,7 +242,7 @@ async def test_resume_after_timeout_fails_the_step() -> None:
 
 async def test_resume_after_approve_applies_the_write() -> None:
     db = FakeWriteDb(
-        apply_result={"affected_rows": 2, "key_set_hash": "h", "undo_step_id": "stp_2"}
+        apply_result={"affected_rows": 2, "key_set_hash": "h"}
     )
     approval = FakeApproval(
         id="apr_1",
@@ -268,7 +268,7 @@ def _allow_db(**kw: Any) -> FakeWriteDb:
         proposal=_Proposal(
             decision=Decision(result="allow"), validated=_validated(), preview=_preview()
         ),
-        apply_result={"affected_rows": 1, "undo_step_id": "s"},
+        apply_result={"affected_rows": 1},
         **kw,
     )
 
@@ -309,7 +309,7 @@ async def test_output_includes_written_keys_and_reconciled_row_count() -> None:
         proposal=_Proposal(
             decision=Decision(result="allow"), validated=_validated(), preview=_preview()
         ),
-        apply_result={"affected_rows": None, "undo_step_id": "s"},
+        apply_result={"affected_rows": None},
         written=[{"id": 7}],
     )
     out = (await McpWriteBlock().run(FakeCtx(db=db), _config(), {})).output
