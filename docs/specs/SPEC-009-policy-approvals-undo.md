@@ -25,7 +25,8 @@ before/after image lets anyone undo it from the run timeline.
 
 **R1 Write validation.** Extend the validator (`core/db_gateway/validator.py`) with `validate_write(sql, writable_tables,
 readable_tables)` returning `ValidatedWriteSQL` (kind `update`|`insert`, target table, parameters). Accept exactly one `UPDATE`
-or `INSERT` (`INSERT ... SELECT` and `ON CONFLICT ... DO UPDATE/NOTHING` allowed); `UPDATE` **must** have a `WHERE`
+or `INSERT` (`INSERT ... SELECT` allowed; `ON CONFLICT` and an `UPDATE` that assigns a primary-key column are rejected
+with `forbidden_statement` since SPEC-022, because undo could not restore the row they overwrite); `UPDATE` **must** have a `WHERE`
 (`unbounded_update` otherwise); no data-modifying CTEs; `RETURNING` allowed and otherwise added by the gateway. Reject `DELETE`,
 `TRUNCATE`, DDL and every other statement (`forbidden_statement`), tables not in `writable_tables` (tables on which the write login
 has `INSERT`/`UPDATE` privilege, from introspection), and the same dangerous-function list as reads. The target table must have a
@@ -186,8 +187,8 @@ None.
 ## Implemented
 - **R1 Write validation:** `validate_write` in `core/db_gateway/validator.py` (`ValidatedWriteSQL`
   in `core/connectors/base.py`, carrying `pk_columns` and, for an `UPDATE`, a `select_before_sql`
-  built from the same validated `WHERE`). Accepts one `UPDATE`/`INSERT` (`INSERT ... SELECT` and
-  `ON CONFLICT DO UPDATE/NOTHING` allowed), rejects everything else, missing `WHERE`
+  built from the same validated `WHERE`). Accepts one `UPDATE`/`INSERT` (`INSERT ... SELECT` allowed;
+  since SPEC-022 `ON CONFLICT` and primary-key-changing `UPDATE`s are rejected), rejects everything else, missing `WHERE`
   (`unbounded_update`), a target with no primary key (`no_primary_key`), a non-writable target or
   a non-readable table referenced for reading (`table_not_allowed`), the same dangerous-function
   list as the read validator, and strips any user-supplied `RETURNING` (tests:

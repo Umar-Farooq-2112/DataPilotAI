@@ -128,6 +128,10 @@ otherwise). Agent workflows never pass it, so they still block `DELETE`. Preview
 would be deleted, and the undo log keeps each deleted row's full `before` image; undo re-inserts it.
 Rows removed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` are not captured (the tool's effects say
 `undo: partial`; `on_delete` in the snapshot is how the cascade targets are found).
+`INSERT ... ON CONFLICT` and an `UPDATE` that assigns a primary-key column are rejected
+(`forbidden_statement`): undo restores rows by primary key from a before-image, and neither has one
+for the row it overwrites, so undoing it would delete a row that existed before the write. As a
+backstop, the connector fails closed if an `UPDATE` returns a row its before-image did not capture.
 
 The preview/apply conflict check compares a fingerprint (`write_fingerprint`,
 `core/connectors/postgres/writes.py`). `UPDATE`/`DELETE` hash the set of primary keys; `INSERT` hashes

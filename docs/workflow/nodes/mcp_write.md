@@ -65,7 +65,9 @@ once, with an `undo_log` entry); `approve` creates an `approvals` row and suspen
 (`ctx.suspend`) until a human decides in the Datapilot UI, which shows the MCP endpoint and tool
 as the write's origin; `block` fails the step with `policy_blocked` and the blocking reasons. A
 write conflict at apply time (the affected rows changed since the preview) re-evaluates policy
-with the fresh preview and retries, exactly like `db_write` (SPEC-009 R6.2).
+with the fresh preview and retries, exactly like `db_write` (SPEC-009 R6.2). With no row cap set,
+a very large `auto` write holds every affected row in memory for its preview and writes one
+`undo_log` entry per row.
 
 Multi-statement tools (SPEC-022): each statement is its own node (`write_1` ... `write_N`).
 `param_refs` maps a placeholder to `{node, column}`; before proposing, the node takes that value

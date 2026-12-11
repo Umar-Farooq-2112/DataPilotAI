@@ -154,7 +154,8 @@ None. Exact MCP SDK API names are confirmed from the current official docs durin
   error codes via `ToolCallError`.
 - **R7 Write call path:** `core/blocks/mcp_write.py` (new internal node `mcp_write`,
   `internal=True`, `docs/workflow/nodes/mcp_write.md`); `core/policy/rules.py`'s new
-  `McpWritePolicy` (hard cap at `WRITE_ROW_LIMIT_APPROVE`, added only to the rule list this node
+  `McpWritePolicy` (an optional row cap, applied only when `MCP_WRITE_ROW_LIMIT` is set - see
+  SPEC-022 R8; originally a hard cap at `WRITE_ROW_LIMIT_APPROVE`; added only to the rule list this node
   uses, never to `DEFAULT_RULES`); `core/engine/dbcontext.py`'s `propose_write`/`reevaluate_write`
   gained optional `allowed_tables`/`extra_rules` parameters (backward compatible - `db_write`'s own
   calls are unchanged) so the write is validated and policy-checked against the endpoint's table

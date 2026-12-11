@@ -17,7 +17,10 @@ prompt files, one new shared validation helper), `core/blocks/mcp_write.py`, `co
 `connector.py`/`writes.py` DELETE preview/apply and the INSERT conflict fingerprint),
 `core/policy/rules.py` (row cap becomes optional), `core/undo/service.py`, `core/common/settings.py`,
 `tools/seed/roles.sql`, `apps/api/routes/mcp_endpoints.py`, `apps/mcp/dispatch.py`, `apps/web`
-(MCP endpoint detail page, create/draft wizard, test-call panel)
+(MCP endpoint detail page, create/draft wizard, test-call panel),
+`apps/api/routes/runs.py`, `apps/api/routes/approvals.py`, `apps/api/routes/undo.py`,
+`apps/api/deps.py`, `apps/web/src/lib/nav.ts`,
+`core/policy/rule_checks.py`
 
 ## Goal
 Real tasks need more than one write ("create an order, then its line items"; "delete a customer's
@@ -127,7 +130,7 @@ being correct, scoped and visible, not from blocking features.
   Endpoint creation with any deleting tool requires `acknowledge_delete_tools: true` (alongside the
   existing `acknowledge_write_tools`).
 - **R9 (results).** For a multi-statement tool the result (`WriteToolResult`, `ToolCallOutcome`,
-  `get_write_status`, API `test-call`, MCP `tools/call`) adds `steps: [{index, node_id, status,
+  `get_write_status`, API `test-call`, MCP tools/call) adds `steps: [{index, node_id, status,
   affected_rows}]` and reports `affected_rows` as the total over applied statements.
   `pending_approval` says "statement k of N awaits approval"; a stopped run says which statement
   stopped it and that statements 1..k-1 were applied and not rolled back. Single-statement results
@@ -158,10 +161,13 @@ being correct, scoped and visible, not from blocking features.
   back that statement and records the entry as `conflict` with "still referenced by other rows -
   undo the later steps first", instead of the undo API failing with a 500 mid-batch. Undo is also
   refused (409 `undo_order`) while a later step of the same run still has un-undone writes, which
-  covers cascading foreign keys that would otherwise silently remove later steps' rows.
+  covers cascading foreign keys that would otherwise silently remove later steps' rows (known
+  limitation: a later step whose undo ended as `conflict` does not block).
 - **R14 (existing guardrails unchanged).** Parameter binding, table scope, forbidden statements
   (DDL, `TRUNCATE`, data-modifying CTEs), confirmed-rule checks, preview/conflict re-check,
-  exactly-once apply and undo logging apply to every statement.
+  exactly-once apply and undo logging apply to every statement. `INSERT ... ON CONFLICT` and an
+  `UPDATE` that assigns a primary-key column are rejected (`forbidden_statement`): undo could not
+  restore the row they overwrite, and would delete a row that existed before the write.
 
 ## Contracts
 - **API:** `POST /v1/mcp-endpoints`, `PATCH /v1/mcp-endpoints/{id}`, `POST /v1/mcp-endpoints/
@@ -214,7 +220,7 @@ being correct, scoped and visible, not from blocking features.
 14. A seeded `dp_writer` can insert into a table with a `serial` key and delete rows (R12).
 15. **End to end, live:** on the running docker-compose stack, against a real Postgres database
     whose write login has the R12 grants, through the actual MCP Streamable HTTP endpoint
-    (`tools/call`): AC3, AC4, AC6, AC7, AC8 and a cascading delete (flagged `undo: partial`,
+    (the MCP tools/call method): AC3, AC4, AC6, AC7, AC8 and a cascading delete (flagged `undo: partial`,
     cascaded rows really removed) hold, verified by querying the customer database directly.
 
 ## Out of scope
@@ -242,7 +248,7 @@ being correct, scoped and visible, not from blocking features.
 
 ## Docs to update
 - `docs/api/endpoints/mcp.md` (tool `steps`/`effects`, `write_policy: auto`,
-  `acknowledge_delete_tools`, test-call/`tools/call` `steps`, `ambiguous_step_reference`).
+  `acknowledge_delete_tools`, test-call/MCP tools/call `steps`, `ambiguous_step_reference`).
 - `docs/workflow/nodes/mcp_write.md` (`make docs-nodes`).
 - `docs/architecture/db-gateway.md` (DELETE in the write path, INSERT fingerprint).
 - `docs/adr/ADR-020-sequential-multi-statement-write-tools.md` (new: sequential non-atomic
