@@ -122,7 +122,7 @@ being correct, scoped and visible, not from blocking features.
   a crash (whose result has `affected_rows: None`; the step then reports `len(written_keys)`).
 - **R8 (approval and limits are the owner's choice).** `write_policy` accepts `auto` (no approval)
   in addition to `always` and `auto_if_rows_under:N`; `N`'s upper bound of 10 is removed (any
-  positive integer). `McpWritePolicy`'s cap at `WRITE_ROW_LIMIT_APPROVE` becomes optional: it
+  positive integer). MCP writes also do not get SPEC-009's platform `RowLimit` rule (approve above `WRITE_ROW_LIMIT_APPROVE`, block above `WRITE_ROW_LIMIT_BLOCK`); `DEFAULT_RULES` for agent workflows keep it. `McpWritePolicy`'s cap at `WRITE_ROW_LIMIT_APPROVE` becomes optional: it
   applies only when the new setting `MCP_WRITE_ROW_LIMIT` is set (unset by default = no cap).
   Endpoint creation with any deleting tool requires `acknowledge_delete_tools: true` (alongside the
   existing `acknowledge_write_tools`).

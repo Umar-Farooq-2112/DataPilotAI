@@ -1,3 +1,9 @@
+---
+status: draft
+owner: core/channels/mcp
+last_reviewed: 2026-12-11
+purpose: Task-by-task implementation plan for SPEC-022 (multi-statement MCP write tools, DELETE, effect flags).
+---
 # SPEC-022 Multi-Statement Write Tools Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

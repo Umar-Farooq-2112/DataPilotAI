@@ -8,6 +8,7 @@ purpose: Let a user describe an MCP server's tools in plain English (tables opti
 
 **Status:** approved
 **Depends on:** SPEC-013 (MCP channel, implemented), SPEC-011 (builder and suggestions, implemented — this spec mirrors its LLM-generate/validate/repair pattern)
+**Later change:** drafted write tools can have several statements and `DELETE`; see SPEC-022 R10.
 **Modules touched:** `core/channels/mcp/` (new `synthesize.py`, new prompt file), `apps/api/routes/mcp_endpoints.py` (extended, not replaced), `apps/web` (MCP create wizard, endpoint detail page)
 
 ## Goal

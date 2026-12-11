@@ -167,7 +167,7 @@ Run detail (SPEC-007) additionally returns each write step's approval and undo s
 
 ## Out of scope
 Forced undo, undo of undo, multi-statement transactions, writes to multiple tables in one node, approvers other than the single admin,
-approval notifications (SPEC-010 adds the in-app notification), DELETE support.
+approval notifications (SPEC-010 adds the in-app notification), DELETE support (added for MCP write tools only by SPEC-022; agent workflows still block `DELETE`).
 
 ## Test plan
 Unit: validator (write corpus ≥ 60 cases), policy aggregation and fail-closed, rule compilation per type, diff computation, reconciliation state

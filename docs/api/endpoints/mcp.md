@@ -196,7 +196,7 @@ limit (R10); add, replace or remove tool specs, hand-written or drafted (SPEC-01
 | body | remove_tools | string[] | no | Tool names to drop from this endpoint entirely (SPEC-017 R9). Distinct from `tool_enabled`, which only disables a tool without removing it from the endpoint's scope. Applied before `tools`, so the same request can remove one tool and add/replace another. |
 
 Every entry in `tools` is validated exactly as in `POST /v1/mcp-endpoints` (`validate_sql` for
-`kind: "read"`, `validate_write` for `kind: "write"`) - but against this endpoint's own, already-
+`kind: "read"`, `validate_write_tool` for `kind: "write"`) - but against this endpoint's own, already-
 declared `tables` scope (read from the endpoint row itself, never from the request body). A tool
 naming a table outside that scope is rejected with `table_not_allowed`: this endpoint's table
 scope can only be widened by creating a new endpoint, never through this route.

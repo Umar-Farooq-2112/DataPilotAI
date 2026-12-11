@@ -95,8 +95,11 @@ caller (`core/channels/mcp/execute.py`'s `start_write_tool`) polls the run for u
 - `{status: "applied", affected_rows, run_id}` - the write went through and is undoable.
 - `{status: "pending_approval", approval_id, run_id, message}` - a human must approve in the
   Datapilot UI, which shows the MCP endpoint and tool as the write's origin.
-- `{status: "blocked", reasons}` - a confirmed rule or a policy rule (including `McpWritePolicy`'s
-  hard cap at `WRITE_ROW_LIMIT_APPROVE`) rejected it.
+- `{status: "blocked", reasons}` - a confirmed rule or a policy rule rejected it. MCP writes use
+  `MCP_WRITE_RULES` (`core/policy/rules.py`), not `DEFAULT_RULES`: DELETE is allowed (with a `WHERE`),
+  there is no platform `RowLimit`, and `McpWritePolicy` caps rows only when `MCP_WRITE_ROW_LIMIT` is set
+  (unset = no cap). A multi-statement tool runs as chained `write_1..write_N` steps in one run, each
+  checked on its own, not atomically (SPEC-022, ADR-020); the result adds a per-statement `steps` list.
 - `{status: "processing", run_id}` - still running after the wait budget; call the generated
   `get_write_status` tool with `run_id`.
 

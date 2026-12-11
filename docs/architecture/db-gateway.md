@@ -121,6 +121,19 @@ snapshot with sha256; `create_schema_snapshot` stores a new `schema_snapshots` r
 hash differs from the latest one for that connection, so re-running with no schema change returns
 the same row.
 
+## Writes through the gateway (SPEC-022)
+Single-table `INSERT`, `UPDATE` and `DELETE` go through `validate_write`. `DELETE` is accepted only
+when the caller passes `allow_delete=True` (the MCP path); it needs a `WHERE` (`unbounded_delete`
+otherwise). Agent workflows never pass it, so they still block `DELETE`. Preview shows the rows that
+would be deleted, and the undo log keeps each deleted row's full `before` image; undo re-inserts it.
+Rows removed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` are not captured (the tool's effects say
+`undo: partial`; `on_delete` in the snapshot is how the cascade targets are found).
+
+The preview/apply conflict check compares a fingerprint (`write_fingerprint`,
+`core/connectors/postgres/writes.py`). `UPDATE`/`DELETE` hash the set of primary keys; `INSERT` hashes
+the values of the columns the statement names, because the preview's rolled-back insert still consumes
+a sequence value (see ADR-021).
+
 ## See also
 `docs/architecture/security.md` (guardrail layers), `docs/architecture/secrets.md` (the secrets
 store connections use), `docs/runbooks/connect-a-database.md` (creating safe roles),
