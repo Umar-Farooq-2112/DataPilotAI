@@ -13,6 +13,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+import core.common.registry  # noqa: F401 (registers every table so cost-ledger writes resolve)
 from core.channels.mcp.synthesize import synthesize_tools
 from core.common.db import get_session_factory
 from core.common.tenancy import tenant_context

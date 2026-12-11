@@ -113,9 +113,10 @@ class CandidateTool(BaseModel):
     @classmethod
     def _coerce_write_policy(cls, value: str) -> str:
         """The model sometimes puts free text ("read_only", a sentence) here; `ToolSpec` rejects it
-        with a pydantic error that surfaced as a 500 for the whole draft (found live, 8 of 78 prompts).
+        with a pydantic error that surfaced as a 500 for the whole draft (found live: 8 of 78).
         Anything that is not a valid policy becomes the safe default."""
-        return value if re.fullmatch(r"auto|always|auto_if_rows_under:\d+", value) else "always"
+        valid = re.fullmatch(r"auto|always|auto_if_rows_under:\d+", value)
+        return value if valid else "always"
 
     @field_validator("params_schema", mode="before")
     @classmethod

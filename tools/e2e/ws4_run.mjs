@@ -3,6 +3,7 @@
 //
 //   node tools/e2e/ws4_run.mjs login                          # signs in with ADMIN_EMAIL/ADMIN_PASSWORD from .env
 //   node tools/e2e/ws4_run.mjs endpoints [--dbs a,b]          # stage 1: one endpoint per db (all tables, no tools)
+//   node tools/e2e/ws4_run.mjs clean                          # remove every tool from the known endpoints
 //   node tools/e2e/ws4_run.mjs tools [--dbs a,b] [--limit N] [--only id,id]   # stage 2: one tool prompt at a time
 //   node tools/e2e/ws4_run.mjs servers [--dbs a,b] [--variant good|terse] [--limit N] [--only id,id]
 //                                                             # stage 3: one endpoint per server prompt
@@ -84,7 +85,11 @@ const only = () => (opt("--only", "") ? opt("--only").split(",") : null);
 
 async function createEndpoint(call, conn, tables, name) {
   const c = await call("POST", "/v1/mcp-endpoints", { connection_id: conn.id, name: name.slice(0, 100), tables, tools: [], acknowledge_write_tools: true, acknowledge_delete_tools: true }, name);
-  return c.status === 201 ? c.json : null;
+  if (c.status !== 201) return null;
+  // Endpoint creation auto-generates get/list/search tools for every table; the study starts from zero tools.
+  const names = (c.json.tools ?? []).map((t) => t.name);
+  if (names.length) await call("PATCH", `/v1/mcp-endpoints/${c.json.id}`, { remove_tools: names }, `${name}/clean`);
+  return c.json;
 }
 
 async function draftApply(call, conn, tables, endpoint, prompt, label) {
@@ -114,6 +119,17 @@ async function main() {
       if (!e) { console.log(`${db}: create failed (see errors.jsonl)`); continue; }
       state.endpoints[db] = { endpoint_id: e.id, mcp_url: e.url ?? e.mcp_url ?? null, token: e.token, connection_id: conn.id, tables: tables.length };
       writeState(state); console.log(`${db}: endpoint ${e.id} (${tables.length} tables)`);
+    }
+    return;
+  }
+
+  if (stage === "clean") {   // strip every tool from the known endpoints (re-runnable)
+    const ids = [...Object.values(state.endpoints), ...Object.values(state.servers)].map((e) => e.endpoint_id);
+    for (const id of ids) {
+      const e = (await call("GET", `/v1/mcp-endpoints/${id}`)).json;
+      const names = (e.tools ?? []).map((t) => t.name);
+      if (names.length) await call("PATCH", `/v1/mcp-endpoints/${id}`, { remove_tools: names }, "clean");
+      console.log(`${id}: removed ${names.length}`);
     }
     return;
   }
