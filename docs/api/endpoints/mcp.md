@@ -32,6 +32,7 @@ tool and any hand-written or suggestion-derived write tools, and returns a one-t
 | body | tools | object[] | no | see `ToolIn` below | Hand-written or suggestion-derived write tools. |
 | body | include_query_tool | boolean | no | default false | Adds the opt-in `run_read_query` tool, scoped to `tables`. |
 | body | acknowledge_write_tools | boolean | no | default false | Required `true` when `tools` is non-empty. |
+| body | acknowledge_delete_tools | boolean | no | default unset (false) | Required `true` when any tool deletes rows (SPEC-022 R8). |
 | body | rate_limit_per_min | integer | no | 1-6000 | Overrides `MCP_RATE_LIMIT_PER_MIN` for this endpoint. |
 
 Each entry in `tools` (`ToolIn`):
@@ -40,10 +41,11 @@ Each entry in `tools` (`ToolIn`):
 | name | string | yes | `^[a-z][a-z0-9_]{0,63}$`, unique per endpoint. |
 | description | string | yes | Shown to the MCP client and in the UI. |
 | kind | string | no | `"read"` or `"write"`, default `"write"` (SPEC-017 R4; omitting it keeps every existing caller's behavior unchanged). |
-| sql | string | yes | A single parameterized statement: a `SELECT` for `kind: "read"` (checked by `validate_sql`), or an `UPDATE`/`INSERT` for `kind: "write"` (checked by `validate_write`). |
+| sql | string | one of `sql`/`steps` | A single parameterized statement: a `SELECT` for `kind: "read"` (checked by `validate_sql`), or an `UPDATE`/`INSERT`/`DELETE` for `kind: "write"` (checked by `validate_write_tool`). Default empty. |
+| steps | object[] | one of `sql`/`steps` | SPEC-022: an ordered list of 2 or more write statements run as one tool, each `{sql, refs}`. `refs` maps a placeholder name to `{step, column}`, a primary-key value returned by an earlier statement (`step` is 1-based and must be earlier). At most `MCP_MAX_WRITE_STEPS` (default 20). Write tools only. |
 | params_schema | object | no | JSON Schema; tightened server-side (R2) if untyped. |
 | columns | string[] | no | Explicit output columns. |
-| write_policy | string | no | `always` or `auto_if_rows_under:N` (N <= 10), default `always`; ignored for a `"read"` tool. |
+| write_policy | string | no | `auto`, `always` or `auto_if_rows_under:N` (N >= 1), default `always`; ignored for a `"read"` tool. `auto` applies without approval. |
 
 A `"read"` entry in `tools` never needs `acknowledge_write_tools` or a write login on the
 connection; those are only required when at least one entry is `kind: "write"` (unchanged from
@@ -80,10 +82,12 @@ Each entry in `tools` (`ToolOut`):
 | tables | string[] | Tables this tool may touch. |
 | max_rows | integer | Row cap for a read tool. |
 | columns | string[] | Output columns (PII and secret-named columns excluded by default). |
-| write_policy | string | `always` or `auto_if_rows_under:N`. |
+| write_policy | string | `auto`, `always` or `auto_if_rows_under:N`. |
 | enabled | boolean | Toggle state. |
 | params_schema | object | The tool's JSON Schema. |
 | sql | string | The tool's parameterized statement (or a sentinel for `run_read_query`/`get_write_status`). |
+| steps | object[] | The statements of a multi-statement tool (`[]` for a single-`sql` tool), each `{sql, refs}`. |
+| effects | object \| null | SPEC-022 R4, computed at creation for write tools: `kinds` (`insert`/`update`/`delete`), `tables_written`, `multi_statement`, `multi_row`, `cascades_to` (tables a delete cascades into), `undo` (`full` or `partial`). Null for read tools. |
 | warnings | string[] | e.g. "no knowledge map: PII detection did not run". |
 | webhook | object \| null | SPEC-019: this tool's own webhook, if set (`{url, enabled, has_secret, body_template}`). |
 
@@ -110,7 +114,8 @@ On `422` a malformed body instead gets FastAPI's own `detail` array (one entry p
 | 422 | unknown_table | a table in `tables` is not in the connection's schema | fix `tables` |
 | 422 | acknowledgment_required | `tools` is non-empty without `acknowledge_write_tools: true` | set the flag |
 | 422 | no_write_login | `tools` is non-empty but the connection has no write login | add a write login to the connection first |
-| 422 | (validator code) | a write tool's `sql` fails `validate_write` (e.g. `table_not_allowed`, `no_primary_key`, `unbounded_update`) | fix the tool's SQL |
+| 422 | acknowledgment_required | a tool deletes rows without `acknowledge_delete_tools: true` (message `set acknowledge_delete_tools to add tools that delete rows`) | set the flag |
+| 422 | (validator code) | a write tool fails validation; for a multi-statement tool the message starts `statement N:`. Codes: `table_not_allowed`, `no_primary_key`, `unbounded_update`, `unbounded_delete`, `invalid_step_reference` (a ref points at a later statement, a non-primary-key column, or reuses a parameter name), `too_many_steps`, `ambiguous_step_reference` | fix the tool |
 
 ### Notes
 The token is generated as 32 random bytes, base64url-encoded, prefixed `dp_mcp_`; only its sha256
@@ -187,6 +192,7 @@ limit (R10); add, replace or remove tool specs, hand-written or drafted (SPEC-01
 | body | tool_descriptions | object | no | `{tool_name: new_description}`. |
 | body | tool_enabled | object | no | `{tool_name: true\|false}`. |
 | body | tools | object[] | no | `ToolIn[]` (see `POST /v1/mcp-endpoints` above); each entry upserts by `name` (replaces an existing tool with that name, else appends a new one). |
+| body | acknowledge_delete_tools | boolean | no | Required `true` to add a tool in `tools` that deletes rows (SPEC-022 R8); same `422 acknowledgment_required` as create. |
 | body | remove_tools | string[] | no | Tool names to drop from this endpoint entirely (SPEC-017 R9). Distinct from `tool_enabled`, which only disables a tool without removing it from the endpoint's scope. Applied before `tools`, so the same request can remove one tool and add/replace another. |
 
 Every entry in `tools` is validated exactly as in `POST /v1/mcp-endpoints` (`validate_sql` for
@@ -533,6 +539,7 @@ engine run, create an approval, and (once approved) apply and write to `undo_log
 | affected_rows | integer \| null | no | Set once a write applies. |
 | message | string \| null | no | Human-readable detail (blocked reasons, timeout notice). |
 | error_code | string \| null | no | One of R6's stable error codes. |
+| steps | object[] \| null | no | SPEC-022: per-statement results of a multi-statement tool, each `{index, node_id, status, affected_rows}`; absent for a single-statement tool. Also returned in a blocked or failed MCP call's `structured_content`, so a client can see which statements applied. |
 | duration_ms | integer | yes | — |
 
 ### Errors

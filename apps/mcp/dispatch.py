@@ -191,10 +191,13 @@ async def _handle_call(
             await session.commit()
 
     if outcome.status in ("error", "blocked", "rate_limited"):
+        error_content: dict[str, object] = {"error_code": outcome.error_code}
+        if outcome.steps:
+            error_content["steps"] = [dataclasses.asdict(s) for s in outcome.steps]
         return types.CallToolResult(
             is_error=True,
             content=[types.TextContent(type="text", text=outcome.message or outcome.status)],
-            structured_content={"error_code": outcome.error_code},
+            structured_content=error_content,
         )
     structured: dict[str, object] = {
         "status": outcome.status,
