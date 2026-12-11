@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/channels/mcp
 last_reviewed: 2026-12-11
 purpose: MCP write tools that run several INSERT/UPDATE/DELETE statements in sequence, pass a generated key from one statement to the next, and carry code-computed effect flags instead of hard limits.
 ---
 # SPEC-022: Multi-statement write tools, DELETE support, effect flags
 
-**Status:** approved (owner, 2026-12-11)
+**Status:** implemented (2026-12-11)
 **Depends on:** SPEC-013 (MCP channel), SPEC-017 (prompt-driven MCP tools), SPEC-009 (policy,
 approvals, undo), SPEC-007 (durable engine), SPEC-005 (connections, schema snapshot), SPEC-001
 (seeded database roles)
@@ -256,3 +256,34 @@ being correct, scoped and visible, not from blocking features.
 
 ## Open questions
 None.
+
+## Implemented
+Date: 2026-12-11. Branch `spec-022-multi-statement-writes`, commits `6ecb1ef..e1a21f6` (plus the
+commit adding the live check). Live-check fixes found by the first run: `687d8bf` (undo refuses with
+409 `undo_order` while a later step has un-undone writes, covers `ON DELETE CASCADE`), `b42aa7d`
+(runs and approvals reachable in `MCP_ONLY_MODE`), `e1a21f6` (blocked write results carry
+`error_code`).
+
+Commands run (docker-compose stack, `.env` unchanged, `MCP_ONLY_MODE=true`):
+```
+docker compose --env-file .env -f deploy/docker-compose.yml build api worker mcp web
+docker compose --env-file .env -f deploy/docker-compose.yml up -d api worker mcp web
+uv run python -m tools.e2e.spec022_live_check      # sets up e2e_* tables, re-applies roles.sql, cleans up
+uv run ruff check tools/e2e
+```
+Live result (AC15), 9/9 PASS, verified by querying the customer database directly as admin:
+- AC3, AC10: two-statement insert with a serial-key ref applies under `auto`, `affected_rows == 2`: PASS
+- AC4: statement 2 fails (NOT NULL); parent kept, no child; result names statement 2 and "statements 1-1 were applied", `error_code` set: PASS
+- AC6: `always` policy, one approval per statement via `POST /v1/approvals/{id}/decide`, `get_write_status`: PASS
+- AC7: undo 2 then 1 restores; undo 1 first returns 409 `undo_order` for both a RESTRICT FK and an `ON DELETE CASCADE` FK (child row kept): PASS
+- AC8: DELETE by primary key, undo re-inserts: PASS
+- AC9 (effects): `cascades_to == ["public.e2e_child"]`, `undo: partial`: PASS
+- Cascading delete removes parent and child: PASS
+
+Code: `core/channels/mcp/write_tool.py`, `core/channels/mcp/execute.py`, `core/blocks/mcp_write.py`,
+`core/channels/mcp/tool_spec.py`, `core/connectors/postgres/writes.py`, `core/db_gateway/validator.py`,
+`core/undo/service.py`. Live check: `tools/e2e/spec022_live_check.py`.
+Tests: `tests/unit/channels/mcp/test_write_tool.py`, `tests/unit/channels/mcp/test_execute_write.py`,
+`tests/unit/api/test_mcp_endpoint_write_tools.py`, `tests/unit/db_gateway/test_validate_write.py`,
+`tests/integration/test_undo_order.py`, `tests/integration/test_undo_entries.py`,
+`tests/integration/test_postgres_connector.py`, `tests/integration/test_seed_roles.py`.
