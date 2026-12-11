@@ -46,7 +46,7 @@ async def env(container: PostgresContainer) -> Any:
     await admin.set_autocommit(True)
     async with admin.cursor() as cur:
         await cur.execute("DROP TABLE IF EXISTS u_child, u_parent")
-        await cur.execute("CREATE TABLE u_parent (id integer PRIMARY KEY, name text)")
+        await cur.execute("CREATE TABLE u_parent (id integer PRIMARY KEY, name text UNIQUE)")
         await cur.execute(
             "CREATE TABLE u_child (id integer PRIMARY KEY, "
             "parent_id integer REFERENCES u_parent(id))"
@@ -125,3 +125,15 @@ async def test_a_failed_entry_does_not_roll_back_an_earlier_restored_entry(env: 
     assert (await _undo_entry(writer, bad))[0] is False
     await writer.commit()
     assert await _fetch(admin, "SELECT id FROM u_parent ORDER BY id") == [(2,)]
+
+
+async def test_unique_value_reused_is_a_conflict_and_earlier_restore_persists(env: Any) -> None:
+    admin, writer = env
+    async with admin.cursor() as cur:
+        await cur.execute("INSERT INTO u_parent VALUES (5, 'taken')")
+    ok = _entry("u_parent", {"id": 1}, {"id": 1, "name": "a"}, None)
+    bad = _entry("u_parent", {"id": 2}, {"id": 2, "name": "taken"}, None)
+    assert (await _undo_entry(writer, ok))[0] is True
+    assert await _undo_entry(writer, bad) == (False, "a row with this key exists again")
+    await writer.commit()
+    assert await _fetch(admin, "SELECT id FROM u_parent ORDER BY id") == [(1,), (5,)]

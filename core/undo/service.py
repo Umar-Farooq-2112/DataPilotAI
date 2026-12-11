@@ -176,6 +176,10 @@ async def _undo_entry(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None]
             return False, "still referenced by other rows - undo the later steps first"
         if name == "InsufficientPrivilege":
             return False, "no_delete_privilege"
+        if name == "UniqueViolation":
+            return False, "a row with this key exists again"
+        if any(c.__name__ == "IntegrityError" for c in type(exc).__mro__):
+            return False, f"restoring this row violates a constraint ({name})"
         raise
 
 
