@@ -132,6 +132,57 @@ Same shape as `POST /v1/connections` (`id`, `project_id`, `name`, `engine`, `hos
 ### Notes
 Used by the connection detail page's "Schema" and "Query" tabs.
 
+## PATCH /v1/connections/{connection_id}
+
+**Purpose:** edit an existing connection in place (PATCH semantics: every field optional, only
+the fields given are changed - e.g. renewing a password alone, without resending the host or
+port).
+**Auth:** single admin session.
+**Idempotency:** sending the same body twice is safe; the second call is a no-op on every already-
+matching field.
+**Side effects:** updates the `connections` row for any field given; rotates the stored
+`read`/`write` secret if a new login is given (merging with the unchanged half of the pair - e.g.
+a `read_password`-only body keeps the existing `read_user`); `remove_write_login: true` deletes the
+write secret and clears `write_secret_ref`. Any change resets `status` to `"untested"` and clears
+`last_error` (a changed host, credential or port must be re-tested before the connection is
+trusted again); writes an `audit_log` row naming which fields changed, never their values (R10).
+
+### Request
+| Where | Name | Type | Required | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| path | connection_id | string | yes | `conn_...` | The connection to edit. |
+| body | name | string | no | unique per project | New display name. |
+| body | host | string | no | — | New hostname/IP; re-validated against R3. |
+| body | port | integer | no | 1-65535 | New TCP port. |
+| body | database | string | no | — | New database name. |
+| body | ssl_mode | string | no | `disable` \| `require` \| `verify-full` | New TLS mode. |
+| body | read_user | string | no | — | New read-login role name; omitted parts of the pair keep their current value. |
+| body | read_password | string | no | write-only | New read-login password. |
+| body | write_user | string | no | — | New write-login role name; adds a write login if none exists yet. |
+| body | write_password | string | no | write-only | New write-login password. |
+| body | ssl_root_cert | string | no | PEM text, or `""` to remove | New private CA certificate. |
+| body | remove_write_login | boolean | no (default false) | — | Deletes the write login entirely; mutually exclusive with `write_user`/`write_password`. |
+
+Example request (rotate only the read password):
+```json
+{"read_password": "new-password"}
+```
+
+### Response 200
+Same shape as `POST /v1/connections` (`id`, `project_id`, `name`, `engine`, `host`, `port`,
+`database`, `ssl_mode`, `status`, `last_tested_at`, `last_error`, `has_write_login`), reflecting
+every change just applied. A malformed body instead yields `422` with FastAPI's own `detail`
+array.
+
+### Errors
+| HTTP | code | When | Client should |
+| --- | --- | --- | --- |
+| 404 | not_found | no connection with that id in this tenant | stop |
+
+### Notes
+Editing any field re-arms the "untested" state the same way a fresh connection starts in -
+re-test before relying on it again.
+
 ## DELETE /v1/connections/{connection_id}
 
 **Purpose:** delete a connection and its stored secrets (R2).

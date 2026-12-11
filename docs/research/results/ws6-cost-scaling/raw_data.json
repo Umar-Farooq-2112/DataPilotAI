@@ -1,0 +1,17 @@
+{
+  "collected_at": "2026-12-11",
+  "source": "cost_entries + runs + schema_snapshots tables, platform DB (deploy/docker-compose.yml's postgres service)",
+  "command": "see query.sql in this directory",
+  "per_database": [
+    {"name": "tpch", "run_id": "run_01M9JHJGW9JTM8S5ABB1BJ8HFW", "tables": 8, "columns": 61, "duration_s": 267.533426, "total_usd": 0.0065734, "n_calls": 80, "tokens_in": 25084, "tokens_out": 8130},
+    {"name": "chinook", "run_id": "run_01M9JH0QYKVGYDRC32ZSTQ19YY", "tables": 11, "columns": 64, "duration_s": 128.476348, "total_usd": 0.0051298, "n_calls": 49, "tokens_in": 18688, "tokens_out": 6522},
+    {"name": "airlines", "run_id": "run_01M9JJ4AEVE17VE3RDC2WVTTGQ", "tables": 12, "columns": 75, "duration_s": 380.128957, "total_usd": 0.0086909, "n_calls": 108, "tokens_in": 35952, "tokens_out": 10460},
+    {"name": "pagila", "run_id": "run_01M9JH2AYRXMR8193RJ64248W6", "tables": 29, "columns": 171, "duration_s": 601.468379, "total_usd": 0.0207669, "n_calls": 272, "tokens_in": 79359, "tokens_out": 25662},
+    {"name": "lahman", "run_id": "run_01M9JCC3064VDNMD7VJ5H3AMJS", "tables": 27, "columns": 370, "duration_s": 2056.707538, "total_usd": 0.0552422, "n_calls": 900, "tokens_in": 203972, "tokens_out": 69690},
+    {"name": "adventureworks", "run_id": "run_01M9JF8FVPTN0561SGSV9PFJKD", "tables": 82, "columns": 619, "duration_s": 2325.805662, "total_usd": 0.0647347, "n_calls": 842, "tokens_in": 261124, "tokens_out": 93060}
+  ],
+  "call_breakdown_by_purpose": {
+    "lahman": {"analyzer.rules": {"n_calls": 870, "usd": 0.0354842, "tokens_in": 159947, "tokens_out": 38979}, "analyzer.meanings": {"n_calls": 30, "usd": 0.0197580, "tokens_in": 44025, "tokens_out": 30711}},
+    "adventureworks": {"analyzer.rules": {"n_calls": 758, "usd": 0.0305296, "tokens_in": 150486, "tokens_out": 30962}, "analyzer.meanings": {"n_calls": 84, "usd": 0.0342051, "tokens_in": 110638, "tokens_out": 62098}}
+  }
+}

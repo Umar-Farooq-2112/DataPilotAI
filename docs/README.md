@@ -22,7 +22,7 @@ disagrees with a doc is a bug in the code, unless the doc is changed first.
 | `specs/` | Feature specs (`SPEC-0NN`), the template and the backlog |
 | `adr/` | Architecture decision records |
 | `runbooks/` | How to run, test and troubleshoot |
-| `research/` | Research upgrade plan, audit, primers, paper notes, results and handoff notes |
+| `research/` | Research upgrade plan, audit, primers, paper notes, results and handoff notes; see also the [cross-database generalization study](research/CROSS_DB_STUDY.md) |
 
 ## Rules for docs
 - Every doc starts with the front matter above: `status` (`draft`, `approved`, `implemented`),
