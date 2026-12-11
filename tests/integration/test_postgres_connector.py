@@ -614,6 +614,26 @@ async def test_insert_with_serial_key_previews_then_applies_without_conflict(
     assert result.affected_rows == 1
 
 
+async def test_insert_naming_run_time_computed_columns_applies_without_conflict(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    v = _validated(
+        "INSERT INTO public.serial_items (id, name, created_at) VALUES (DEFAULT, :n, now())",
+        {"n": "b"},
+    )
+    preview = await connector.preview_write(
+        v, max_preview_rows=10, statement_timeout_ms=5_000, rule_checker=None
+    )
+    result = await connector.apply_write(
+        v,
+        expected_key_set_hash=preview.key_set_hash,
+        statement_timeout_ms=5_000,
+        rule_checker=None,
+    )
+    assert result.affected_rows == 1
+
+
 async def test_insert_select_conflicts_when_its_source_rows_change(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:

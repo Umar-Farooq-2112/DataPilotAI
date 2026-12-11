@@ -145,6 +145,9 @@ being correct, scoped and visible, not from blocking features.
   preview's rolled-back `INSERT` consumes a sequence value, so today every `INSERT` into a table
   with a database-generated key conflicts forever. `UPDATE`/`DELETE` keep the primary-key-set
   fingerprint. The approval preview labels a database-generated key "assigned when applied".
+  For `INSERT ... VALUES`, a named column whose value is computed at run time in any row
+  (`DEFAULT`, `now()`, `gen_random_uuid()`, any expression other than a placeholder or a literal) is
+  left out of the fingerprint; unquoted column names are lower-cased as Postgres folds them.
 - **R12 (seeded write role).** `tools/seed/roles.sql`'s `dp_writer` gets `DELETE` on tables and
   `USAGE` on sequences (plus default privileges for future ones), so inserts with sequence defaults,
   delete tools, and undo of inserts all work on seeded databases. The connection test's

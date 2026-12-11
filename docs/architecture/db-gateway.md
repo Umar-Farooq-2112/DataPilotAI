@@ -132,7 +132,8 @@ Rows removed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` are not captured (t
 The preview/apply conflict check compares a fingerprint (`write_fingerprint`,
 `core/connectors/postgres/writes.py`). `UPDATE`/`DELETE` hash the set of primary keys; `INSERT` hashes
 the values of the columns the statement names, because the preview's rolled-back insert still consumes
-a sequence value (see ADR-021).
+a sequence value (see ADR-021). For `INSERT ... VALUES`, a named column computed at run time
+(`DEFAULT`, `now()`, `gen_random_uuid()`, ...) is left out, since it differs between preview and apply.
 
 ## See also
 `docs/architecture/security.md` (guardrail layers), `docs/architecture/secrets.md` (the secrets

@@ -22,12 +22,23 @@ For `INSERT` only, hash the values of the columns the statement itself names (it
 list; all columns if none). `UPDATE` and `DELETE` keep the primary-key-set fingerprint. The approval
 preview labels a generated key "assigned when applied".
 
+For `INSERT ... VALUES`, only the named columns whose value is a placeholder or a literal (optionally
+cast or negated) in every row are hashed. A named column given `DEFAULT`, `now()`/`CURRENT_TIMESTAMP`,
+`gen_random_uuid()` or any other expression differs between preview and apply, so hashing it would
+conflict forever. `INSERT ... SELECT` keeps every named column, because its values come from the
+source rows the check is meant to watch. Unquoted column names are lower-cased to match the keys
+Postgres returns.
+
 ## Consequences
 - Inserts into tables with sequence keys apply after one approval.
 - Still detected: an `INSERT ... SELECT` whose source rows changed between preview and apply, because
   the inserted values change.
 - Given up: a change in values the statement does not name (column defaults, generated columns,
-  triggers) between preview and apply is not detected.
+  triggers) between preview and apply is not detected, and neither is a change in a named column
+  computed at run time.
+- Still not handled: an `INSERT` whose named columns are all computed at run time, or one with no
+  column list that relies on a generated key, falls back to hashing every returned column and so
+  conflicts; name the columns explicitly to avoid it.
 
 ## Alternatives considered
 - **Keep primary-key hashing.** Broken for sequence keys, as above.

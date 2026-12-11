@@ -329,3 +329,26 @@ def test_update_assigning_a_primary_key_column_is_rejected(sql: str) -> None:
     assert exc.code == FORBIDDEN_STATEMENT
     assert "primary-key column" in exc.message
 
+
+def test_insert_columns_skip_values_computed_at_run_time() -> None:
+    v = _ok(
+        "INSERT INTO order_items (order_id, line_no, qty, note, created_at, ref, flag, neg) "
+        "VALUES (DEFAULT, :n, 3, NULL, now(), gen_random_uuid(), CURRENT_TIMESTAMP, -1)",
+        {"n": 1},
+    )
+    assert v.insert_columns == ("line_no", "qty", "note", "neg")
+
+
+def test_insert_columns_skip_a_column_computed_in_any_values_row() -> None:
+    v = _ok("INSERT INTO orders (order_id, status) VALUES (1, 'a'), (DEFAULT, 'b')")
+    assert v.insert_columns == ("status",)
+
+
+def test_insert_select_keeps_every_named_column() -> None:
+    v = _ok("INSERT INTO orders (order_id, status) SELECT order_id, 'copied' FROM order_items")
+    assert v.insert_columns == ("order_id", "status")
+
+
+def test_unquoted_insert_columns_are_lower_cased_and_quoted_ones_kept() -> None:
+    v = _ok('INSERT INTO orders (Order_Id, "Status") VALUES (:id, :s)', {"id": 1, "s": "x"})
+    assert v.insert_columns == ("order_id", "Status")

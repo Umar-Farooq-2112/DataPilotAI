@@ -548,10 +548,6 @@ def validate_write(
             f"SELECT * FROM {from_sql} {where_node.sql(dialect='postgres')}"
         )
 
-    insert_columns: tuple[str, ...] = ()
-    if isinstance(tree, exp.Insert) and isinstance(tree.this, exp.Schema):
-        insert_columns = tuple(c.name for c in tree.this.expressions)
-
     return ValidatedWriteSQL(
         normalized_sql=normalized_sql,
         statement_kind=kind,
@@ -559,7 +555,7 @@ def validate_write(
         pk_columns=pk_columns,
         params=bound_params,
         select_before_sql=select_before_sql,
-        insert_columns=insert_columns,
+        insert_columns=_insert_fingerprint_columns(tree),
     )
 
 
@@ -586,6 +582,38 @@ def _reject_undo_unsafe_write(tree: exp.Expression, pk_columns: tuple[str, ...])
                         f"UPDATE may not change primary-key column {_column_key(col.this)}",
                     )
 
+
+_RUN_TIME_STABLE = (
+    exp.Placeholder,
+    exp.Literal,
+    exp.Null,
+    exp.Boolean,
+    exp.Neg,
+    exp.Cast,
+    exp.DataType,
+    exp.Paren,
+)
+
+
+def _insert_fingerprint_columns(tree: exp.Expression) -> tuple[str, ...]:
+    """The columns an INSERT names whose values are the same at preview and at apply (SPEC-022
+    R11): every named column for `INSERT ... SELECT`; for `VALUES`, only the columns given a
+    placeholder or a literal in every row (not `DEFAULT`, `now()`, `gen_random_uuid()`, ...)."""
+    if not (isinstance(tree, exp.Insert) and isinstance(tree.this, exp.Schema)):
+        return ()
+    names = [_column_key(c) for c in tree.this.expressions]
+    source = tree.expression
+    if not isinstance(source, exp.Values):
+        return tuple(names)
+    rows = [row.expressions if isinstance(row, exp.Tuple) else [row] for row in source.expressions]
+    return tuple(
+        name
+        for i, name in enumerate(names)
+        if all(
+            i < len(row) and all(isinstance(n, _RUN_TIME_STABLE) for n in row[i].walk())
+            for row in rows
+        )
+    )
 
 
 def _parse_single_write_statement(sql_text: str, allow_delete: bool = False) -> exp.Expression:
