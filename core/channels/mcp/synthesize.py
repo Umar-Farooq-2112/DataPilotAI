@@ -19,6 +19,7 @@ connection's real schema and the caller's own scope ceiling - never a bare trust
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -107,6 +108,14 @@ class CandidateTool(BaseModel):
             where = ".".join(str(x) for x in first["loc"])
             return {**data, "steps": [], "steps_error": f"{where}: {first['msg']}"}
         return {**data, "steps": steps}
+
+    @field_validator("write_policy", mode="after")
+    @classmethod
+    def _coerce_write_policy(cls, value: str) -> str:
+        """The model sometimes puts free text ("read_only", a sentence) here; `ToolSpec` rejects it
+        with a pydantic error that surfaced as a 500 for the whole draft (found live, 8 of 78 prompts).
+        Anything that is not a valid policy becomes the safe default."""
+        return value if re.fullmatch(r"auto|always|auto_if_rows_under:\d+", value) else "always"
 
     @field_validator("params_schema", mode="before")
     @classmethod

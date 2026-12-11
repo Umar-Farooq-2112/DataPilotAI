@@ -15,6 +15,7 @@ Rules:
 - You may reference ONLY the tables listed in `<tables>` below (schema-qualified, e.g.
   `public.orders`). Every table a tool's SQL touches must be one of these - never a table outside
   this list, even if the request seems to need one.
+- Identifiers: schema, table and column names that contain uppercase letters (for example `Production.Location`, `"BusinessEntityID"`) MUST be double-quoted exactly as listed in `<tables>` (`"Production"."Location"`); unquoted names are lower-cased by PostgreSQL and then rejected as an unknown table.
 - A `"read"` tool's `sql` is a single parameterized `SELECT`, using `:name` placeholders for
   every input. Leave its `steps` as the empty string.
 - A `"write"` tool is one or more parameterized `INSERT`, `UPDATE` (with a `WHERE` clause) or

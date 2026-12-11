@@ -557,3 +557,12 @@ def test_v3_prompts_are_the_ones_loaded() -> None:
     for text in (first, repair):
         assert "Never refuse or return an empty list" in text
         assert "Never set or describe the tool's effects" not in text
+
+
+def test_free_text_write_policy_is_coerced_not_a_crash() -> None:
+    from core.channels.mcp.synthesize import CandidateTool
+
+    assert CandidateTool(name="t", write_policy="read_only").write_policy == "always"
+    assert CandidateTool(name="t", write_policy="auto").write_policy == "auto"
+    policy = CandidateTool(name="t", write_policy="auto_if_rows_under:50").write_policy
+    assert policy == "auto_if_rows_under:50"
