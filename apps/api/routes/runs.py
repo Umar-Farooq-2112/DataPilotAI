@@ -22,7 +22,6 @@ from core.engine import service as engine_service
 from core.engine.models import Run, Step, StepAttempt
 from core.engine.storage import get_payload
 from core.policy.approvals import list_approvals, reject_for_run_cancel
-from core.undo.service import UndoNotApplied, get_undo_plan
 
 router = APIRouter(tags=["runs"], dependencies=[Depends(require_admin)])
 
@@ -88,12 +87,6 @@ class ApprovalSummaryOut(BaseModel):
     status: str
 
 
-class UndoSummaryOut(BaseModel):
-    none: int
-    undone: int
-    conflict: int
-
-
 class StepOut(BaseModel):
     id: str
     parent_step_id: str | None
@@ -111,7 +104,6 @@ class StepOut(BaseModel):
     has_output: bool
     attempts: list[StepAttemptOut]
     approval: ApprovalSummaryOut | None = None
-    undo: UndoSummaryOut | None = None
 
     @classmethod
     def from_model(
@@ -120,7 +112,6 @@ class StepOut(BaseModel):
         attempts: list[StepAttempt],
         *,
         approval: ApprovalSummaryOut | None = None,
-        undo: UndoSummaryOut | None = None,
     ) -> StepOut:
         return cls(
             id=step.id,
@@ -139,7 +130,6 @@ class StepOut(BaseModel):
             has_output=step.output is not None or step.output_ref is not None,
             attempts=[StepAttemptOut.from_model(a) for a in attempts],
             approval=approval,
-            undo=undo,
         )
 
 
@@ -214,24 +204,14 @@ async def get_run_route(run_id: str, session: SessionDep) -> RunDetailOut:
     step_outs = []
     for step in steps:
         approval_summary = None
-        undo_summary = None
         match = approvals_by_step.get(step.id)
         if match is not None:
             approval_summary = ApprovalSummaryOut(id=match.id, status=match.status)
-        if step.node_type == "db_write":
-            try:
-                plan = await get_undo_plan(session, step.id)
-                undo_summary = UndoSummaryOut(
-                    none=plan.none, undone=plan.undone, conflict=plan.conflict
-                )
-            except UndoNotApplied:
-                undo_summary = None
         step_outs.append(
             StepOut.from_model(
                 step,
                 attempts_by_step.get(step.id, []),
                 approval=approval_summary,
-                undo=undo_summary,
             )
         )
 

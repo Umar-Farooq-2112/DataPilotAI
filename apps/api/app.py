@@ -29,7 +29,6 @@ from apps.api.routes import (
     runs,
     suggestions,
     system,
-    undo,
     workflows,
 )
 from apps.api.routes.system import APP_VERSION
@@ -66,7 +65,6 @@ def create_app() -> FastAPI:
     app.include_router(knowledge_map.router)
     app.include_router(suggestions.router)
     app.include_router(approvals.router)
-    app.include_router(undo.router)
     app.include_router(notification_channels.router)
     app.include_router(notifications.router)
     app.include_router(practice.router)

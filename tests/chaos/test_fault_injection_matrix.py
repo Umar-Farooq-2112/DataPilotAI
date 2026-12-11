@@ -5,7 +5,7 @@ testcontainers Postgres+Redis, no customer data) from "kill at a random point" i
 deliberately at this specific boundary".
 
 Boundary kinds, confirmed against the actual code (`core/engine/runner.py`, `core/engine/
-sideeffects.py`, `core/channels/mcp/webhooks.py`, `core/undo/service.py`) rather than assumed:
+sideeffects.py`, `core/channels/mcp/webhooks.py`) rather than assumed:
 
   (a) claimed-not-yet-effected  -- a worker has claimed the step and created its `step_attempts`
       row, but the node hasn't started any `ctx.side_effect` yet (`core/engine/runner.py`'s
@@ -21,9 +21,7 @@ sideeffects.py`, `core/channels/mcp/webhooks.py`, `core/undo/service.py`) rather
   (d) webhook-mid-delivery -- a worker has claimed a `tool_webhook_deliveries` row (`status=
       'delivering'`, `core/channels/mcp/webhooks.py`'s `claim_delivery`) and is mid-HTTP-call when
       it dies, before `deliver_one` can record the outcome.
-  (e) undo-mid-batch -- `core/undo/service.py`'s `apply_undo` dies between two of its per-entry
-      commits (its own docstring/comment already names the exact gap: the customer-row commit and
-      the `undo_log.undo_status` commit are not atomic with each other).
+  (An undo-mid-batch boundary (e) was removed with the undo feature, ADR-022.)
 
 Timing honesty (per the primer's own "name it, don't hide it" instruction): (a)-(d) are targeted
 by polling real engine state every 50ms and killing as soon as the target condition is observed
@@ -31,9 +29,7 @@ true in the database, not by a blind wall-clock interval like `test_chaos.py` --
 precise than pure timing, but still has up to one poll interval (50ms) of slop, and (b)/(c)/(d)
 widen their own true window with a deliberate delay (a test-only `delay_after_effect_seconds` on
 `_test_effect`, a slow-responding fake webhook receiver) so a 50ms poll can reliably land inside
-it. (e) has no equivalent state signal to poll (`apply_undo` exposes no "mid-batch" marker), so it
-falls back to `test_chaos.py`'s own original technique: a short fixed sleep after starting the
-subprocess, then a kill if it's still running -- a genuine timing guess, not a precise hit.
+it.
 
 Each boundary gets its own single worker process (not `test_chaos.py`'s pool of 4): running one
 worker at a time makes "kill the process holding this step/delivery/batch" unambiguous, at the
@@ -51,7 +47,6 @@ from __future__ import annotations
 
 import asyncio
 import http.server
-import json
 import os
 import signal
 import subprocess
@@ -61,7 +56,6 @@ import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
-import psycopg
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -611,228 +605,3 @@ def test_boundary_d_webhook_mid_delivery(
         "guarantee), but every one of them must carry the same Idempotency-Key, so a receiver "
         "that dedupes on it (industry-standard practice per the primer) processes it exactly once"
     )
-
-
-# ---- (e): undo mid-batch -------------------------------------------------------------------
-
-_UNDO_SUBPROCESS_SCRIPT = """
-import asyncio
-import sys
-
-import core.engine.models  # noqa: F401 (registers `steps`/`runs` for undo_log's own FK)
-from core.common.db import get_session_factory
-from core.common.secrets import get_secrets_store
-from core.common.tenancy import tenant_context
-from core.undo.service import apply_undo
-
-tenant_id, step_id, batch_size = sys.argv[1], sys.argv[2], int(sys.argv[3])
-
-async def _run():
-    with tenant_context(tenant_id):
-        await apply_undo(
-            get_session_factory(), get_secrets_store(), step_id=step_id, batch_size=batch_size
-        )
-
-asyncio.run(_run())
-"""
-
-ACCOUNT_COUNT = 20
-ORIGINAL_BALANCE = "100.00"
-APPLIED_BALANCE = "200.00"
-
-
-def test_boundary_e_undo_mid_batch(
-    containers: tuple[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    db_url, redis_url = containers
-    engine = create_engine(db_url)
-
-    tenants = Base.metadata.tables["tenants"]
-    projects = Base.metadata.tables["projects"]
-    connections = Base.metadata.tables["connections"]
-    runs_table = Base.metadata.tables["runs"]
-    steps_table = Base.metadata.tables["steps"]
-    undo_log = Base.metadata.tables["undo_log"]
-
-    tenant_id = new_id("ten")
-    project_id = new_id("prj")
-    connection_id = new_id("conn")
-    run_id = new_id("run")
-    step_id = new_id("stp")
-
-    # The stand-in "customer" table lives in the SAME throwaway Postgres container as the
-    # platform schema (same instance the engine itself uses) -- a separate demo table, never real
-    # customer data, exactly the scope this task's owner-delegated decision describes.
-    admin_dsn = db_url.replace("+psycopg", "")
-    admin_conn = psycopg.connect(admin_dsn)
-    with admin_conn.cursor() as cur:
-        cur.execute("CREATE TABLE fault_matrix_accounts (id integer PRIMARY KEY, balance numeric)")
-        for i in range(ACCOUNT_COUNT):
-            cur.execute(
-                "INSERT INTO fault_matrix_accounts (id, balance) VALUES (%s, %s)",
-                (i, ORIGINAL_BALANCE),
-            )
-    admin_conn.commit()
-
-    before_images: dict[int, dict[str, object]] = {}
-    after_images: dict[int, dict[str, object]] = {}
-    with admin_conn.cursor() as cur:
-        for i in range(ACCOUNT_COUNT):
-            cur.execute("SELECT id, balance FROM fault_matrix_accounts WHERE id = %s", (i,))
-            row = cur.fetchone()
-            assert row is not None
-            before_images[i] = {"id": row[0], "balance": str(row[1])}
-            cur.execute(
-                "UPDATE fault_matrix_accounts SET balance = %s WHERE id = %s", (APPLIED_BALANCE, i)
-            )
-            cur.execute("SELECT id, balance FROM fault_matrix_accounts WHERE id = %s", (i,))
-            row = cur.fetchone()
-            assert row is not None
-            after_images[i] = {"id": row[0], "balance": str(row[1])}
-    admin_conn.commit()
-    admin_conn.close()
-
-    settings_env = dict(os.environ)
-    settings_env.update(DEFAULT_ENV)
-    settings_env["DATABASE_URL"] = db_url
-    secrets_file = f"/tmp/datapilot-fault-matrix-undo-secret-{os.getpid()}.json"
-    settings_env["SECRETS_FILE"] = secrets_file
-    monkeypatch.setenv("SECRETS_FILE", secrets_file)
-    monkeypatch.setenv("DATABASE_URL", db_url)
-    monkeypatch.setenv("SECRETS_MASTER_KEY", DEFAULT_ENV["SECRETS_MASTER_KEY"])
-
-    get_settings.cache_clear()
-    get_secrets_store.cache_clear()
-    # Same container's own admin login, reused as both "read" and "write" -- there is no real
-    # customer database here, so there is no separate dp_reader/dp_writer role to create.
-    read_ref = f"secret://connections/{connection_id.lower()}/read"
-    write_ref = f"secret://connections/{connection_id.lower()}/write"
-    login_json = json.dumps({"username": "datapilot", "password": "datapilot"})
-    asyncio.run(get_secrets_store().put(read_ref, login_json))
-    asyncio.run(get_secrets_store().put(write_ref, login_json))
-
-    with engine.begin() as conn:
-        conn.execute(tenants.insert().values(id=tenant_id, name="FaultMatrixUndo"))
-        conn.execute(projects.insert().values(id=project_id, tenant_id=tenant_id, name="proj"))
-        conn.execute(
-            connections.insert().values(
-                id=connection_id,
-                tenant_id=tenant_id,
-                project_id=project_id,
-                name="demo",
-                engine="postgres",
-                # Must be the real, resolvable testcontainers host/port, not a placeholder -
-                # found live: `core.common.netguard.resolve_and_validate_host` (correctly)
-                # rejects an unresolvable hostname, so `apply_undo`'s connector could never
-                # actually reach back into this same container to write the real UPDATEs.
-                host=engine.url.host,
-                port=engine.url.port,
-                database="datapilot",
-                read_secret_ref=read_ref,
-                write_secret_ref=write_ref,
-            )
-        )
-        conn.execute(
-            runs_table.insert().values(
-                id=run_id,
-                tenant_id=tenant_id,
-                kind="tool",
-                mode="live",
-                trigger_type="manual",
-                status="succeeded",
-                definition={},
-                input={},
-            )
-        )
-        conn.execute(
-            steps_table.insert().values(
-                id=step_id,
-                tenant_id=tenant_id,
-                run_id=run_id,
-                node_id="db_write",
-                node_type="db_write",
-                attempt=1,
-                status="succeeded",
-            )
-        )
-        now = datetime.now(UTC)
-        for i in range(ACCOUNT_COUNT):
-            conn.execute(
-                undo_log.insert().values(
-                    id=new_id("und"),
-                    tenant_id=tenant_id,
-                    step_id=step_id,
-                    connection_id=connection_id,
-                    table_name="fault_matrix_accounts",
-                    primary_key={"id": i},
-                    before=before_images[i],
-                    after=after_images[i],
-                    applied_at=now,
-                    undo_status="none",
-                )
-            )
-
-    def _run_apply_undo_subprocess(batch_size: int) -> subprocess.Popen[bytes]:
-        return subprocess.Popen(
-            [sys.executable, "-c", _UNDO_SUBPROCESS_SCRIPT, tenant_id, step_id, str(batch_size)],
-            env=settings_env,
-        )
-
-    # Honest approximation (see module docstring): `apply_undo` exposes no mid-batch state signal
-    # to poll the way (a)-(d) do, so this is a genuine timing guess, not a targeted hit --
-    # the same category of limitation `test_chaos.py` itself accepts for its own random-interval
-    # kill. A fixed short delay after spawning the subprocess, confirmed still running just before
-    # the kill (so a too-fast run that already exited is recorded as a miss, not misreported).
-    first = _run_apply_undo_subprocess(1)
-    time.sleep(0.2)
-    landed = first.poll() is None
-    if landed:
-        first.send_signal(signal.SIGKILL)  # type: ignore[attr-defined]
-        first.wait(timeout=5)
-
-    # The retry: a fresh `apply_undo` call, modeling what the undo API route does on a client's
-    # retried request (undo is API-triggered, not worker-queued -- see `apps/api/routes/undo.py`
-    # -- so there is no automatic durable-queue retry here the way there is for steps/webhooks).
-    second = _run_apply_undo_subprocess(1)
-    second.wait(timeout=60)
-
-    # Undo fidelity: verify the ACTUAL database state, not just `undo_log.undo_status` -- the
-    # module's own documented shortcut (see `core/undo/service.py`'s comment on `apply_undo`)
-    # means a crash between its two per-entry commits can leave a correctly-restored row recorded
-    # as `'conflict'` rather than `'undone'`, so `undo_status` alone cannot be trusted as the
-    # fidelity check here.
-    verify_conn = psycopg.connect(admin_dsn)
-    with verify_conn.cursor() as cur:
-        cur.execute("SELECT id, balance FROM fault_matrix_accounts ORDER BY id")
-        final_rows = {row[0]: str(row[1]) for row in cur.fetchall()}
-    verify_conn.close()
-
-    mismatches = {
-        i: final_rows[i]
-        for i in range(ACCOUNT_COUNT)
-        if final_rows[i] != before_images[i]["balance"]
-    }
-    assert mismatches == {}, (
-        f"every account must be restored to its exact pre-image balance after the crash+retry, "
-        f"got mismatches: {mismatches}"
-    )
-
-    with engine.connect() as conn:
-        status_counts: dict[str, int] = dict(
-            conn.execute(
-                text(
-                    "SELECT undo_status, count(*) FROM undo_log WHERE step_id = :step_id "
-                    "GROUP BY undo_status"
-                ),
-                {"step_id": step_id},
-            ).all()
-        )
-    # No entry may be left unprocessed ("none") -- that would be a lost undo, the actual invariant
-    # this boundary protects. A real row may land as "conflict" due to the documented shortcut
-    # above even though it was correctly restored (checked above); that is a known, accepted
-    # limitation, not a test failure.
-    assert status_counts.get("none", 0) == 0, (
-        f"every undo_log entry must be processed (undone or conflict), none left as 'none': "
-        f"{status_counts}"
-    )
-    get_settings.cache_clear()

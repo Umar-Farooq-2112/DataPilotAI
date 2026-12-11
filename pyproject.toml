@@ -112,7 +112,7 @@ source_modules = ["core.common"]
 forbidden_modules = [
     "core.observability", "core.connectors", "core.db_gateway", "core.llm_gateway",
     "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
-    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.engine", "core.policy", "core.practice", "core.notifications",
     "core.channels",
 ]
 # core.common.registry (SPEC-002 R3) is the one deliberate exception: its entire job is to
@@ -151,7 +151,7 @@ type = "forbidden"
 source_modules = [
     "core.common", "core.observability", "core.connectors", "core.db_gateway",
     "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
-    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.engine", "core.policy", "core.practice", "core.notifications",
     "core.channels",
     "core.llm_gateway.types", "core.llm_gateway.errors", "core.llm_gateway.provider",
     "core.llm_gateway.registry", "core.llm_gateway.config", "core.llm_gateway.models",
@@ -169,7 +169,7 @@ type = "forbidden"
 source_modules = [
     "core.observability", "core.db_gateway", "core.llm_gateway",
     "core.analyzer", "core.builder", "core.workflows", "core.blocks", "core.triggers",
-    "core.engine", "core.policy", "core.undo", "core.practice", "core.notifications",
+    "core.engine", "core.policy", "core.practice", "core.notifications",
     "core.channels",
     "apps.api", "apps.worker", "apps.mcp",
 ]

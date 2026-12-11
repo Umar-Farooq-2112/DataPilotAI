@@ -1085,24 +1085,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/steps/{step_id}/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Undo Plan Route */
-        get: operations["get_undo_plan_route_v1_steps__step_id__undo_get"];
-        put?: never;
-        /** Undo Step Route */
-        post: operations["undo_step_route_v1_steps__step_id__undo_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/suggestions": {
         parameters: {
             query?: never;
@@ -2402,7 +2384,6 @@ export interface components {
             started_at: string | null;
             /** Status */
             status: string;
-            undo?: components["schemas"]["UndoSummaryOut"] | null;
         };
         /**
          * StepRef
@@ -2697,42 +2678,6 @@ export interface components {
             next_fire_at: string | null;
             /** Type */
             type: string;
-        };
-        /** UndoConfirmBody */
-        UndoConfirmBody: {
-            /** Confirm */
-            confirm: boolean;
-        };
-        /** UndoPlanOut */
-        UndoPlanOut: {
-            /** Conflict */
-            conflict: number;
-            /** None */
-            none: number;
-            /** Step Id */
-            step_id: string;
-            /** Total */
-            total: number;
-            /** Undone */
-            undone: number;
-        };
-        /** UndoResultOut */
-        UndoResultOut: {
-            /** Conflicts */
-            conflicts: {
-                [key: string]: unknown;
-            }[];
-            /** Undone */
-            undone: number;
-        };
-        /** UndoSummaryOut */
-        UndoSummaryOut: {
-            /** Conflict */
-            conflict: number;
-            /** None */
-            none: number;
-            /** Undone */
-            undone: number;
         };
         /** UnreadCountOut */
         UnreadCountOut: {
@@ -5197,72 +5142,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayloadOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_undo_plan_route_v1_steps__step_id__undo_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                step_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UndoPlanOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    undo_step_route_v1_steps__step_id__undo_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                step_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UndoConfirmBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UndoResultOut"];
                 };
             };
             /** @description Validation Error */

@@ -90,12 +90,11 @@ class Settings(BaseSettings):
     #: `false` restores pre-SPEC-018 behavior (analysis stays a manual, optional step).
     require_connection_analysis: bool = True
 
-    # core/policy, core/undo, core/connectors/postgres (SPEC-009 R13)
+    # core/policy, core/connectors/postgres (SPEC-009 R13)
     write_preview_max_rows: int = 1_000
     write_row_limit_approve: int = 1_000
     write_row_limit_block: int = 10_000
     approval_default_timeout_seconds: int = 7 * 86_400
-    undo_batch_size: int = 500
     #: when true, a policy decision of "approve" auto-applies immediately instead of pausing for
     #: a human - for a high-volume write workload (e.g. an e-commerce MCP integration) where a
     #: human reviewing every bulk update isn't viable. "block" decisions (DELETE/DDL, over the
