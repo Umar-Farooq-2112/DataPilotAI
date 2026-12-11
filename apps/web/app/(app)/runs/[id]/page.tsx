@@ -11,7 +11,6 @@ import {
   getStepPayload,
 } from "@/lib/api-client/runs";
 import { RunCostOut, getRunCost } from "@/lib/api-client/costs";
-import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
 import { Tabs } from "@/src/components/ui/Tabs";
 
 const ACTIVE_STATUSES = new Set(["queued", "running", "waiting_approval"]);
