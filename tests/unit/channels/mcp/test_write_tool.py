@@ -196,3 +196,11 @@ def test_single_statement_write_tool_gets_effects_too() -> None:
     assert r.effects.tables_written == ("public.orders",)
     assert not r.effects.multi_statement and not r.effects.multi_row
     assert r.effects.undo == "full"
+
+
+def test_unparseable_statement_is_a_clean_rejection() -> None:
+    steps = [_PARENT, WriteStep(sql="INSERT INTO (")]
+    with pytest.raises(SqlRejected) as e:
+        _run(steps, props=("status",))
+    assert e.value.code == "forbidden_statement"
+    assert e.value.message.startswith("statement 2:")

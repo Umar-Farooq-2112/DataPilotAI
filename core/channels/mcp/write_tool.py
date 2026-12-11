@@ -12,10 +12,16 @@ from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
 from core.channels.mcp.tool_spec import ToolEffects, WriteStep
 from core.connectors.base import TableSnapshot, ValidatedWriteSQL
-from core.db_gateway.validator import PARAMETER_MISMATCH, SqlRejected, validate_write
+from core.db_gateway.validator import (
+    FORBIDDEN_STATEMENT,
+    PARAMETER_MISMATCH,
+    SqlRejected,
+    validate_write,
+)
 
 INVALID_STEP_REFERENCE = "invalid_step_reference"
 TOO_MANY_STEPS = "too_many_steps"
@@ -77,7 +83,12 @@ def validate_write_tool(
                     f"{validated[ref.step - 1].table}",
                 )
         try:
-            names = placeholders(stmt.sql)
+            try:
+                names = placeholders(stmt.sql)
+            except ParseError as exc:
+                raise SqlRejected(
+                    FORBIDDEN_STATEMENT, f"the statement does not parse as SQL: {exc}"
+                ) from None
             unknown = names - props - stmt.refs.keys()
             if unknown:
                 raise SqlRejected(
