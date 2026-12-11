@@ -37,8 +37,17 @@ from core.connectors.base import ValidatedWriteSQL, WritePreview
 from core.engine.errors import PolicyBlocked
 from core.policy.rules import MCP_WRITE_RULES
 
-APPROVAL_PATTERN = r"^(always|auto_if_rows_under:\d+)$"
+APPROVAL_PATTERN = r"^(auto|always|auto_if_rows_under:\d+)$"
 MAX_CONFLICT_RETRIES = 3
+
+
+class ParamRef(BaseModel):
+    """A param filled from the single row an earlier statement wrote (SPEC-022 R6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    node: str
+    column: str
 
 
 class McpWriteConfig(BaseModel):
@@ -47,6 +56,7 @@ class McpWriteConfig(BaseModel):
     sql: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
     allowed_tables: tuple[str, ...] = Field(default_factory=tuple)
+    param_refs: dict[str, ParamRef] = Field(default_factory=dict)
     approval: str = Field(default="always", pattern=APPROVAL_PATTERN)
 
     @field_validator("approval")
@@ -54,8 +64,8 @@ class McpWriteConfig(BaseModel):
     def _check_rows_under_range(cls, value: str) -> str:
         if value.startswith("auto_if_rows_under:"):
             n = int(value.split(":", 1)[1])
-            if not (1 <= n <= 10):
-                raise ValueError("auto_if_rows_under:N requires N between 1 and 10")
+            if n < 1:
+                raise ValueError("auto_if_rows_under:N requires N >= 1")
         return value
 
 
@@ -64,6 +74,7 @@ class McpWriteOutput(BaseModel):
 
     affected_rows: int
     undo_ref: str | None = None
+    written_keys: list[dict[str, Any]] = Field(default_factory=list)
 
 
 NODE_SPEC = register_node(
@@ -73,7 +84,10 @@ NODE_SPEC = register_node(
         version=1,
         category="data",
         display_name="MCP write tool",
-        description="Runs one MCP write tool's UPDATE or INSERT, scoped to the endpoint's tables.",
+        description=(
+            "Runs one MCP write tool statement (INSERT, UPDATE or DELETE), "
+            "scoped to the endpoint's tables."
+        ),
         side_effects="writes_database",
         config_model=McpWriteConfig,
         output_model=McpWriteOutput,
@@ -116,6 +130,21 @@ def _fingerprint(validated: ValidatedWriteSQL, preview: WritePreview) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _resolve_params(config: McpWriteConfig, inputs: dict[str, Any]) -> dict[str, Any]:
+    """Merge each ref's value from the earlier node's single written row; fail closed otherwise."""
+    params = dict(config.params)
+    for name, ref in config.param_refs.items():
+        keys = (inputs.get(ref.node) or {}).get("written_keys") or []
+        if len(keys) != 1 or ref.column not in keys[0]:
+            raise PolicyBlocked(
+                f"parameter {name!r} needs exactly one row with {ref.column!r} written by "
+                f"{ref.node!r}, found {len(keys)}",
+                code="ambiguous_step_reference",
+            )
+        params[name] = keys[0][ref.column]
+    return params
+
+
 class McpWriteBlock:
     type = "mcp_write"
     version = 1
@@ -127,7 +156,7 @@ class McpWriteBlock:
         if ctx.signal is None:
             proposal = await ctx.db.propose_write(
                 config.sql,
-                config.params,
+                _resolve_params(config, inputs),
                 node_approval_mode=config.approval,
                 allowed_tables=frozenset(config.allowed_tables),
                 rules=MCP_WRITE_RULES,
@@ -229,8 +258,12 @@ class McpWriteBlock:
                 ctx, config, validated, new_preview, approval_id=approval_id, attempt=attempt + 1
             )
 
+        written = await ctx.db.written_keys()
+        affected = result["affected_rows"]
         output = McpWriteOutput(
-            affected_rows=result["affected_rows"], undo_ref=result.get("undo_step_id")
+            affected_rows=len(written) if affected is None else affected,
+            undo_ref=result.get("undo_step_id"),
+            written_keys=written,
         )
         return StepResult(output=output.model_dump())
 

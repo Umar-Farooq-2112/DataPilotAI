@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from core.blocks.mcp_write import McpWriteBlock, McpWriteConfig
+from core.blocks.mcp_write import McpWriteBlock, McpWriteConfig, ParamRef
 from core.connectors.base import RowDiff, ValidatedWriteSQL, WritePreview
 from core.engine.errors import PolicyBlocked, StepSuspended
 from core.policy.models import Decision, Reason
@@ -62,6 +62,9 @@ class FakeWriteDb:
     seen_allowed_tables: frozenset[str] | None = None
     seen_rules: tuple[Any, ...] | None = None
     seen_allow_delete: bool = False
+    seen_params: dict[str, Any] | None = None
+    written: list[dict[str, Any]] = field(default_factory=list)
+    propose_calls: int = 0
 
     async def propose_write(
         self,
@@ -77,6 +80,8 @@ class FakeWriteDb:
         self.seen_allowed_tables = allowed_tables
         self.seen_rules = rules
         self.seen_allow_delete = allow_delete
+        self.seen_params = params
+        self.propose_calls += 1
         return self.proposal
 
     async def create_write_approval(self, *, proposal: Any, timeout_seconds: int) -> FakeApproval:
@@ -131,6 +136,9 @@ class FakeWriteDb:
     ) -> Decision:
         assert self.reevaluate_decision is not None
         return self.reevaluate_decision
+
+    async def written_keys(self) -> list[dict[str, Any]]:
+        return self.written
 
     async def mark_approval_superseded(self, approval_id: str) -> None:
         self.superseded.append(approval_id)
@@ -253,3 +261,64 @@ async def test_resume_after_approve_applies_the_write() -> None:
     ctx = FakeCtx(db=db, signal={"decision": "approve", "approval_id": "apr_1"})
     result = await McpWriteBlock().run(ctx, _config(), {})
     assert result.output["affected_rows"] == 2
+
+
+def _allow_db(**kw: Any) -> FakeWriteDb:
+    return FakeWriteDb(
+        proposal=_Proposal(
+            decision=Decision(result="allow"), validated=_validated(), preview=_preview()
+        ),
+        apply_result={"affected_rows": 1, "undo_step_id": "s"},
+        **kw,
+    )
+
+
+def _ref_config() -> McpWriteConfig:
+    return _config(
+        param_refs={"order_id": ParamRef(node="write_1", column="id")}, params={"qty": 2}
+    )
+
+
+async def test_ref_is_resolved_from_the_earlier_nodes_single_written_row() -> None:
+    db = _allow_db(written=[{"id": 9}])
+    await McpWriteBlock().run(
+        FakeCtx(db=db), _ref_config(), {"write_1": {"written_keys": [{"id": 41}]}}
+    )
+    assert db.seen_params == {"qty": 2, "order_id": 41}
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {"write_1": {"written_keys": [{"id": 1}, {"id": 2}]}},
+        {"write_1": {"written_keys": []}},
+        {"write_1": {"written_keys": [{"other": 1}]}},
+        {},
+    ],
+)
+async def test_ambiguous_ref_fails_closed(inputs: dict[str, Any]) -> None:
+    db = _allow_db()
+    with pytest.raises(PolicyBlocked) as e:
+        await McpWriteBlock().run(FakeCtx(db=db), _ref_config(), inputs)
+    assert e.value.code == "ambiguous_step_reference"
+    assert db.propose_calls == 0
+
+
+async def test_output_includes_written_keys_and_reconciled_row_count() -> None:
+    db = FakeWriteDb(
+        proposal=_Proposal(
+            decision=Decision(result="allow"), validated=_validated(), preview=_preview()
+        ),
+        apply_result={"affected_rows": None, "undo_step_id": "s"},
+        written=[{"id": 7}],
+    )
+    out = (await McpWriteBlock().run(FakeCtx(db=db), _config(), {})).output
+    assert out["written_keys"] == [{"id": 7}]
+    assert out["affected_rows"] == 1
+
+
+async def test_auto_policy_and_large_n_are_accepted() -> None:
+    _config(approval="auto")
+    _config(approval="auto_if_rows_under:500")
+    with pytest.raises(ValueError):
+        _config(approval="auto_if_rows_under:0")
