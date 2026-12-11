@@ -81,6 +81,21 @@ class WriteProposal:
     preview: WritePreview
 
 
+def write_approval_action(proposal: WriteProposal) -> dict[str, Any]:
+    v = proposal.validated
+    return {
+        "kind": "db_write",
+        "sql": v.normalized_sql,
+        "statement_kind": v.statement_kind,
+        "table": v.table,
+        "pk_columns": list(v.pk_columns),
+        "insert_columns": list(v.insert_columns),
+        "params": v.params,
+        "select_before_sql": v.select_before_sql,
+        "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
+    }
+
+
 @dataclass
 class EngineDbContext:
     """Bound to one run's connection for the duration of a `db_read`/`db_write` step.
@@ -213,7 +228,8 @@ class EngineDbContext:
         *,
         node_approval_mode: str,
         allowed_tables: frozenset[str] | None = None,
-        extra_rules: Sequence[PolicyRule] = (),
+        rules: Sequence[PolicyRule] | None = None,
+        allow_delete: bool = False,
     ) -> WriteProposal:
         """R1 (validate) + R3 (preview, rolled back) + R4 (confirmed rules) + R2 (policy).
 
@@ -222,8 +238,8 @@ class EngineDbContext:
         of the connection's full schema - the MCP write path (`core/blocks/mcp_write.py`) passes
         the calling endpoint's table scope here so an MCP write tool can never reach a table
         outside the endpoint, even one the connection's write login could otherwise reach.
-        `extra_rules` (SPEC-013 R7): additional `PolicyRule`s run alongside `DEFAULT_RULES` for
-        this one proposal (e.g. `McpWritePolicy`), without changing `DEFAULT_RULES` itself.
+        `rules` (SPEC-022 R8): the rule set for this proposal (`None` -> `DEFAULT_RULES`; the MCP
+        path passes `MCP_WRITE_RULES`). `allow_delete` lets the validator accept DELETE (MCP only).
         """
         if self.connection is None:
             raise PolicyBlocked("no connection configured for this run", code="no_connection")
@@ -246,7 +262,11 @@ class EngineDbContext:
 
         try:
             validated = validate_write(
-                sql, writable_tables=writable_tables, readable_tables=readable_tables, params=params
+                sql,
+                writable_tables=writable_tables,
+                readable_tables=readable_tables,
+                params=params,
+                allow_delete=allow_delete,
             )
         except SqlRejected as exc:
             raise PolicyBlocked(exc.message, code=exc.code) from exc
@@ -262,7 +282,7 @@ class EngineDbContext:
                 rule_checker=rule_checker,
             )
         except WriteSupportError as exc:
-            raise PolicyBlocked(str(exc), code="write_support") from exc
+            raise PolicyBlocked(str(exc), code=exc.code) from exc
 
         action = ProposedAction(
             kind="db_write",
@@ -284,27 +304,29 @@ class EngineDbContext:
             settings={
                 "write_row_limit_approve": self.settings.write_row_limit_approve,
                 "write_row_limit_block": self.settings.write_row_limit_block,
+                "mcp_write_row_limit": self.settings.mcp_write_row_limit,
             },
         )
-        rules = DEFAULT_RULES + tuple(extra_rules) if extra_rules else DEFAULT_RULES
-        decision = await evaluate_all(action, policy_ctx, rules=rules)
+        decision = await evaluate_all(
+            action, policy_ctx, rules=DEFAULT_RULES if rules is None else rules
+        )
         decision = apply_auto_apply_writes_override(decision, self.settings.auto_apply_writes)
         return WriteProposal(decision=decision, validated=validated, preview=preview)
+
+    async def written_keys(self) -> list[dict[str, Any]]:
+        """SPEC-022 R7: primary keys of the rows this step wrote, in write order."""
+        result = await self.session.execute(
+            tenant_select(UndoLogEntry)
+            .where(UndoLogEntry.step_id == self.step_id)
+            .order_by(UndoLogEntry.id)
+        )
+        return [e.primary_key for e in result.scalars().all()]
 
     async def create_auto_write_approval(self, *, proposal: WriteProposal) -> Approval:
         """SPEC-012 R6: practice mode never waits for a human; the `approvals` row is created
         already `approved`, `decided_by='system:practice'`, so the report can still say "this
         would have required approval" (R7)."""
-        action = {
-            "kind": "db_write",
-            "sql": proposal.validated.normalized_sql,
-            "statement_kind": proposal.validated.statement_kind,
-            "table": proposal.validated.table,
-            "pk_columns": list(proposal.validated.pk_columns),
-            "params": proposal.validated.params,
-            "select_before_sql": proposal.validated.select_before_sql,
-            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
-        }
+        action = write_approval_action(proposal)
         return await _create_auto_approval_row(
             self.session,
             run_id=self.run_id,
@@ -373,16 +395,7 @@ class EngineDbContext:
     async def create_write_approval(
         self, *, proposal: WriteProposal, timeout_seconds: int
     ) -> Approval:
-        action = {
-            "kind": "db_write",
-            "sql": proposal.validated.normalized_sql,
-            "statement_kind": proposal.validated.statement_kind,
-            "table": proposal.validated.table,
-            "pk_columns": list(proposal.validated.pk_columns),
-            "params": proposal.validated.params,
-            "select_before_sql": proposal.validated.select_before_sql,
-            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
-        }
+        action = write_approval_action(proposal)
         return await _create_approval_row(
             self.session,
             run_id=self.run_id,
@@ -404,7 +417,7 @@ class EngineDbContext:
         preview: WritePreview,
         *,
         node_approval_mode: str,
-        extra_rules: Sequence[PolicyRule] = (),
+        rules: Sequence[PolicyRule] | None = None,
     ) -> Decision:
         """R6.2: re-runs the policy decision against a fresh preview (the affected rows changed
         between the original preview and apply)."""
@@ -425,10 +438,12 @@ class EngineDbContext:
             settings={
                 "write_row_limit_approve": self.settings.write_row_limit_approve,
                 "write_row_limit_block": self.settings.write_row_limit_block,
+                "mcp_write_row_limit": self.settings.mcp_write_row_limit,
             },
         )
-        rules = DEFAULT_RULES + tuple(extra_rules) if extra_rules else DEFAULT_RULES
-        return await evaluate_all(action, policy_ctx, rules=rules)
+        return await evaluate_all(
+            action, policy_ctx, rules=DEFAULT_RULES if rules is None else rules
+        )
 
     async def create_manual_approval(self, *, message: str, timeout_seconds: int) -> Approval:
         """The `approval` node (R5/R9): no SQL, no preview, just a yes/no for a person."""
@@ -451,6 +466,7 @@ class EngineDbContext:
             pk_columns=tuple(action["pk_columns"]),
             params=action["params"],
             select_before_sql=action.get("select_before_sql"),
+            insert_columns=tuple(action.get("insert_columns", ())),
         )
         preview = WritePreview.model_validate(approval.preview)
         return validated, preview
@@ -606,4 +622,4 @@ class EngineDbContext:
         return Done(result)
 
 
-__all__ = ["EngineDbContext", "WriteProposal"]
+__all__ = ["EngineDbContext", "WriteProposal", "write_approval_action"]

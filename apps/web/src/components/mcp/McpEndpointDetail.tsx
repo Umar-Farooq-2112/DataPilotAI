@@ -52,6 +52,14 @@ import {
   type DeletionDraft,
   type ToolDraft,
 } from "./ToolDraftReview";
+import {
+  DeleteAcknowledgement,
+  ToolEffectBadges,
+  ToolStatements,
+  deletesData,
+  isMultiStatement,
+  stepsForSave,
+} from "./ToolEffects";
 import { WebhookConfigDialog } from "./WebhookConfigDialog";
 
 function toolOutToToolIn(tool: ToolOut, overrides: Partial<ToolIn> = {}): ToolIn {
@@ -63,6 +71,7 @@ function toolOutToToolIn(tool: ToolOut, overrides: Partial<ToolIn> = {}): ToolIn
     columns: tool.columns,
     write_policy: tool.write_policy,
     kind: tool.kind as "read" | "write",
+    ...stepsForSave(tool),
     ...overrides,
   };
 }
@@ -113,13 +122,16 @@ function ToolCard({
   tool: ToolOut;
   onToggle: (name: string, enabled: boolean) => void;
   onDescriptionChange: (name: string, description: string) => void;
-  onSqlSave: (tool: ToolOut, sql: string) => void;
+  onSqlSave: (tool: ToolOut, sql: string, acknowledgeDelete: boolean) => void;
   onTest: (name: string) => void;
   onOpenWebhook: (name: string) => void;
 }) {
   const [description, setDescription] = useState(tool.description);
   const [editingSql, setEditingSql] = useState(false);
   const [sqlDraft, setSqlDraft] = useState(tool.sql);
+  const [deleteAck, setDeleteAck] = useState(false);
+  const needsDeleteAck =
+    !!tool.effects?.kinds.includes("delete") || /^\s*delete\b/i.test(sqlDraft);
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
@@ -127,6 +139,7 @@ function ToolCard({
           <div className="flex flex-wrap items-center gap-2">
             <code className="text-sm font-semibold text-foreground">{tool.name}</code>
             <Badge tone={tool.kind === "write" ? "primary" : "neutral"}>{tool.kind}</Badge>
+            <ToolEffectBadges effects={tool.effects} />
             {tool.warnings && tool.warnings.length > 0 ? (
               <Badge tone="warning">{tool.warnings.length} warning{tool.warnings.length > 1 ? "s" : ""}</Badge>
             ) : null}
@@ -184,6 +197,12 @@ function ToolCard({
         </div>
       ) : null}
 
+      {isMultiStatement(tool) ? (
+        <div className="mt-3">
+          <ToolStatements steps={tool.steps!} />
+        </div>
+      ) : null}
+
       <div className="mt-3">
         {editingSql ? (
           <div className="space-y-2">
@@ -192,12 +211,16 @@ function ToolCard({
               onChange={(e) => setSqlDraft(e.target.value)}
               className="min-h-24 font-mono text-xs"
             />
+            {needsDeleteAck ? (
+              <DeleteAcknowledgement checked={deleteAck} onChange={setDeleteAck} />
+            ) : null}
             <div className="flex gap-2">
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => {
                   setSqlDraft(tool.sql);
+                  setDeleteAck(false);
                   setEditingSql(false);
                 }}
               >
@@ -205,8 +228,10 @@ function ToolCard({
               </Button>
               <Button
                 size="sm"
+                disabled={needsDeleteAck && !deleteAck}
                 onClick={() => {
-                  onSqlSave(tool, sqlDraft);
+                  onSqlSave(tool, sqlDraft, needsDeleteAck && deleteAck);
+                  setDeleteAck(false);
                   setEditingSql(false);
                 }}
               >
@@ -216,9 +241,11 @@ function ToolCard({
           </div>
         ) : (
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEditingSql(true)}>
-              Edit SQL
-            </Button>
+            {isMultiStatement(tool) ? null : (
+              <Button size="sm" variant="secondary" onClick={() => setEditingSql(true)}>
+                Edit SQL
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={() => onTest(tool.name)}>
               Try this tool
             </Button>
@@ -276,6 +303,7 @@ export function McpEndpointDetail({ id }: { id: string }) {
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [draftFailed, setDraftFailed] = useState<McpDraftToolFailure[]>([]);
   const [applyingDraft, setApplyingDraft] = useState(false);
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
 
   //: `null` = closed, `"endpoint"` = the endpoint-level webhook dialog, otherwise a tool name.
   const [webhookDialogFor, setWebhookDialogFor] = useState<string | null>(null);
@@ -297,8 +325,11 @@ export function McpEndpointDetail({ id }: { id: string }) {
     }
   }
 
-  function handleSqlSave(tool: ToolOut, sql: string) {
-    handlePatch({ tools: [toolOutToToolIn(tool, { sql })] });
+  function handleSqlSave(tool: ToolOut, sql: string, acknowledgeDelete: boolean) {
+    handlePatch({
+      tools: [toolOutToToolIn(tool, { sql })],
+      ...(acknowledgeDelete ? { acknowledge_delete_tools: true } : {}),
+    });
   }
 
   async function handleDraftWithPrompt(connectionId: string) {
@@ -324,6 +355,8 @@ export function McpEndpointDetail({ id }: { id: string }) {
     }
   }
 
+  const draftNeedsDeleteAck = deletesData((draftTools ?? []).filter((t) => t.included));
+
   async function handleApplyDraft() {
     if (!draftTools) return;
     setApplyingDraft(true);
@@ -331,12 +364,17 @@ export function McpEndpointDetail({ id }: { id: string }) {
     try {
       const tools = draftTools.filter((t) => t.included).map((t) => toolOutToToolIn(t));
       const remove_tools = draftDeletions.filter((d) => d.included).map((d) => d.name);
-      await patchMcpEndpoint(id, { tools, ...(remove_tools.length > 0 ? { remove_tools } : {}) });
+      await patchMcpEndpoint(id, {
+        tools,
+        ...(remove_tools.length > 0 ? { remove_tools } : {}),
+        ...(draftNeedsDeleteAck && deleteAcknowledged ? { acknowledge_delete_tools: true } : {}),
+      });
       invalidate();
       setDraftTools(null);
       setDraftDeletions([]);
       setDraftMessage(null);
       setDraftFailed([]);
+      setDeleteAcknowledged(false);
       setEditPrompt("");
       setPromptEditorOpen(false);
     } catch (err) {
@@ -566,8 +604,17 @@ export function McpEndpointDetail({ id }: { id: string }) {
                 message={draftMessage ?? undefined}
                 failed={draftFailed}
               />
+              {draftNeedsDeleteAck ? (
+                <DeleteAcknowledgement
+                  checked={deleteAcknowledged}
+                  onChange={setDeleteAcknowledged}
+                />
+              ) : null}
               {draftTools.length > 0 || draftDeletions.length > 0 ? (
-                <Button disabled={applyingDraft} onClick={handleApplyDraft}>
+                <Button
+                  disabled={applyingDraft || (draftNeedsDeleteAck && !deleteAcknowledged)}
+                  onClick={handleApplyDraft}
+                >
                   {applyingDraft ? "Applying..." : "Apply changes"}
                 </Button>
               ) : null}
@@ -724,6 +771,12 @@ export function McpEndpointDetail({ id }: { id: string }) {
                 rowKey={(entry) => String(entry.i)}
               />
             ) : null}
+            {testResult.steps?.map((step) => (
+              <p key={step.index} className="text-xs text-foreground">
+                Statement {step.index}: {step.status}
+                {step.affected_rows != null ? `, ${step.affected_rows} row(s) affected` : ""}
+              </p>
+            ))}
             {testResult.affected_rows != null ? (
               <p className="text-xs text-foreground">Affected rows: {testResult.affected_rows}</p>
             ) : null}

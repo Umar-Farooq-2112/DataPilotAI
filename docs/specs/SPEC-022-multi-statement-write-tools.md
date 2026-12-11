@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 owner: core/channels/mcp
 last_reviewed: 2026-12-11
 purpose: MCP write tools that run several INSERT/UPDATE/DELETE statements in sequence, pass a generated key from one statement to the next, and carry code-computed effect flags instead of hard limits.
 ---
 # SPEC-022: Multi-statement write tools, DELETE support, effect flags
 
-**Status:** approved (owner, 2026-12-11)
+**Status:** implemented (2026-12-11)
 **Depends on:** SPEC-013 (MCP channel), SPEC-017 (prompt-driven MCP tools), SPEC-009 (policy,
 approvals, undo), SPEC-007 (durable engine), SPEC-005 (connections, schema snapshot), SPEC-001
 (seeded database roles)
@@ -17,7 +17,10 @@ prompt files, one new shared validation helper), `core/blocks/mcp_write.py`, `co
 `connector.py`/`writes.py` DELETE preview/apply and the INSERT conflict fingerprint),
 `core/policy/rules.py` (row cap becomes optional), `core/undo/service.py`, `core/common/settings.py`,
 `tools/seed/roles.sql`, `apps/api/routes/mcp_endpoints.py`, `apps/mcp/dispatch.py`, `apps/web`
-(MCP endpoint detail page, create/draft wizard, test-call panel)
+(MCP endpoint detail page, create/draft wizard, test-call panel),
+`apps/api/routes/runs.py`, `apps/api/routes/approvals.py`, `apps/api/routes/undo.py`,
+`apps/api/deps.py`, `apps/web/src/lib/nav.ts`,
+`core/policy/rule_checks.py`
 
 ## Goal
 Real tasks need more than one write ("create an order, then its line items"; "delete a customer's
@@ -122,12 +125,12 @@ being correct, scoped and visible, not from blocking features.
   a crash (whose result has `affected_rows: None`; the step then reports `len(written_keys)`).
 - **R8 (approval and limits are the owner's choice).** `write_policy` accepts `auto` (no approval)
   in addition to `always` and `auto_if_rows_under:N`; `N`'s upper bound of 10 is removed (any
-  positive integer). `McpWritePolicy`'s cap at `WRITE_ROW_LIMIT_APPROVE` becomes optional: it
+  positive integer). MCP writes also do not get SPEC-009's platform `RowLimit` rule (approve above `WRITE_ROW_LIMIT_APPROVE`, block above `WRITE_ROW_LIMIT_BLOCK`); `DEFAULT_RULES` for agent workflows keep it. `McpWritePolicy`'s cap at `WRITE_ROW_LIMIT_APPROVE` becomes optional: it
   applies only when the new setting `MCP_WRITE_ROW_LIMIT` is set (unset by default = no cap).
   Endpoint creation with any deleting tool requires `acknowledge_delete_tools: true` (alongside the
   existing `acknowledge_write_tools`).
 - **R9 (results).** For a multi-statement tool the result (`WriteToolResult`, `ToolCallOutcome`,
-  `get_write_status`, API `test-call`, MCP `tools/call`) adds `steps: [{index, node_id, status,
+  `get_write_status`, API `test-call`, MCP tools/call) adds `steps: [{index, node_id, status,
   affected_rows}]` and reports `affected_rows` as the total over applied statements.
   `pending_approval` says "statement k of N awaits approval"; a stopped run says which statement
   stopped it and that statements 1..k-1 were applied and not rolled back. Single-statement results
@@ -145,6 +148,9 @@ being correct, scoped and visible, not from blocking features.
   preview's rolled-back `INSERT` consumes a sequence value, so today every `INSERT` into a table
   with a database-generated key conflicts forever. `UPDATE`/`DELETE` keep the primary-key-set
   fingerprint. The approval preview labels a database-generated key "assigned when applied".
+  For `INSERT ... VALUES`, a named column whose value is computed at run time in any row
+  (`DEFAULT`, `now()`, `gen_random_uuid()`, any expression other than a placeholder or a literal) is
+  left out of the fingerprint; unquoted column names are lower-cased as Postgres folds them.
 - **R12 (seeded write role).** `tools/seed/roles.sql`'s `dp_writer` gets `DELETE` on tables and
   `USAGE` on sequences (plus default privileges for future ones), so inserts with sequence defaults,
   delete tools, and undo of inserts all work on seeded databases. The connection test's
@@ -153,10 +159,15 @@ being correct, scoped and visible, not from blocking features.
 - **R13 (out-of-order undo fails safely).** A foreign-key violation raised by an undo statement
   (for example undoing a parent insert while a later step's child row still references it) rolls
   back that statement and records the entry as `conflict` with "still referenced by other rows -
-  undo the later steps first", instead of the undo API failing with a 500 mid-batch.
+  undo the later steps first", instead of the undo API failing with a 500 mid-batch. Undo is also
+  refused (409 `undo_order`) while a later step of the same run still has un-undone writes, which
+  covers cascading foreign keys that would otherwise silently remove later steps' rows (known
+  limitation: a later step whose undo ended as `conflict` does not block).
 - **R14 (existing guardrails unchanged).** Parameter binding, table scope, forbidden statements
   (DDL, `TRUNCATE`, data-modifying CTEs), confirmed-rule checks, preview/conflict re-check,
-  exactly-once apply and undo logging apply to every statement.
+  exactly-once apply and undo logging apply to every statement. `INSERT ... ON CONFLICT` and an
+  `UPDATE` that assigns a primary-key column are rejected (`forbidden_statement`): undo could not
+  restore the row they overwrite, and would delete a row that existed before the write.
 
 ## Contracts
 - **API:** `POST /v1/mcp-endpoints`, `PATCH /v1/mcp-endpoints/{id}`, `POST /v1/mcp-endpoints/
@@ -209,7 +220,7 @@ being correct, scoped and visible, not from blocking features.
 14. A seeded `dp_writer` can insert into a table with a `serial` key and delete rows (R12).
 15. **End to end, live:** on the running docker-compose stack, against a real Postgres database
     whose write login has the R12 grants, through the actual MCP Streamable HTTP endpoint
-    (`tools/call`): AC3, AC4, AC6, AC7, AC8 and a cascading delete (flagged `undo: partial`,
+    (the MCP tools/call method): AC3, AC4, AC6, AC7, AC8 and a cascading delete (flagged `undo: partial`,
     cascaded rows really removed) hold, verified by querying the customer database directly.
 
 ## Out of scope
@@ -237,7 +248,7 @@ being correct, scoped and visible, not from blocking features.
 
 ## Docs to update
 - `docs/api/endpoints/mcp.md` (tool `steps`/`effects`, `write_policy: auto`,
-  `acknowledge_delete_tools`, test-call/`tools/call` `steps`, `ambiguous_step_reference`).
+  `acknowledge_delete_tools`, test-call/MCP tools/call `steps`, `ambiguous_step_reference`).
 - `docs/workflow/nodes/mcp_write.md` (`make docs-nodes`).
 - `docs/architecture/db-gateway.md` (DELETE in the write path, INSERT fingerprint).
 - `docs/adr/ADR-020-sequential-multi-statement-write-tools.md` (new: sequential non-atomic
@@ -254,3 +265,34 @@ being correct, scoped and visible, not from blocking features.
 
 ## Open questions
 None.
+
+## Implemented
+Date: 2026-12-11. Branch `spec-022-multi-statement-writes`, commits `6ecb1ef..e1a21f6` (plus the
+commit adding the live check). Live-check fixes found by the first run: `687d8bf` (undo refuses with
+409 `undo_order` while a later step has un-undone writes, covers `ON DELETE CASCADE`), `b42aa7d`
+(runs and approvals reachable in `MCP_ONLY_MODE`), `e1a21f6` (blocked write results carry
+`error_code`).
+
+Commands run (docker-compose stack, `.env` unchanged, `MCP_ONLY_MODE=true`):
+```
+docker compose --env-file .env -f deploy/docker-compose.yml build api worker mcp web
+docker compose --env-file .env -f deploy/docker-compose.yml up -d api worker mcp web
+uv run python -m tools.e2e.spec022_live_check      # sets up e2e_* tables, re-applies roles.sql, cleans up
+uv run ruff check tools/e2e
+```
+Live result (AC15), 9/9 PASS, verified by querying the customer database directly as admin:
+- AC3, AC10: two-statement insert with a serial-key ref applies under `auto`, `affected_rows == 2`: PASS
+- AC4: statement 2 fails (NOT NULL); parent kept, no child; result names statement 2 and "statements 1-1 were applied", `error_code` set: PASS
+- AC6: `always` policy, one approval per statement via `POST /v1/approvals/{id}/decide`, `get_write_status`: PASS
+- AC7: undo 2 then 1 restores; undo 1 first returns 409 `undo_order` for both a RESTRICT FK and an `ON DELETE CASCADE` FK (child row kept): PASS
+- AC8: DELETE by primary key, undo re-inserts: PASS
+- AC9 (effects): `cascades_to == ["public.e2e_child"]`, `undo: partial`: PASS
+- Cascading delete removes parent and child: PASS
+
+Code: `core/channels/mcp/write_tool.py`, `core/channels/mcp/execute.py`, `core/blocks/mcp_write.py`,
+`core/channels/mcp/tool_spec.py`, `core/connectors/postgres/writes.py`, `core/db_gateway/validator.py`,
+`core/undo/service.py`. Live check: `tools/e2e/spec022_live_check.py`.
+Tests: `tests/unit/channels/mcp/test_write_tool.py`, `tests/unit/channels/mcp/test_execute_write.py`,
+`tests/unit/api/test_mcp_endpoint_write_tools.py`, `tests/unit/db_gateway/test_validate_write.py`,
+`tests/integration/test_undo_order.py`, `tests/integration/test_undo_entries.py`,
+`tests/integration/test_postgres_connector.py`, `tests/integration/test_seed_roles.py`.

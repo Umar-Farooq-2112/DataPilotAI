@@ -81,6 +81,8 @@ async def run_confirmed_rule_checks(
     affected rows, already limited to the write; a rule needing data outside the affected set,
     e.g. `unique`'s whole-table duplicate check, queries `conn` for just that)."""
     results: list[RuleCheckResult] = []
+    # A DELETE has no after-image for these row-value rules to check (SPEC-022).
+    rows = [r for r in rows if r.after is not None]
     for rule in confirmed_rules:
         if not _touches(rule, write_table):
             continue
@@ -107,6 +109,12 @@ def _violation(rule: ConfirmedRule, violations: list[Any], message: str) -> Rule
     )
 
 
+def _after(row: RowDiff) -> dict[str, Any]:
+    if row.after is None:  # unreachable: run_rule_checks drops DELETE rows first
+        raise ValueError("row has no after-image")
+    return row.after
+
+
 def _column(rule: ConfirmedRule, index: int = 0) -> str:
     return rule.columns[index]
 
@@ -118,9 +126,9 @@ async def _check_allowed_values(
     values = set(params.values)  # type: ignore[attr-defined]
     column = _column(rule)
     violations = [
-        row.after.get(column)
+        _after(row).get(column)
         for row in rows
-        if row.after.get(column) is not None and row.after.get(column) not in values
+        if _after(row).get(column) is not None and _after(row).get(column) not in values
     ]
     if not violations:
         return _ok(rule)
@@ -135,7 +143,7 @@ async def _check_range(conn: Any, rule: ConfirmedRule, rows: Sequence[RowDiff]) 
     exclusive = params.min_exclusive  # type: ignore[attr-defined]
     violations = []
     for row in rows:
-        value = row.after.get(column)
+        value = _after(row).get(column)
         if value is None or not isinstance(value, (int, float)):
             continue
         if lo is not None and (value <= lo if exclusive else value < lo):
@@ -155,9 +163,9 @@ async def _check_not_null(
     when = params.when  # type: ignore[attr-defined]
     violations = []
     for row in rows:
-        if when is not None and row.after.get(when.column) not in when.in_:
+        if when is not None and _after(row).get(when.column) not in when.in_:
             continue
-        if row.after.get(column) is None:
+        if _after(row).get(column) is None:
             violations.append(row.pk)
     if not violations:
         return _ok(rule)
@@ -167,7 +175,7 @@ async def _check_not_null(
 async def _check_unique(conn: Any, rule: ConfirmedRule, rows: Sequence[RowDiff]) -> RuleCheckResult:
     params = validate_rule_params("unique", rule.params)
     columns: list[str] = params.columns  # type: ignore[attr-defined]
-    candidates = [tuple(row.after.get(c) for c in columns) for row in rows]
+    candidates = [tuple(_after(row).get(c) for c in columns) for row in rows]
     candidates = [c for c in candidates if all(v is not None for v in c)]
     if not candidates:
         return _ok(rule)
@@ -214,7 +222,7 @@ async def _check_status_transition(
         if row.before is None:
             continue  # an INSERT has no prior status to transition from
         before_value = row.before.get(column)
-        after_value = row.after.get(column)
+        after_value = _after(row).get(column)
         if before_value == after_value:
             continue
         if (before_value, after_value) not in allowed:
@@ -245,8 +253,8 @@ async def _check_column_comparison(
     if not via and left.table == right.table == rule.table:
         violations = []
         for row in rows:
-            left_value = row.after.get(left.column)
-            right_value = row.after.get(right.column)
+            left_value = _after(row).get(left.column)
+            right_value = _after(row).get(right.column)
             if left_value is None or right_value is None:
                 continue
             if not compare(left_value, right_value):
@@ -275,7 +283,7 @@ async def _check_column_comparison(
             if fetched is None:
                 continue
             other_value = fetched[0]
-            local_value = row.after.get(local.column)
+            local_value = _after(row).get(local.column)
             if local_value is None or other_value is None:
                 continue
             a, b = (local_value, other_value) if local_is_left else (other_value, local_value)

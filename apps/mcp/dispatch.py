@@ -11,6 +11,7 @@ that is the MCP SDK's concern.
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -66,7 +67,11 @@ def _allowed_hosts_and_origins() -> tuple[list[str], list[str]]:
 
 def _build_tool_types(tools: tuple[ToolSpec, ...]) -> list[types.Tool]:
     return [
-        types.Tool(name=t.name, description=t.description, input_schema=t.params_schema)
+        types.Tool(
+            name=t.name,
+            description=f"{t.description} {mcp_execute.effects_summary(t.effects)}".strip(),
+            input_schema=t.params_schema,
+        )
         for t in tools
         if t.enabled
     ]
@@ -186,10 +191,13 @@ async def _handle_call(
             await session.commit()
 
     if outcome.status in ("error", "blocked", "rate_limited"):
+        error_content: dict[str, object] = {"error_code": outcome.error_code}
+        if outcome.steps:
+            error_content["steps"] = [dataclasses.asdict(s) for s in outcome.steps]
         return types.CallToolResult(
             is_error=True,
             content=[types.TextContent(type="text", text=outcome.message or outcome.status)],
-            structured_content={"error_code": outcome.error_code},
+            structured_content=error_content,
         )
     structured: dict[str, object] = {
         "status": outcome.status,
@@ -199,6 +207,8 @@ async def _handle_call(
         "approval_id": outcome.approval_id,
         "affected_rows": outcome.affected_rows,
     }
+    if outcome.steps:
+        structured["steps"] = [dataclasses.asdict(s) for s in outcome.steps]
     text = outcome.message or f"{outcome.status}: {outcome.row_count or 0} row(s)"
     structured["rows"] = outcome.rows
     structured["columns"] = list(outcome.columns or ())

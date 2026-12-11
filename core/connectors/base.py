@@ -85,6 +85,8 @@ class ForeignKeySnapshot(BaseModel):
     referenced_schema: str
     referenced_table: str
     referenced_columns: tuple[str, ...]
+    # None = snapshot taken before this field existed (SPEC-022 R4).
+    on_delete: Literal["no_action", "restrict", "cascade", "set_null", "set_default"] | None = None
 
 
 class UniqueConstraintSnapshot(BaseModel):
@@ -241,7 +243,7 @@ class ValidatedWriteSQL(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     normalized_sql: str
-    statement_kind: Literal["update", "insert"]
+    statement_kind: Literal["update", "insert", "delete"]
     table: str  # "schema.table"
     pk_columns: tuple[str, ...]
     params: dict[str, Any]
@@ -249,6 +251,8 @@ class ValidatedWriteSQL(BaseModel):
     # `SELECT * FROM <table> WHERE <same predicate>` built from the validated WHERE clause, used
     # by `preview_write`/`apply_write` to fetch before-images with the same parameters (R3).
     select_before_sql: str | None = None
+    # An INSERT's explicit column list in order; empty when absent or not an INSERT (SPEC-022).
+    insert_columns: tuple[str, ...] = ()
 
     @property
     def param_names(self) -> frozenset[str]:
@@ -279,7 +283,7 @@ class RowDiff(BaseModel):
 
     pk: dict[str, Any]
     before: dict[str, Any] | None  # None for an INSERT
-    after: dict[str, Any]
+    after: dict[str, Any] | None  # None for a DELETE
     changed_columns: tuple[str, ...] = ()
 
 
@@ -289,7 +293,7 @@ class WritePreview(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    statement_kind: Literal["update", "insert"]
+    statement_kind: Literal["update", "insert", "delete"]
     table: str
     affected_count: int
     rows: tuple[RowDiff, ...]
@@ -313,6 +317,13 @@ class WriteSupportError(RuntimeError):
     R3); maps to `409 write_support`."""
 
     code = "write_support"
+
+
+class UndoUnsafeWrite(WriteSupportError):
+    """Raised when an `UPDATE` returns a row the before-image did not capture (SPEC-022 R12):
+    recording it as an insert would let undo delete a row that existed before. Fails closed."""
+
+    code = "forbidden_statement"
 
 
 class WriteConflict(RuntimeError):

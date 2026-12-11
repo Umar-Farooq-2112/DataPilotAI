@@ -161,6 +161,130 @@ describe("McpEndpointDetail", () => {
     expect(screen.getByText('"get_orders"')).toBeInTheDocument();
   });
 
+  const multiTool: McpEndpointDetailOut["tools"][number] = {
+    name: "delete_customer",
+    description: "Deletes a customer and its orders.",
+    kind: "write",
+    tables: ["public.customers", "public.orders"],
+    max_rows: 0,
+    columns: [],
+    write_policy: "always",
+    enabled: true,
+    params_schema: {},
+    sql: "",
+    warnings: [],
+    steps: [
+      { sql: "INSERT INTO audit(who) VALUES (:who) RETURNING id", refs: {} },
+      {
+        sql: "DELETE FROM orders WHERE audit_id = :audit_id",
+        refs: { audit_id: { step: 1, column: "id" } },
+      },
+    ],
+    effects: {
+      kinds: ["insert", "delete"],
+      tables_written: ["public.audit", "public.orders"],
+      multi_statement: true,
+      multi_row: true,
+      cascades_to: ["public.order_lines"],
+      undo: "partial",
+    },
+  };
+
+  it("ToolCard renders numbered read-only statements with refs, and no inline SQL edit", async () => {
+    getMcpEndpoint.mockResolvedValueOnce({ ...detail, tools: [...detail.tools, multiTool] });
+    renderDetail();
+    expect(await screen.findByText("Statement 1")).toBeInTheDocument();
+    expect(screen.getByText("Statement 2")).toBeInTheDocument();
+    expect(screen.getByText(/audit_id <- statement 1's id/)).toBeInTheDocument();
+    // get_orders and update_order_status keep their Edit SQL button; the multi-statement tool has none.
+    expect(screen.getAllByText("Edit SQL")).toHaveLength(2);
+  });
+
+  it("ToolCard renders effect badges", async () => {
+    getMcpEndpoint.mockResolvedValueOnce({ ...detail, tools: [...detail.tools, multiTool] });
+    renderDetail();
+    expect(await screen.findByText("Deletes")).toBeInTheDocument();
+    expect(screen.getByText("Many rows")).toBeInTheDocument();
+    expect(screen.getByText("2 tables")).toBeInTheDocument();
+    expect(screen.getByText("Cascades into public.order_lines")).toBeInTheDocument();
+    expect(screen.getByText("Undo partial")).toBeInTheDocument();
+  });
+
+  it("test-call panel lists per-step status and affected rows", async () => {
+    testCallMcpEndpoint.mockResolvedValueOnce({
+      status: "ok",
+      duration_ms: 5,
+      steps: [
+        { index: 1, node_id: "write_1", status: "ok", affected_rows: 1 },
+        { index: 2, node_id: "write_2", status: "ok", affected_rows: 3 },
+      ],
+    });
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "update_order_status" } });
+    fireEvent.click(screen.getByText("Run"));
+    expect(await screen.findByText("Statement 1: ok, 1 row(s) affected")).toBeInTheDocument();
+    expect(screen.getByText("Statement 2: ok, 3 row(s) affected")).toBeInTheDocument();
+  });
+
+  it("apply-draft requires the delete acknowledgement and sends it only when ticked", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [multiTool],
+      tables_used: [],
+      failed: [],
+    });
+    renderDetail();
+    await waitFor(() => expect(screen.getAllByText("get_orders").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText("Edit with AI"));
+    fireEvent.change(screen.getByPlaceholderText(/cancels an order/i), { target: { value: "x" } });
+    fireEvent.click(screen.getByText("Send"));
+    const apply = (await screen.findByText("Apply changes")).closest("button")!;
+    expect(apply).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("I understand these tools can delete data"));
+    expect(apply).not.toBeDisabled();
+    fireEvent.click(apply);
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith(
+        "ep_1",
+        expect.objectContaining({
+          acknowledge_delete_tools: true,
+          tools: [expect.objectContaining({ name: "delete_customer", steps: multiTool.steps })],
+        }),
+      ),
+    );
+  });
+
+  it("Edit SQL on a deleting tool needs the acknowledgement and sends it", async () => {
+    const delTool = {
+      ...detail.tools[1],
+      name: "remove_order",
+      sql: "DELETE FROM orders WHERE id = :id",
+      effects: {
+        kinds: ["delete" as const],
+        tables_written: ["public.orders"],
+        multi_statement: false,
+        multi_row: false,
+        cascades_to: [],
+        undo: "full" as const,
+      },
+    };
+    getMcpEndpoint.mockResolvedValueOnce({ ...detail, tools: [detail.tools[0], delTool] });
+    renderDetail();
+    await screen.findByText("remove_order");
+    fireEvent.click(screen.getAllByText("Edit SQL")[1]);
+    const save = screen.getAllByText("Save").at(-1)!.closest("button")!;
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("I understand these tools can delete data"));
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith(
+        "ep_1",
+        expect.objectContaining({ acknowledge_delete_tools: true }),
+      ),
+    );
+  });
+
   it("paginates the calls log using next_before_id", async () => {
     renderDetail();
     await waitFor(() => expect(listMcpCalls).toHaveBeenCalledWith("ep_1", { before_id: undefined }));

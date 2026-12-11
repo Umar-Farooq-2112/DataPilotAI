@@ -23,21 +23,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.builder.knowledge_map import KnowledgeMap
 from core.channels.mcp import generator
 from core.channels.mcp.generator import GeneratedTool
 from core.channels.mcp.knowledge import load_knowledge_map
-from core.channels.mcp.tool_spec import ToolSpec, normalize_params_schema
+from core.channels.mcp.tool_spec import ToolEffects, ToolSpec, WriteStep, normalize_params_schema
+from core.channels.mcp.write_tool import validate_write_tool
 from core.channels.models import ChannelEndpoint
 from core.common.secrets import get_secrets_store
 from core.common.settings import get_settings
 from core.connectors.base import SchemaSnapshot, TableSnapshot
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
-from core.db_gateway.validator import SqlRejected, validate_sql, validate_write
+from core.db_gateway.validator import SqlRejected, validate_sql
 from core.llm_gateway.gateway import LLMGateway
 from core.llm_gateway.types import CallContext, GenerateRequest, Message, TextPart, Tier
 
@@ -70,6 +78,35 @@ class CandidateTool(BaseModel):
     params_schema: dict[str, Any] = Field(default_factory=dict)
     write_policy: str = "always"
     action: Literal["add", "update", "delete"] = "add"
+    #: SPEC-022 R10: a multi-statement write tool's chained statements (JSON-encoded string on the
+    #: wire). The model never sets effects; `validate_write_tool` computes them.
+    steps: list[WriteStep] = Field(default_factory=list)
+
+    #: Set when `steps` was valid JSON but a step was malformed; `_validate_candidate` rejects the
+    #: candidate with it so only this candidate fails (and gets repaired), not the whole draft.
+    steps_error: str | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_steps(cls, data: object) -> object:
+        # Same wire convention as `params_schema`; a non-JSON string degrades to no steps.
+        if not isinstance(data, dict) or "steps" not in data:
+            return data
+        raw = data["steps"]
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw) if raw else []
+            except ValueError:
+                raw = []
+        if not isinstance(raw, list):
+            raw = []
+        try:
+            steps = [WriteStep.model_validate(item) for item in raw]
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(x) for x in first["loc"])
+            return {**data, "steps": [], "steps_error": f"{where}: {first['msg']}"}
+        return {**data, "steps": steps}
 
     @field_validator("params_schema", mode="before")
     @classmethod
@@ -126,6 +163,7 @@ RESPONSE_SCHEMA: dict[str, Any] = {
                     "params_schema": {"type": "string"},
                     "write_policy": {"type": "string"},
                     "action": {"type": "string", "enum": ["add", "update", "delete"]},
+                    "steps": {"type": "string"},
                 },
                 "required": [
                     "name",
@@ -136,6 +174,7 @@ RESPONSE_SCHEMA: dict[str, Any] = {
                     "params_schema",
                     "write_policy",
                     "action",
+                    "steps",
                 ],
                 "additionalProperties": False,
             },
@@ -210,7 +249,7 @@ def _build_prompt(
     existing_endpoint: ChannelEndpoint | None,
 ) -> str:
     return (
-        _prompt("synthesize_tools.v1.md")
+        _prompt("synthesize_tools.v2.md")
         .replace("{request}", request)
         .replace("{tables}", _table_summary(tables, knowledge_map=knowledge_map))
         .replace("{knowledge_map}", _knowledge_map_summary(knowledge_map))
@@ -225,7 +264,7 @@ def _build_repair_prompt(
         f"- {name}: [{code}] {message}" for name, (code, message) in errors.items()
     )
     return (
-        _prompt("synthesize_tools_repair.v1.md")
+        _prompt("synthesize_tools_repair.v2.md")
         .replace("{request}", request)
         .replace("{tables}", _table_summary(tables, knowledge_map=None))
         .replace("{errors}", errors_text or json.dumps({}))
@@ -274,11 +313,14 @@ def _validate_candidate(
     tables the candidate is validated against are the LLM's own claim intersected with the
     connection's real schema and any scope ceiling (a user-given `tables` list, or an existing
     endpoint's own declared `tables`) - never the LLM's claim alone."""
+    if candidate.steps_error and candidate.kind == "write" and candidate.action != "delete":
+        raise SqlRejected("forbidden_statement", f"steps: {candidate.steps_error}")
     claimed = frozenset(candidate.tables)
     allowed = claimed & schema_tables
     if scope_ceiling is not None:
         allowed = allowed & scope_ceiling
     params: dict[str, object] = {k: None for k in candidate.params_schema.get("properties", {})}
+    effects: ToolEffects | None = None
 
     if candidate.kind == "write" and not connection_writable:
         raise SqlRejected("no_write_login", "this connection has no write login configured")
@@ -292,10 +334,17 @@ def _validate_candidate(
             for t in tables_by_name.values()
             if t.qualified_name in allowed
         }
-        validated_write = validate_write(
-            candidate.sql, writable_tables=writable_tables, readable_tables=allowed, params=params
+        validated_write = validate_write_tool(
+            sql=candidate.sql,
+            steps=candidate.steps,
+            params_schema=normalize_params_schema(candidate.params_schema),
+            writable_tables=writable_tables,
+            readable_tables=allowed,
+            tables_by_name=tables_by_name,
+            max_steps=get_settings().mcp_max_write_steps,
         )
-        referenced = frozenset({validated_write.table})
+        referenced = frozenset(validated_write.tables)
+        effects = validated_write.effects
 
     columns: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
@@ -319,6 +368,8 @@ def _validate_candidate(
         description=candidate.description,
         kind=candidate.kind,
         sql=candidate.sql,
+        steps=tuple(candidate.steps),
+        effects=effects,
         params_schema=normalize_params_schema(candidate.params_schema),
         tables=tuple(sorted(referenced)),
         columns=columns,

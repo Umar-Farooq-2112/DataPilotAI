@@ -22,7 +22,7 @@ from core.connectors.base import (
 from core.connectors.postgres import checks as checks_mod
 from core.connectors.postgres.connector import PostgresConnectionConfig, PostgresConnector
 from core.connectors.postgres.pool import PoolRegistry
-from core.db_gateway.validator import validate_sql
+from core.db_gateway.validator import validate_sql, validate_write
 from tests.conftest import DEFAULT_ENV
 
 ADMIN_USER = "dp_admin"
@@ -81,12 +81,24 @@ def schema_ready(postgres_container: PostgresContainer) -> PostgresContainer:
                 )
                 """
             )
+            await cur.execute(
+                "CREATE TABLE serial_items (id serial PRIMARY KEY, name text, "
+                "created_at timestamptz DEFAULT now())"
+            )
+            await cur.execute("CREATE TABLE source_names (id integer PRIMARY KEY, name text)")
+            await cur.execute("INSERT INTO source_names VALUES (1, 'src1'), (2, 'src2')")
+            await cur.execute("CREATE TABLE parent (id integer PRIMARY KEY)")
+            await cur.execute(
+                "CREATE TABLE child (id integer PRIMARY KEY, "
+                "parent_id integer REFERENCES parent ON DELETE CASCADE)"
+            )
             await cur.execute("CREATE INDEX ix_orders_customer_id ON orders (customer_id)")
             await cur.execute("GRANT USAGE ON SCHEMA public TO dp_reader, dp_writer")
             await cur.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO dp_reader")
             await cur.execute(
                 "GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO dp_writer"
             )
+            await cur.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO dp_writer")
             for i in range(5):
                 await cur.execute(
                     "INSERT INTO customer (name, email) VALUES (%s, %s)",
@@ -163,7 +175,14 @@ async def test_introspect_returns_expected_schema(
     snapshot = await connector.introspect()
 
     assert "public" in snapshot.schemas
-    assert snapshot.allowed_tables == {"public.customer", "public.orders"}
+    assert snapshot.allowed_tables == {
+        "public.customer",
+        "public.orders",
+        "public.serial_items",
+        "public.source_names",
+        "public.parent",
+        "public.child",
+    }
 
     by_name = {table.name: table for table in snapshot.tables}
     customer = by_name["customer"]
@@ -183,6 +202,18 @@ async def test_introspect_returns_expected_schema(
     assert snapshot.enum_types
     mood = next(e for e in snapshot.enum_types if e.name == "mood")
     assert mood.labels == ("sad", "ok", "happy")
+
+
+async def test_introspect_records_fk_on_delete_rule(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    snapshot = await PostgresConnector(_config(db_env), registry=registry).introspect()
+    rules = {
+        t.name: [fk.on_delete for fk in t.foreign_keys]
+        for t in snapshot.tables
+        if t.name in ("child", "orders")
+    }
+    assert rules == {"child": ["cascade"], "orders": ["no_action"]}
 
 
 async def test_introspect_hides_tables_without_select(
@@ -411,7 +442,7 @@ async def test_write_login_checks_warn_on_delete(
 ) -> None:
     admin = await _admin_connection(db_env)
     async with admin.cursor() as cur:
-        await cur.execute("GRANT DELETE ON orders TO dp_writer")
+        await cur.execute("GRANT DELETE, TRUNCATE ON orders TO dp_writer")
     await admin.commit()
     await admin.close()
     try:
@@ -422,10 +453,13 @@ async def test_write_login_checks_warn_on_delete(
         assert no_delete.ok is True
         assert no_delete.is_warning is True
         assert "orders" in no_delete.detail
+        assert "used by delete tools" in no_delete.detail
+        assert "TRUNCATE on: public.orders (TRUNCATE)" in no_delete.detail
+        assert no_delete.detail.endswith("(allowed; the platform blocks these statements anyway)")
     finally:
         admin2 = await _admin_connection(db_env)
         async with admin2.cursor() as cur:
-            await cur.execute("REVOKE DELETE ON orders FROM dp_writer")
+            await cur.execute("REVOKE DELETE, TRUNCATE ON orders FROM dp_writer")
         await admin2.commit()
         await admin2.close()
 
@@ -537,3 +571,114 @@ async def test_xact_status_reports_committed_and_aborted(
             await cur.execute("UPDATE orders SET amount = amount WHERE order_id = 5")
         await conn.rollback()
     assert await connector.xact_status(aborted_xid) == "aborted"
+
+
+# ---- INSERT fingerprint and DELETE (SPEC-022 R3/R11) --------------------------------------
+
+_WRITABLE = {
+    "public.serial_items": ("id",),
+    "public.parent": ("id",),
+    "public.child": ("id",),
+}
+_READABLE = frozenset({"public.source_names", "public.serial_items"})
+
+
+def _validated(sql: str, params: dict[str, object] | None = None, **kw: bool) -> ValidatedWriteSQL:
+    return validate_write(
+        sql, writable_tables=_WRITABLE, readable_tables=_READABLE, params=params, **kw
+    )
+
+
+async def _admin_exec(container: PostgresContainer, sql: str) -> None:
+    admin = await _admin_connection(container)
+    async with admin.cursor() as cur:
+        await cur.execute(sql)  # type: ignore[arg-type]
+    await admin.commit()
+    await admin.close()
+
+
+async def test_insert_with_serial_key_previews_then_applies_without_conflict(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    v = _validated("INSERT INTO public.serial_items (name) VALUES (:n)", {"n": "a"})
+    preview = await connector.preview_write(
+        v, max_preview_rows=10, statement_timeout_ms=5_000, rule_checker=None
+    )
+    result = await connector.apply_write(
+        v,
+        expected_key_set_hash=preview.key_set_hash,
+        statement_timeout_ms=5_000,
+        rule_checker=None,
+    )
+    assert result.affected_rows == 1
+
+
+async def test_insert_naming_run_time_computed_columns_applies_without_conflict(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    v = _validated(
+        "INSERT INTO public.serial_items (id, name, created_at) VALUES (DEFAULT, :n, now())",
+        {"n": "b"},
+    )
+    preview = await connector.preview_write(
+        v, max_preview_rows=10, statement_timeout_ms=5_000, rule_checker=None
+    )
+    result = await connector.apply_write(
+        v,
+        expected_key_set_hash=preview.key_set_hash,
+        statement_timeout_ms=5_000,
+        rule_checker=None,
+    )
+    assert result.affected_rows == 1
+
+
+async def test_insert_select_conflicts_when_its_source_rows_change(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    connector = PostgresConnector(_config(db_env), registry=registry)
+    v = _validated("INSERT INTO public.serial_items (name) SELECT name FROM public.source_names")
+    preview = await connector.preview_write(
+        v, max_preview_rows=10, statement_timeout_ms=5_000, rule_checker=None
+    )
+    await _admin_exec(db_env, "UPDATE source_names SET name = 'changed' WHERE id = 1")
+    with pytest.raises(WriteConflict):
+        await connector.apply_write(
+            v,
+            expected_key_set_hash=preview.key_set_hash,
+            statement_timeout_ms=5_000,
+            rule_checker=None,
+        )
+
+
+async def test_delete_preview_shows_deleted_rows_and_apply_removes_them(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    await _admin_exec(db_env, "GRANT DELETE ON serial_items TO dp_writer")
+    try:
+        await _admin_exec(db_env, "INSERT INTO serial_items (name) VALUES ('del-me')")
+        connector = PostgresConnector(_config(db_env), registry=registry)
+        v = _validated(
+            "DELETE FROM public.serial_items WHERE name = :n", {"n": "del-me"}, allow_delete=True
+        )
+        preview = await connector.preview_write(
+            v, max_preview_rows=10, statement_timeout_ms=5_000, rule_checker=None
+        )
+        assert preview.statement_kind == "delete"
+        assert preview.rows[0].after is None
+        assert preview.rows[0].before is not None
+        assert preview.rows[0].before["name"] == "del-me"
+        result = await connector.apply_write(
+            v,
+            expected_key_set_hash=preview.key_set_hash,
+            statement_timeout_ms=5_000,
+            rule_checker=None,
+        )
+        assert result.affected_rows == preview.affected_count
+        async with connector.connect("read") as conn, conn.cursor() as cur:
+            await cur.execute("SELECT count(*) FROM serial_items WHERE name = 'del-me'")
+            row = await cur.fetchone()
+        assert row is not None and row[0] == 0
+    finally:
+        await _admin_exec(db_env, "REVOKE DELETE ON serial_items FROM dp_writer")

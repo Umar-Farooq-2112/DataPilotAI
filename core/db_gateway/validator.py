@@ -37,6 +37,7 @@ COLUMN_NOT_ALLOWED = "column_not_allowed"
 PARAMETER_MISMATCH = "parameter_mismatch"
 TOO_COMPLEX = "too_complex"
 UNBOUNDED_UPDATE = "unbounded_update"
+UNBOUNDED_DELETE = "unbounded_delete"
 NO_PRIMARY_KEY = "no_primary_key"
 
 MAX_STATEMENT_LENGTH = 20_000
@@ -477,8 +478,8 @@ def _reject_too_complex(tree: exp.Query) -> None:
 # ---- Write validation (SPEC-009 R1) -------------------------------------------------------
 #
 # `validate_write` is the write-side twin of `validate_sql` above: same parser, same defense in
-# depth, same rejection codes where they apply, but accepting exactly one `UPDATE` or `INSERT`
-# instead of a `SELECT`. **Ambiguity resolved:** the spec's signature
+# depth, same rejection codes where they apply, but accepting exactly one `UPDATE`, `INSERT` or
+# (when `allow_delete`) `DELETE` instead of a `SELECT`. **Ambiguity resolved:** the spec's signature
 # (`validate_write(sql, writable_tables, readable_tables)`) does not say what shape
 # `writable_tables` is, but R1 also requires rejecting a target table with no primary key
 # (`no_primary_key`), which needs primary-key metadata the caller already has from introspection
@@ -494,17 +495,18 @@ def validate_write(
     writable_tables: dict[str, tuple[str, ...]],
     readable_tables: frozenset[str],
     params: dict[str, object] | None = None,
+    allow_delete: bool = False,
 ) -> ValidatedWriteSQL:
-    """Validates `sql_text` as exactly one `UPDATE` or `INSERT` and returns the accepted form, or
-    raises `SqlRejected`. `writable_tables` maps every `schema.table` the write login may
-    `INSERT`/`UPDATE` to its primary-key columns (empty tuple = no primary key).
+    """Validates `sql_text` as exactly one `UPDATE`, `INSERT` or (when `allow_delete`) `DELETE` and
+    returns the accepted form, or raises `SqlRejected`. `writable_tables` maps every `schema.table`
+    the write login may `INSERT`/`UPDATE` to its primary-key columns (empty tuple = no primary key).
     `readable_tables` holds every `schema.table` the write login may read from, for tables
     referenced only for reading (an `INSERT ... SELECT` source, an `UPDATE ... FROM`/subquery)."""
     if len(sql_text) > MAX_STATEMENT_LENGTH:
         raise SqlRejected(TOO_COMPLEX, f"statement longer than {MAX_STATEMENT_LENGTH} characters")
     _reject_deep_raw_nesting(sql_text)
 
-    tree = _parse_single_write_statement(sql_text)
+    tree = _parse_single_write_statement(sql_text, allow_delete)
     _reject_write_cte(tree)
     kind, target_table_expr, where_present = _write_shape(tree)
 
@@ -515,6 +517,9 @@ def validate_write(
         )
     if kind == "update" and not where_present:
         raise SqlRejected(UNBOUNDED_UPDATE, "UPDATE must have a WHERE clause")
+    if kind == "delete" and not where_present:
+        raise SqlRejected(UNBOUNDED_DELETE, "DELETE must have a WHERE clause")
+    _reject_undo_unsafe_write(tree, pk_columns)
 
     _reject_other_referenced_tables(tree, target_table_expr, readable_tables)
     _reject_disallowed_functions(tree)
@@ -530,9 +535,9 @@ def validate_write(
         ) from None
 
     select_before_sql = None
-    if kind == "update":
+    if kind in ("update", "delete"):
         where_node = tree.args.get("where")
-        assert where_node is not None  # already enforced by the unbounded_update check above
+        assert where_node is not None  # already enforced by the unbounded_* checks above
         update_target = tree.this
         from_sql = (
             update_target.sql(dialect="postgres")
@@ -550,10 +555,68 @@ def validate_write(
         pk_columns=pk_columns,
         params=bound_params,
         select_before_sql=select_before_sql,
+        insert_columns=_insert_fingerprint_columns(tree),
     )
 
 
-def _parse_single_write_statement(sql_text: str) -> exp.Expression:
+def _column_key(ident: exp.Expression) -> str:
+    # Postgres folds unquoted identifiers to lower case, so `RETURNING *` keys come back that way.
+    return ident.name if ident.args.get("quoted") else ident.name.lower()
+
+
+def _reject_undo_unsafe_write(tree: exp.Expression, pk_columns: tuple[str, ...]) -> None:
+    """Undo restores rows by primary key from a before-image. An upsert has no before-image for
+    the row it overwrites, and an UPDATE that moves a key leaves the old key unrestorable; both
+    would be undone by deleting a row that existed before the write."""
+    if isinstance(tree, exp.Insert) and tree.args.get("conflict") is not None:
+        raise SqlRejected(
+            FORBIDDEN_STATEMENT,
+            "INSERT ... ON CONFLICT is not supported: undo could not restore the existing row",
+        )
+    if isinstance(tree, exp.Update):
+        for assignment in tree.expressions:
+            for col in assignment.this.find_all(exp.Column):
+                if _column_key(col.this) in pk_columns:
+                    raise SqlRejected(
+                        FORBIDDEN_STATEMENT,
+                        f"UPDATE may not change primary-key column {_column_key(col.this)}",
+                    )
+
+
+_RUN_TIME_STABLE = (
+    exp.Placeholder,
+    exp.Literal,
+    exp.Null,
+    exp.Boolean,
+    exp.Neg,
+    exp.Cast,
+    exp.DataType,
+    exp.Paren,
+)
+
+
+def _insert_fingerprint_columns(tree: exp.Expression) -> tuple[str, ...]:
+    """The columns an INSERT names whose values are the same at preview and at apply (SPEC-022
+    R11): every named column for `INSERT ... SELECT`; for `VALUES`, only the columns given a
+    placeholder or a literal in every row (not `DEFAULT`, `now()`, `gen_random_uuid()`, ...)."""
+    if not (isinstance(tree, exp.Insert) and isinstance(tree.this, exp.Schema)):
+        return ()
+    names = [_column_key(c) for c in tree.this.expressions]
+    source = tree.expression
+    if not isinstance(source, exp.Values):
+        return tuple(names)
+    rows = [row.expressions if isinstance(row, exp.Tuple) else [row] for row in source.expressions]
+    return tuple(
+        name
+        for i, name in enumerate(names)
+        if all(
+            i < len(row) and all(isinstance(n, _RUN_TIME_STABLE) for n in row[i].walk())
+            for row in rows
+        )
+    )
+
+
+def _parse_single_write_statement(sql_text: str, allow_delete: bool = False) -> exp.Expression:
     try:
         statements = sqlglot.parse(sql_text, dialect="postgres")
     except ParseError as exc:
@@ -574,7 +637,8 @@ def _parse_single_write_statement(sql_text: str) -> exp.Expression:
         raise SqlRejected(MULTIPLE_STATEMENTS, "only one SQL statement is allowed per request")
 
     tree = real_statements[0]
-    if not isinstance(tree, (exp.Update, exp.Insert)):
+    allowed = (exp.Update, exp.Insert, exp.Delete) if allow_delete else (exp.Update, exp.Insert)
+    if not isinstance(tree, allowed):
         raise SqlRejected(
             FORBIDDEN_STATEMENT,
             f"only UPDATE or INSERT is allowed, got {type(tree).__name__}",
@@ -591,13 +655,18 @@ def _reject_write_cte(tree: exp.Expression) -> None:
             )
 
 
-def _write_shape(tree: exp.Expression) -> tuple[Literal["update", "insert"], exp.Table, bool]:
-    if isinstance(tree, exp.Update):
+def _write_shape(
+    tree: exp.Expression,
+) -> tuple[Literal["update", "insert", "delete"], exp.Table, bool]:
+    if isinstance(tree, (exp.Update, exp.Delete)):
         target = tree.this
         table = target.this if isinstance(target, exp.Alias) else target
         if not isinstance(table, exp.Table):
-            raise SqlRejected(FORBIDDEN_STATEMENT, "UPDATE target is not a plain table")
-        return "update", table, tree.args.get("where") is not None
+            raise SqlRejected(
+                FORBIDDEN_STATEMENT, f"{type(tree).__name__.upper()} target is not a plain table"
+            )
+        kind: Literal["update", "delete"] = "update" if isinstance(tree, exp.Update) else "delete"
+        return kind, table, tree.args.get("where") is not None
 
     assert isinstance(tree, exp.Insert)
     target = tree.this

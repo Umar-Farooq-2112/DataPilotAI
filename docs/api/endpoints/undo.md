@@ -71,6 +71,7 @@ Example request (JSON):
 | 400 | validation_failed | `confirm` is not `true`. | Show the confirm dialog again. |
 | 404 | not_found | No step with that id. | Stop. |
 | 409 | conflict | The step's write was never applied. | Nothing to undo. |
+| 409 | undo_order | A later step of the same run still has un-undone writes ("undo the later steps first", naming that step); checked before the customer database is touched. | Undo the named later step first. |
 
 ### Notes
 The platform never issues `DELETE` for agent-authored SQL (SPEC-009 R1) — only this endpoint's

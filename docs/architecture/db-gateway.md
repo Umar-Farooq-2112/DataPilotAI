@@ -104,8 +104,9 @@ class SchemaSnapshot:
 
 Each `TableSnapshot` holds `schema_name`, `name`, `kind` (`table` | `partitioned_table` | `view` |
 `materialized_view`), `columns` (name, data type, nullable, has_default, is_identity,
-is_generated, comment), `primary_key`, `foreign_keys` (columns and the referenced schema/table/
-columns), `unique_constraints`, `indexes` (columns, is_unique), `check_constraints` (expression
+is_generated, comment), `primary_key`, `foreign_keys` (columns, the referenced schema/table/
+columns and `on_delete`: `no_action`, `restrict`, `cascade`, `set_null`, `set_default`, or null for
+snapshots taken before the field existed), `unique_constraints`, `indexes` (columns, is_unique), `check_constraints` (expression
 text), `estimated_row_count` (`pg_class.reltuples`) and a `comment`. `EnumTypeSnapshot` holds
 `schema_name`, `name` and `labels` in declaration order.
 
@@ -119,6 +120,24 @@ which is never allowed to reference those schemas directly (R6.4).
 snapshot with sha256; `create_schema_snapshot` stores a new `schema_snapshots` row only when the
 hash differs from the latest one for that connection, so re-running with no schema change returns
 the same row.
+
+## Writes through the gateway (SPEC-022)
+Single-table `INSERT`, `UPDATE` and `DELETE` go through `validate_write`. `DELETE` is accepted only
+when the caller passes `allow_delete=True` (the MCP path); it needs a `WHERE` (`unbounded_delete`
+otherwise). Agent workflows never pass it, so they still block `DELETE`. Preview shows the rows that
+would be deleted, and the undo log keeps each deleted row's full `before` image; undo re-inserts it.
+Rows removed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` are not captured (the tool's effects say
+`undo: partial`; `on_delete` in the snapshot is how the cascade targets are found).
+`INSERT ... ON CONFLICT` and an `UPDATE` that assigns a primary-key column are rejected
+(`forbidden_statement`): undo restores rows by primary key from a before-image, and neither has one
+for the row it overwrites, so undoing it would delete a row that existed before the write. As a
+backstop, the connector fails closed if an `UPDATE` returns a row its before-image did not capture.
+
+The preview/apply conflict check compares a fingerprint (`write_fingerprint`,
+`core/connectors/postgres/writes.py`). `UPDATE`/`DELETE` hash the set of primary keys; `INSERT` hashes
+the values of the columns the statement names, because the preview's rolled-back insert still consumes
+a sequence value (see ADR-021). For `INSERT ... VALUES`, a named column computed at run time
+(`DEFAULT`, `now()`, `gen_random_uuid()`, ...) is left out, since it differs between preview and apply.
 
 ## See also
 `docs/architecture/security.md` (guardrail layers), `docs/architecture/secrets.md` (the secrets

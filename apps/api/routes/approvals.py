@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.deps import (
     AuthenticatedUser,
     require_admin,
-    require_not_mcp_only_mode,
     tenant_db_session,
 )
 from apps.api.errors import ApiError
@@ -20,7 +19,7 @@ from core.engine import service as engine_service
 from core.policy import approvals as approvals_service
 from core.policy.models import Approval
 
-router = APIRouter(tags=["approvals"], dependencies=[Depends(require_not_mcp_only_mode)])
+router = APIRouter(tags=["approvals"])
 
 SessionDep = Annotated[AsyncSession, Depends(tenant_db_session)]
 UserDep = Annotated[AuthenticatedUser, Depends(require_admin)]

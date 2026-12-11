@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.deps import AuthenticatedUser, require_admin, tenant_db_session
@@ -20,7 +21,9 @@ from core.channels.mcp.knowledge import load_knowledge_map
 from core.channels.mcp.synthesize import synthesize_tools
 from core.channels.mcp.token import generate_token, hash_token
 from core.channels.mcp.tool_spec import (
+    ToolEffects,
     ToolSpec,
+    WriteStep,
     normalize_params_schema,
     tool_spec_from_scope_entry,
 )
@@ -34,16 +37,17 @@ from core.channels.mcp.webhooks import (
     set_webhook,
     webhook_out,
 )
+from core.channels.mcp.write_tool import validate_write_tool
 from core.channels.models import ChannelEndpoint, McpCall
 from core.common.audit import record_audit
 from core.common.db import get_session_factory
 from core.common.secrets import get_secrets_store
 from core.common.settings import get_settings
 from core.common.tenancy import get_tenant_id, tenant_select
-from core.connectors.base import SchemaSnapshot
+from core.connectors.base import SchemaSnapshot, TableSnapshot
 from core.db_gateway import gateway
 from core.db_gateway.gateway import ConnectionNotFound
-from core.db_gateway.validator import SqlRejected, validate_sql, validate_write
+from core.db_gateway.validator import SqlRejected, validate_sql
 from core.llm_gateway import get_gateway
 
 router = APIRouter(
@@ -73,10 +77,20 @@ class ToolIn(BaseModel):
     name: str
     description: str
     kind: Literal["read", "write"] = "write"
-    sql: str
+    #: A single statement; or leave empty and give `steps` (SPEC-022 R1) - exactly one of the two.
+    sql: str = ""
+    steps: list[WriteStep] = Field(default_factory=list)
     params_schema: dict[str, Any] = Field(default_factory=dict)
     columns: list[str] = Field(default_factory=list)
     write_policy: str = "always"
+
+    @model_validator(mode="after")
+    def _sql_xor_steps(self) -> ToolIn:
+        if bool(self.sql) == bool(self.steps):
+            raise ValueError("give exactly one of sql or steps")
+        if self.steps and (self.kind != "write" or len(self.steps) < 2):
+            raise ValueError("steps needs a write tool with at least 2 statements; use sql")
+        return self
 
 
 class McpEndpointCreateRequest(BaseModel):
@@ -88,6 +102,7 @@ class McpEndpointCreateRequest(BaseModel):
     tools: list[ToolIn] = Field(default_factory=list)
     include_query_tool: bool = False
     acknowledge_write_tools: bool = False
+    acknowledge_delete_tools: bool | None = None
     rate_limit_per_min: int | None = Field(default=None, ge=1, le=MAX_RATE_LIMIT_PER_MIN)
 
 
@@ -102,6 +117,8 @@ class ToolOut(BaseModel):
     enabled: bool
     params_schema: dict[str, Any]
     sql: str
+    steps: list[WriteStep] = Field(default_factory=list)
+    effects: ToolEffects | None = None
     warnings: list[str] = Field(default_factory=list)
     webhook: ToolWebhookOut | None = None
 
@@ -161,6 +178,8 @@ class McpEndpointPatchRequest(BaseModel):
     #: Names of existing tools to drop from this endpoint entirely (SPEC-017 R9) - distinct from
     #: `tool_enabled`, which only disables a tool without removing it from the endpoint's scope.
     remove_tools: list[str] | None = None
+    #: Required `true` to add a tool that deletes rows (SPEC-022 R8).
+    acknowledge_delete_tools: bool | None = None
 
 
 class RotateTokenResponse(BaseModel):
@@ -203,6 +222,13 @@ class TestCallRequest(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class WriteStepOut(BaseModel):
+    index: int
+    node_id: str
+    status: str
+    affected_rows: int | None = None
+
+
 class TestCallResponse(BaseModel):
     status: str
     rows: list[list[Any]] | None = None
@@ -214,6 +240,7 @@ class TestCallResponse(BaseModel):
     affected_rows: int | None = None
     message: str | None = None
     error_code: str | None = None
+    steps: list[WriteStepOut] | None = None
     duration_ms: int = 0
 
 
@@ -291,28 +318,44 @@ def _validate_and_build_tool(
     *,
     allowed_tables: frozenset[str],
     writable_tables: dict[str, tuple[str, ...]],
+    tables_by_name: dict[str, TableSnapshot],
+    acknowledge_delete: bool,
 ) -> ToolSpec:
     """The one validate-then-construct path every hand-written/drafted `ToolIn` goes through
     (SPEC-017 R2/R5): a read tool's `sql` through `validate_sql`, a write tool's through
-    `validate_write` - the exact same `core/db_gateway/validator.py` functions, never bypassed.
+    `validate_write_tool` (SPEC-022: one or more statements, DELETE allowed), which wraps the
+    `core/db_gateway/validator.py` functions - never bypassed.
     Raises `SqlRejected` on failure; `allowed_tables` doubles as `validate_sql`'s `allowed_tables`
-    and `validate_write`'s `readable_tables` (both "every table this tool may read")."""
-    params: dict[str, object] = {k: None for k in tool_in.params_schema.get("properties", {})}
+    and the write validator's `readable_tables` (both "every table this tool may read")."""
+    params_schema = normalize_params_schema(tool_in.params_schema)
+    effects: ToolEffects | None = None
     if tool_in.kind == "read":
+        params: dict[str, object] = {k: None for k in tool_in.params_schema.get("properties", {})}
         validate_sql(tool_in.sql, allowed_tables=allowed_tables, params=params)
     else:
-        validate_write(
-            tool_in.sql,
+        effects = validate_write_tool(
+            sql=tool_in.sql,
+            steps=tool_in.steps,
+            params_schema=params_schema,
             writable_tables=writable_tables,
             readable_tables=allowed_tables,
-            params=params,
-        )
+            tables_by_name=tables_by_name,
+            max_steps=get_settings().mcp_max_write_steps,
+        ).effects
+        if "delete" in effects.kinds and not acknowledge_delete:
+            raise ApiError(
+                422,
+                "acknowledgment_required",
+                "set acknowledge_delete_tools to add tools that delete rows",
+            )
     return ToolSpec(
         name=tool_in.name,
         description=tool_in.description,
         kind=tool_in.kind,
         sql=tool_in.sql,
-        params_schema=normalize_params_schema(tool_in.params_schema),
+        steps=tuple(tool_in.steps),
+        effects=effects,
+        params_schema=params_schema,
         tables=tuple(allowed_tables),
         columns=tuple(tool_in.columns),
         write_policy=tool_in.write_policy,
@@ -386,7 +429,11 @@ async def create_mcp_endpoint_route(
             try:
                 input_tools.append(
                     _validate_and_build_tool(
-                        tool_in, allowed_tables=readable_tables, writable_tables=writable_tables
+                        tool_in,
+                        allowed_tables=readable_tables,
+                        writable_tables=writable_tables,
+                        tables_by_name=tables_by_name,
+                        acknowledge_delete=bool(body.acknowledge_delete_tools),
                     )
                 )
             except SqlRejected as exc:
@@ -448,6 +495,8 @@ def _tool_out(tool: ToolSpec, endpoint: ChannelEndpoint) -> ToolOut:
         enabled=tool.enabled,
         params_schema=tool.params_schema,
         sql=tool.sql,
+        steps=list(tool.steps),
+        effects=tool.effects,
         warnings=list(stored.get("warnings", [])),
         webhook=webhook_out(endpoint, tool_name=tool.name),
     )
@@ -529,7 +578,11 @@ async def patch_mcp_endpoint_route(
         for tool_in in body.tools:
             try:
                 spec = _validate_and_build_tool(
-                    tool_in, allowed_tables=allowed_tables, writable_tables=writable_tables
+                    tool_in,
+                    allowed_tables=allowed_tables,
+                    writable_tables=writable_tables,
+                    tables_by_name={t.qualified_name: t for t in snapshot.tables},
+                    acknowledge_delete=bool(body.acknowledge_delete_tools),
                 )
             except SqlRejected as exc:
                 raise ApiError(422, exc.code, f"tool {tool_in.name!r}: {exc.message}") from exc
@@ -747,6 +800,7 @@ async def test_call_mcp_endpoint_route(
         affected_rows=outcome.affected_rows,
         message=outcome.message,
         error_code=outcome.error_code,
+        steps=[WriteStepOut(**dataclasses.asdict(s)) for s in outcome.steps] or None,
         duration_ms=duration_ms,
     )
 
@@ -764,6 +818,8 @@ def _draft_tool_out(generated: generator.GeneratedTool) -> ToolOut:
         enabled=tool.enabled,
         params_schema=tool.params_schema,
         sql=tool.sql,
+        steps=list(tool.steps),
+        effects=tool.effects,
         warnings=list(generated.warnings),
     )
 

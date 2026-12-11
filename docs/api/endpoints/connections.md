@@ -238,7 +238,7 @@ Each `checks` entry (`CheckResultOut`):
 | name | string | yes | A stable check id, e.g. `no_table_write_privilege`, `write_support_version`, `pg_xact_status_callable` (SPEC-009 R3). |
 | ok | boolean | yes | `false` fails the whole test (unless `is_warning`). |
 | detail | string | yes | Human-readable detail, naming offending objects (up to 10). |
-| is_warning | boolean | yes | `true` for checks that never fail the test (e.g. `BYPASSRLS`, write login has `DELETE`). |
+| is_warning | boolean | yes | `true` for checks that never fail the test (e.g. `BYPASSRLS`, write login has `DELETE`, reported as "DELETE on: ... (used by delete tools)"; `TRUNCATE`/`CREATE` are reported as "(allowed; the platform blocks these statements anyway)"). |
 
 Example response:
 ```json

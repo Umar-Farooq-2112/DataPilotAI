@@ -9,7 +9,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from core.connectors.base import RowDiff
+from core.connectors.base import RowDiff, ValidatedWriteSQL
 
 
 def pk_value(row: dict[str, Any], pk_columns: Sequence[str]) -> dict[str, Any]:
@@ -34,4 +34,13 @@ def compute_key_set_hash(pks: Sequence[dict[str, Any]]) -> str:
     return digest.hexdigest()
 
 
-__all__ = ["pk_value", "diff_row", "compute_key_set_hash"]
+def write_fingerprint(sql: ValidatedWriteSQL, rows: Sequence[dict[str, Any]]) -> str:
+    """The preview/apply conflict fingerprint. UPDATE/DELETE: the affected primary-key set. INSERT:
+    the values of the columns the statement names (all columns when it names none), because a
+    rolled-back preview still consumes sequence values, so generated keys never match at apply."""
+    if sql.statement_kind != "insert":
+        return compute_key_set_hash([pk_value(r, sql.pk_columns) for r in rows])
+    return compute_key_set_hash([{c: r[c] for c in (sql.insert_columns or tuple(r))} for r in rows])
+
+
+__all__ = ["pk_value", "diff_row", "compute_key_set_hash", "write_fingerprint"]

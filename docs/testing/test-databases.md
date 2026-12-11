@@ -46,5 +46,6 @@ touched once per reported variant and never used to pick a threshold.
 
 ## Roles on sample databases
 Every sample database is loaded with two roles so connection tests mirror production:
-`dp_reader` (SELECT only) and `dp_writer` (SELECT, INSERT, UPDATE; no DELETE, no DDL).
+`dp_reader` (SELECT only) and `dp_writer` (SELECT, INSERT, UPDATE, DELETE and sequence USAGE; no TRUNCATE, no DDL; see
+[SPEC-022 R12](../specs/SPEC-022-multi-statement-write-tools.md)).
 Passwords come from `.env`, never from the repo.

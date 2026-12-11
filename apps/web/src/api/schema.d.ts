@@ -1851,6 +1851,8 @@ export interface components {
         };
         /** McpEndpointCreateRequest */
         McpEndpointCreateRequest: {
+            /** Acknowledge Delete Tools */
+            acknowledge_delete_tools?: boolean | null;
             /**
              * Acknowledge Write Tools
              * @default false
@@ -1960,6 +1962,8 @@ export interface components {
         };
         /** McpEndpointPatchRequest */
         McpEndpointPatchRequest: {
+            /** Acknowledge Delete Tools */
+            acknowledge_delete_tools?: boolean | null;
             /** Enabled */
             enabled?: boolean | null;
             /** Rate Limit Per Min */
@@ -2400,6 +2404,16 @@ export interface components {
             status: string;
             undo?: components["schemas"]["UndoSummaryOut"] | null;
         };
+        /**
+         * StepRef
+         * @description A value taken from an earlier statement's RETURNING column (SPEC-022 R2).
+         */
+        StepRef: {
+            /** Column */
+            column: string;
+            /** Step */
+            step: number;
+        };
         /** SuggestionOut */
         SuggestionOut: {
             /** Built Agent Id */
@@ -2515,6 +2529,8 @@ export interface components {
             run_id?: string | null;
             /** Status */
             status: string;
+            /** Steps */
+            steps?: components["schemas"]["WriteStepOut"][] | null;
             /** Truncated */
             truncated?: boolean | null;
         };
@@ -2555,6 +2571,27 @@ export interface components {
             usd: number;
         };
         /**
+         * ToolEffects
+         * @description What a write tool can do, computed from its statements at creation (SPEC-022 R4).
+         */
+        ToolEffects: {
+            /** Cascades To */
+            cascades_to: string[];
+            /** Kinds */
+            kinds: ("insert" | "update" | "delete")[];
+            /** Multi Row */
+            multi_row: boolean;
+            /** Multi Statement */
+            multi_statement: boolean;
+            /** Tables Written */
+            tables_written: string[];
+            /**
+             * Undo
+             * @enum {string}
+             */
+            undo: "full" | "partial";
+        };
+        /**
          * ToolIn
          * @description A hand-written, suggestion-derived, or drafted (SPEC-017) tool, as given to
          *     `POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`. `kind` defaults to `"write"` so
@@ -2577,8 +2614,13 @@ export interface components {
             params_schema?: {
                 [key: string]: unknown;
             };
-            /** Sql */
+            /**
+             * Sql
+             * @default
+             */
             sql: string;
+            /** Steps */
+            steps?: components["schemas"]["WriteStep"][];
             /**
              * Write Policy
              * @default always
@@ -2591,6 +2633,7 @@ export interface components {
             columns: string[];
             /** Description */
             description: string;
+            effects?: components["schemas"]["ToolEffects"] | null;
             /** Enabled */
             enabled: boolean;
             /** Kind */
@@ -2605,6 +2648,8 @@ export interface components {
             };
             /** Sql */
             sql: string;
+            /** Steps */
+            steps?: components["schemas"]["WriteStep"][];
             /** Tables */
             tables: string[];
             /** Warnings */
@@ -2771,6 +2816,26 @@ export interface components {
             definition: {
                 [key: string]: unknown;
             };
+        };
+        /** WriteStep */
+        WriteStep: {
+            /** Refs */
+            refs?: {
+                [key: string]: components["schemas"]["StepRef"];
+            };
+            /** Sql */
+            sql: string;
+        };
+        /** WriteStepOut */
+        WriteStepOut: {
+            /** Affected Rows */
+            affected_rows?: number | null;
+            /** Index */
+            index: number;
+            /** Node Id */
+            node_id: string;
+            /** Status */
+            status: string;
         };
     };
     responses: never;

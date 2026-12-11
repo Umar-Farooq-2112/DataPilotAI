@@ -3,7 +3,7 @@ with the read login, producing a `SchemaSnapshot`. Only objects the read login c
 included. Documented in `docs/architecture/db-gateway.md`.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
@@ -68,10 +68,18 @@ _COLUMNS_SQL = """
     ORDER BY a.attrelid, a.attnum
 """
 
+_ON_DELETE: dict[str, Literal["no_action", "restrict", "cascade", "set_null", "set_default"]] = {
+    "a": "no_action",
+    "r": "restrict",
+    "c": "cascade",
+    "n": "set_null",
+    "d": "set_default",
+}
+
 _CONSTRAINTS_SQL = """
     SELECT con.oid AS con_oid, con.conrelid AS table_oid, con.conname AS name,
            con.contype AS contype, con.conkey AS conkey,
-           con.confrelid AS confrelid, con.confkey AS confkey,
+           con.confrelid AS confrelid, con.confkey AS confkey, con.confdeltype AS confdeltype,
            pg_get_constraintdef(con.oid) AS definition
     FROM pg_constraint con
     WHERE con.conrelid = ANY(%(oids)s) AND con.contype IN ('p', 'u', 'f', 'c')
@@ -205,6 +213,7 @@ async def introspect(conn: AsyncConnection) -> SchemaSnapshot:
                         referenced_schema=ref_schema,
                         referenced_table=ref_name,
                         referenced_columns=ref_columns,
+                        on_delete=_ON_DELETE[con["confdeltype"]],
                     )
                 )
 

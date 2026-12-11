@@ -346,21 +346,24 @@ async def run_write_login_checks(conn: AsyncConnection, *, role: str) -> list[Ch
             CheckResult("has_writable_tables", True, "no writable tables", is_warning=True)
         )
 
-    risky = await _tables_with_privilege(conn, role, ("DELETE", "TRUNCATE"), MAX_OFFENDING_OBJECTS)
+    deletes = await _tables_with_privilege(conn, role, ("DELETE",), MAX_OFFENDING_OBJECTS)
+    truncates = await _tables_with_privilege(conn, role, ("TRUNCATE",), MAX_OFFENDING_OBJECTS)
     schema_offenders = await _schemas_with_create(conn, role, MAX_OFFENDING_OBJECTS)
-    if risky or schema_offenders:
+    if deletes or truncates or schema_offenders:
         detail_parts = []
-        if risky:
-            detail_parts.append(f"DELETE/TRUNCATE on: {', '.join(risky)}")
+        if deletes:
+            detail_parts.append(f"DELETE on: {', '.join(deletes)} (used by delete tools)")
+        blocked = []
+        if truncates:
+            blocked.append(f"TRUNCATE on: {', '.join(truncates)}")
         if schema_offenders:
-            detail_parts.append(f"CREATE on schemas: {', '.join(schema_offenders)}")
-        results.append(
-            CheckResult(
-                "no_delete_truncate_create",
-                True,
-                "; ".join(detail_parts) + " (allowed; the platform blocks these statements anyway)",
-                is_warning=True,
+            blocked.append(f"CREATE on schemas: {', '.join(schema_offenders)}")
+        if blocked:
+            detail_parts.append(
+                "; ".join(blocked) + " (allowed; the platform blocks these statements anyway)"
             )
+        results.append(
+            CheckResult("no_delete_truncate_create", True, "; ".join(detail_parts), is_warning=True)
         )
     else:
         results.append(CheckResult("no_delete_truncate_create", True, "no DELETE/TRUNCATE/CREATE"))

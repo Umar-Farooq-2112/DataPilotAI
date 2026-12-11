@@ -1791,6 +1791,17 @@
       "McpEndpointCreateRequest": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_delete_tools": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledge Delete Tools"
+          },
           "acknowledge_write_tools": {
             "default": false,
             "title": "Acknowledge Write Tools",
@@ -2080,6 +2091,17 @@
       "McpEndpointPatchRequest": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_delete_tools": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledge Delete Tools"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -3323,6 +3345,27 @@
         "title": "StepOut",
         "type": "object"
       },
+      "StepRef": {
+        "additionalProperties": false,
+        "description": "A value taken from an earlier statement's RETURNING column (SPEC-022 R2).",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "step": {
+            "minimum": 1.0,
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "column"
+        ],
+        "title": "StepRef",
+        "type": "object"
+      },
       "SuggestionOut": {
         "properties": {
           "built_agent_id": {
@@ -3734,6 +3777,20 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WriteStepOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
           "truncated": {
             "anyOf": [
               {
@@ -3857,6 +3914,64 @@
         "title": "TestResponse",
         "type": "object"
       },
+      "ToolEffects": {
+        "additionalProperties": false,
+        "description": "What a write tool can do, computed from its statements at creation (SPEC-022 R4).",
+        "properties": {
+          "cascades_to": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cascades To",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "insert",
+                "update",
+                "delete"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "multi_row": {
+            "title": "Multi Row",
+            "type": "boolean"
+          },
+          "multi_statement": {
+            "title": "Multi Statement",
+            "type": "boolean"
+          },
+          "tables_written": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tables Written",
+            "type": "array"
+          },
+          "undo": {
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "title": "Undo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kinds",
+          "tables_written",
+          "multi_statement",
+          "multi_row",
+          "cascades_to",
+          "undo"
+        ],
+        "title": "ToolEffects",
+        "type": "object"
+      },
       "ToolIn": {
         "additionalProperties": false,
         "description": "A hand-written, suggestion-derived, or drafted (SPEC-017) tool, as given to\n`POST /v1/mcp-endpoints` or `PATCH /v1/mcp-endpoints/{id}`. `kind` defaults to `\"write\"` so\nevery existing caller that omits it keeps its exact previous behavior (SPEC-017 R4).",
@@ -3891,8 +4006,16 @@
             "type": "object"
           },
           "sql": {
+            "default": "",
             "title": "Sql",
             "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WriteStep"
+            },
+            "title": "Steps",
+            "type": "array"
           },
           "write_policy": {
             "default": "always",
@@ -3902,8 +4025,7 @@
         },
         "required": [
           "name",
-          "description",
-          "sql"
+          "description"
         ],
         "title": "ToolIn",
         "type": "object"
@@ -3920,6 +4042,16 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "effects": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolEffects"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "enabled": {
             "title": "Enabled",
@@ -3945,6 +4077,13 @@
           "sql": {
             "title": "Sql",
             "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WriteStep"
+            },
+            "title": "Steps",
+            "type": "array"
           },
           "tables": {
             "items": {
@@ -4402,6 +4541,62 @@
           "definition"
         ],
         "title": "WorkflowUpdateRequest",
+        "type": "object"
+      },
+      "WriteStep": {
+        "additionalProperties": false,
+        "properties": {
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StepRef"
+            },
+            "title": "Refs",
+            "type": "object"
+          },
+          "sql": {
+            "minLength": 1,
+            "title": "Sql",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "title": "WriteStep",
+        "type": "object"
+      },
+      "WriteStepOut": {
+        "properties": {
+          "affected_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Rows"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "node_id",
+          "status"
+        ],
+        "title": "WriteStepOut",
         "type": "object"
       }
     }

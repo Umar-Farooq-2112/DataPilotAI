@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.deps import (
     DEFAULT_ACTOR,
     require_admin,
-    require_not_mcp_only_mode,
     tenant_db_session,
 )
 from apps.api.errors import ApiError
@@ -25,9 +24,7 @@ from core.engine.storage import get_payload
 from core.policy.approvals import list_approvals, reject_for_run_cancel
 from core.undo.service import UndoNotApplied, get_undo_plan
 
-router = APIRouter(
-    tags=["runs"], dependencies=[Depends(require_admin), Depends(require_not_mcp_only_mode)]
-)
+router = APIRouter(tags=["runs"], dependencies=[Depends(require_admin)])
 
 SessionDep = Annotated[AsyncSession, Depends(tenant_db_session)]
 

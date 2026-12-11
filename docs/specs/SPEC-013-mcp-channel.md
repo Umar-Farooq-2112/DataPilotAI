@@ -61,8 +61,7 @@ under an existing connection row) -- previously this raised an uncaught exceptio
 instead of a specific, actionable error.
 
 **R7 Write call path.** A write tool call creates an internal engine run (`kind='tool'`, `subject_type='mcp_endpoint'`) with one internal node `mcp_write` that performs `validate_write` →
-`PolicyRule` evaluation (adds `McpWritePolicy`: writes need approval unless the tool's `write_policy` allows auto and the preview is under N rows; **writes from MCP never exceed the
-`WRITE_ROW_LIMIT_APPROVE`**) → preview → approval (`ctx.suspend`) → apply → undo log, exactly as SPEC-009. The tool waits up to `MCP_WRITE_WAIT_MS` (default 3,000) for the run to reach a terminal
+`PolicyRule` evaluation (adds `McpWritePolicy`: writes need approval unless the tool's `write_policy` allows auto and the preview is under N rows; **the row cap is now optional, `MCP_WRITE_ROW_LIMIT`, and tools can have several statements; see SPEC-022**) → preview → approval (`ctx.suspend`) → apply → undo log, exactly as SPEC-009. The tool waits up to `MCP_WRITE_WAIT_MS` (default 3,000) for the run to reach a terminal
 or waiting state and returns `{status: "applied", affected_rows, run_id}`, `{status: "pending_approval", approval_id, run_id, message}`, `{status: "blocked", reasons}`, `{status: "processing", run_id}` or an
 error. A generated `get_write_status` tool (`{run_id}` → status) exists whenever the endpoint has a write tool. The human approves in the Datapilot UI; the approval shows the MCP origin (endpoint and tool).
 
@@ -155,7 +154,8 @@ None. Exact MCP SDK API names are confirmed from the current official docs durin
   error codes via `ToolCallError`.
 - **R7 Write call path:** `core/blocks/mcp_write.py` (new internal node `mcp_write`,
   `internal=True`, `docs/workflow/nodes/mcp_write.md`); `core/policy/rules.py`'s new
-  `McpWritePolicy` (hard cap at `WRITE_ROW_LIMIT_APPROVE`, added only to the rule list this node
+  `McpWritePolicy` (an optional row cap, applied only when `MCP_WRITE_ROW_LIMIT` is set - see
+  SPEC-022 R8; originally a hard cap at `WRITE_ROW_LIMIT_APPROVE`; added only to the rule list this node
   uses, never to `DEFAULT_RULES`); `core/engine/dbcontext.py`'s `propose_write`/`reevaluate_write`
   gained optional `allowed_tables`/`extra_rules` parameters (backward compatible - `db_write`'s own
   calls are unchanged) so the write is validated and policy-checked against the endpoint's table

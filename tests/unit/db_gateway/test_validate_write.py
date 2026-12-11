@@ -13,6 +13,7 @@ from core.db_gateway.validator import (
     NO_PRIMARY_KEY,
     PARAMETER_MISMATCH,
     TABLE_NOT_ALLOWED,
+    UNBOUNDED_DELETE,
     UNBOUNDED_UPDATE,
     SqlRejected,
     validate_write,
@@ -61,23 +62,6 @@ def test_simple_insert_is_accepted() -> None:
 
 def test_insert_select_is_accepted() -> None:
     result = _ok("INSERT INTO orders (order_id, status) SELECT order_id, 'copied' FROM order_items")
-    assert result.statement_kind == "insert"
-
-
-def test_insert_on_conflict_do_update_is_accepted() -> None:
-    result = _ok(
-        "INSERT INTO orders (order_id, status) VALUES (:id, :status) "
-        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status",
-        {"id": 1, "status": "x"},
-    )
-    assert result.statement_kind == "insert"
-
-
-def test_insert_on_conflict_do_nothing_is_accepted() -> None:
-    result = _ok(
-        "INSERT INTO orders (order_id, status) VALUES (:id, :status) ON CONFLICT DO NOTHING",
-        {"id": 1, "status": "x"},
-    )
     assert result.statement_kind == "insert"
 
 
@@ -241,10 +225,130 @@ def test_update_variants_with_literal_predicates_are_accepted(n: int) -> None:
     assert result.statement_kind == "update"
 
 
-@pytest.mark.parametrize("n", range(8))
-def test_insert_on_conflict_variants_are_accepted(n: int) -> None:
-    result = _ok(
-        f"INSERT INTO orders (order_id, status) VALUES ({n}, 'x-{n}') "
-        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status"
+# ---- SPEC-022: DELETE behind allow_delete, INSERT column list ------------------------------
+
+DEL_WRITABLE = {"public.orders": ("id",), "public.order_lines": ("id",)}
+DEL_READABLE = frozenset(DEL_WRITABLE)
+
+
+def test_delete_with_where_is_accepted_when_allowed() -> None:
+    v = validate_write(
+        "DELETE FROM public.orders WHERE id = :id",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"id": 1},
+        allow_delete=True,
     )
-    assert result.statement_kind == "insert"
+    assert v.statement_kind == "delete"
+    assert v.table == "public.orders"
+    assert v.select_before_sql is not None and "WHERE" in v.select_before_sql
+
+
+def test_delete_is_rejected_by_default() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders WHERE id = :id",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={"id": 1},
+        )
+    assert e.value.code == FORBIDDEN_STATEMENT
+
+
+def test_delete_without_where_is_unbounded() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={},
+            allow_delete=True,
+        )
+    assert e.value.code == UNBOUNDED_DELETE == "unbounded_delete"
+
+
+def test_delete_using_other_table_must_be_readable() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders o USING public.secret s WHERE o.id = s.id",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={},
+            allow_delete=True,
+        )
+    assert e.value.code == TABLE_NOT_ALLOWED
+
+
+def test_insert_records_its_explicit_column_list() -> None:
+    v = validate_write(
+        "INSERT INTO public.order_lines (order_id, qty) VALUES (:o, :q)",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"o": 1, "q": 2},
+    )
+    assert v.insert_columns == ("order_id", "qty")
+
+
+def test_update_has_no_insert_columns() -> None:
+    v = validate_write(
+        "UPDATE public.orders SET status = :s WHERE id = :id",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"s": "x", "id": 1},
+    )
+    assert v.insert_columns == ()
+
+
+# ---- SPEC-022 final review: shapes undo cannot reverse, runtime-computed insert columns -----
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO orders (order_id, status) VALUES (:id, :status) "
+        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status",
+        "INSERT INTO orders (order_id, status) VALUES (:id, :status) ON CONFLICT DO NOTHING",
+    ],
+)
+def test_insert_on_conflict_is_rejected(sql: str) -> None:
+    exc = _rejected(sql, {"id": 1, "status": "x"})
+    assert exc.code == FORBIDDEN_STATEMENT
+    assert "ON CONFLICT" in exc.message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE orders SET order_id = :new WHERE order_id = :id",
+        "UPDATE orders o SET status = 'x', o.order_id = :new WHERE o.order_id = :id",
+        "UPDATE order_items SET LINE_NO = :new WHERE order_id = :id",
+    ],
+)
+def test_update_assigning_a_primary_key_column_is_rejected(sql: str) -> None:
+    exc = _rejected(sql, {"new": 2, "id": 1})
+    assert exc.code == FORBIDDEN_STATEMENT
+    assert "primary-key column" in exc.message
+
+
+def test_insert_columns_skip_values_computed_at_run_time() -> None:
+    v = _ok(
+        "INSERT INTO order_items (order_id, line_no, qty, note, created_at, ref, flag, neg) "
+        "VALUES (DEFAULT, :n, 3, NULL, now(), gen_random_uuid(), CURRENT_TIMESTAMP, -1)",
+        {"n": 1},
+    )
+    assert v.insert_columns == ("line_no", "qty", "note", "neg")
+
+
+def test_insert_columns_skip_a_column_computed_in_any_values_row() -> None:
+    v = _ok("INSERT INTO orders (order_id, status) VALUES (1, 'a'), (DEFAULT, 'b')")
+    assert v.insert_columns == ("status",)
+
+
+def test_insert_select_keeps_every_named_column() -> None:
+    v = _ok("INSERT INTO orders (order_id, status) SELECT order_id, 'copied' FROM order_items")
+    assert v.insert_columns == ("order_id", "status")
+
+
+def test_unquoted_insert_columns_are_lower_cased_and_quoted_ones_kept() -> None:
+    v = _ok('INSERT INTO orders (Order_Id, "Status") VALUES (:id, :s)', {"id": 1, "s": "x"})
+    assert v.insert_columns == ("order_id", "Status")

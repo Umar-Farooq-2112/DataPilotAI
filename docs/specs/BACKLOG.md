@@ -137,6 +137,12 @@ write tools; endpoint management API and page. **Contracts:**
 **Key acceptance:** an MCP client can list and call tools; a token only reaches its chosen tables;
 write tools obey policy and create approvals; tool inputs are validated and bound.
 
+## SPEC-022 Multi-statement write tools (added after v1 planning)
+**Delivers:** MCP write tools with several INSERT/UPDATE/DELETE statements run as chained durable steps,
+primary-key value passing between them, DELETE, effect flags, optional approval and row cap.
+**Decides:** ADR-020, ADR-021. **Follow-ups (not built):** atomic all-or-nothing multi-statement writes;
+cascade capture for undo (rows changed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT`).
+
 ## SPEC-014 Costs and observability
 **Delivers:** cost APIs and dashboard (`GET /v1/costs?group_by=`), per-run and per-step cost views,
 budgets (log only) and alerts in the UI, OpenTelemetry traces across api/worker/mcp, the Grafana

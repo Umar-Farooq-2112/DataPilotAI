@@ -102,9 +102,9 @@ class Settings(BaseSettings):
     #: hard row limit, a non-soft confirmed rule violation) still fail closed regardless.
     auto_apply_writes: bool = False
 
-    #: when true, the agent/workflow/run subsystem's API routes are disabled (404) and the web UI
-    #: only shows connections, the knowledge map and MCP endpoints - the product scoped down to
-    #: "connect a database, build an MCP server on it".
+    #: when true, the agent/workflow/suggestion/notification API routes are disabled
+    #: (404) and the web UI only shows connections, the knowledge map, MCP endpoints, runs and
+    #: approvals - the product scoped down to "connect a database, build an MCP server on it".
     mcp_only_mode: bool = False
 
     # core/builder (SPEC-011 R10)
@@ -124,6 +124,8 @@ class Settings(BaseSettings):
     mcp_allowed_hosts: str = "localhost,127.0.0.1"
     mcp_statement_timeout_ms: int = 10_000
     mcp_write_wait_ms: int = 3_000
+    mcp_max_write_steps: int = 20  # SPEC-022 R2
+    mcp_write_row_limit: int | None = None  # SPEC-022 R5: unset = no cap
     mcp_rate_limit_per_min: int = 60
     mcp_auto_disable_on_abuse: bool = False
     mcp_public_url: str = "http://localhost:8001"
