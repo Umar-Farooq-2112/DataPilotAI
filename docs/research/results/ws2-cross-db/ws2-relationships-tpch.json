@@ -1,0 +1,34 @@
+{
+  "workstream": "WS2",
+  "connection_id": "conn_01M9JHFJZVRKB5Q5J5Z6VHE4NW",
+  "ground_truth": "tests/evals/fixtures/tpch_ground_truth.json",
+  "expected_count": 8,
+  "predicted_count": 0,
+  "predicted": [],
+  "missed": [
+    "public.customer(c_nationkey)->public.nation(n_nationkey)",
+    "public.lineitem(l_orderkey)->public.orders(o_orderkey)",
+    "public.lineitem(l_partkey,l_suppkey)->public.partsupp(ps_partkey,ps_suppkey)",
+    "public.nation(n_regionkey)->public.region(r_regionkey)",
+    "public.orders(o_custkey)->public.customer(c_custkey)",
+    "public.partsupp(ps_partkey)->public.part(p_partkey)",
+    "public.partsupp(ps_suppkey)->public.supplier(s_suppkey)",
+    "public.supplier(s_nationkey)->public.nation(n_nationkey)"
+  ],
+  "false_positives": [],
+  "metric": {
+    "precision": 1.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "true_positives": 0,
+    "false_positives": 0,
+    "false_negatives": 8
+  },
+  "precision_ci_95": null,
+  "recall_ci_95": {
+    "point_estimate": 0.0,
+    "low": 0.0,
+    "high": 0.0,
+    "n_resamples": 2000
+  }
+}

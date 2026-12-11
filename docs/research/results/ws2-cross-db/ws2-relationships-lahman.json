@@ -1,0 +1,57 @@
+{
+  "workstream": "WS2",
+  "connection_id": "conn_01M9JC2YYQF03AHGD13CR4C1WD",
+  "ground_truth": "tests/evals/fixtures/lahman_ground_truth.json",
+  "expected_count": 22,
+  "predicted_count": 22,
+  "predicted": [
+    "public.allstarfull(playerid)->public.people(playerid)",
+    "public.appearances(playerid)->public.people(playerid)",
+    "public.awardsmanagers(playerid)->public.people(playerid)",
+    "public.awardsplayers(playerid)->public.people(playerid)",
+    "public.awardssharemanagers(playerid)->public.people(playerid)",
+    "public.awardsshareplayers(playerid)->public.people(playerid)",
+    "public.batting(playerid)->public.people(playerid)",
+    "public.battingpost(playerid)->public.people(playerid)",
+    "public.collegeplaying(playerid)->public.people(playerid)",
+    "public.collegeplaying(schoolid)->public.schools(schoolid)",
+    "public.fielding(playerid)->public.people(playerid)",
+    "public.fieldingof(playerid)->public.people(playerid)",
+    "public.fieldingofsplit(playerid)->public.people(playerid)",
+    "public.fieldingpost(playerid)->public.people(playerid)",
+    "public.halloffame(playerid)->public.people(playerid)",
+    "public.homegames(park)->public.parks(park)",
+    "public.managers(playerid)->public.people(playerid)",
+    "public.managershalf(playerid)->public.people(playerid)",
+    "public.pitching(playerid)->public.people(playerid)",
+    "public.pitchingpost(playerid)->public.people(playerid)",
+    "public.salaries(playerid)->public.people(playerid)",
+    "public.teams(franchid)->public.teamsfranchises(franchid)"
+  ],
+  "missed": [
+    "public.teams(park)->public.parks(park)"
+  ],
+  "false_positives": [
+    "public.homegames(park)->public.parks(park)"
+  ],
+  "metric": {
+    "precision": 0.9545454545454546,
+    "recall": 0.9545454545454546,
+    "f1": 0.9545454545454546,
+    "true_positives": 21,
+    "false_positives": 1,
+    "false_negatives": 1
+  },
+  "precision_ci_95": {
+    "point_estimate": 0.9545454545454546,
+    "low": 0.8636363636363636,
+    "high": 1.0,
+    "n_resamples": 2000
+  },
+  "recall_ci_95": {
+    "point_estimate": 0.9545454545454546,
+    "low": 0.8636363636363636,
+    "high": 1.0,
+    "n_resamples": 2000
+  }
+}

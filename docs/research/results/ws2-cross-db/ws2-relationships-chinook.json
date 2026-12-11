@@ -1,0 +1,43 @@
+{
+  "workstream": "WS2",
+  "connection_id": "conn_01M9JGZRRJ9BRRCJX4MYNQV20H",
+  "ground_truth": "tests/evals/fixtures/chinook_ground_truth.json",
+  "expected_count": 11,
+  "predicted_count": 9,
+  "predicted": [
+    "public.album(artist_id)->public.artist(artist_id)",
+    "public.invoice(customer_id)->public.customer(customer_id)",
+    "public.invoice_line(invoice_id)->public.invoice(invoice_id)",
+    "public.invoice_line(track_id)->public.track(track_id)",
+    "public.playlist_track(playlist_id)->public.playlist(playlist_id)",
+    "public.playlist_track(track_id)->public.track(track_id)",
+    "public.track(album_id)->public.album(album_id)",
+    "public.track(genre_id)->public.genre(genre_id)",
+    "public.track(media_type_id)->public.media_type(media_type_id)"
+  ],
+  "missed": [
+    "public.customer(support_rep_id)->public.employee(employee_id)",
+    "public.employee(reports_to)->public.employee(employee_id)"
+  ],
+  "false_positives": [],
+  "metric": {
+    "precision": 1.0,
+    "recall": 0.8181818181818182,
+    "f1": 0.9,
+    "true_positives": 9,
+    "false_positives": 0,
+    "false_negatives": 2
+  },
+  "precision_ci_95": {
+    "point_estimate": 1.0,
+    "low": 1.0,
+    "high": 1.0,
+    "n_resamples": 2000
+  },
+  "recall_ci_95": {
+    "point_estimate": 0.8181818181818182,
+    "low": 0.5454545454545454,
+    "high": 1.0,
+    "n_resamples": 2000
+  }
+}

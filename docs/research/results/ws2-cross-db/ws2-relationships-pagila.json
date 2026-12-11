@@ -1,0 +1,83 @@
+{
+  "workstream": "WS2",
+  "connection_id": "conn_01M9JH2AVDVVZMY8EV7MB8CQBZ",
+  "ground_truth": "tests/evals/fixtures/pagila_ground_truth.json",
+  "expected_count": 36,
+  "predicted_count": 42,
+  "predicted": [
+    "public.address(city_id)->public.city(city_id)",
+    "public.city(country_id)->public.country(country_id)",
+    "public.customer(address_id)->public.address(address_id)",
+    "public.customer(store_id)->public.store(store_id)",
+    "public.film(language_id)->public.language(language_id)",
+    "public.film_actor(actor_id)->public.actor(actor_id)",
+    "public.film_actor(film_id)->public.film(film_id)",
+    "public.film_category(category_id)->public.category(category_id)",
+    "public.film_category(film_id)->public.film(film_id)",
+    "public.inventory(film_id)->public.film(film_id)",
+    "public.inventory(store_id)->public.store(store_id)",
+    "public.payment(customer_id)->public.customer(customer_id)",
+    "public.payment(rental_id)->public.rental(rental_id)",
+    "public.payment(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_01(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_01(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_01(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_02(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_02(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_02(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_03(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_03(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_03(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_04(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_04(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_04(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_05(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_05(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_05(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_06(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_06(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_06(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_07(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_07(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_07(staff_id)->public.staff(staff_id)",
+    "public.rental(customer_id)->public.customer(customer_id)",
+    "public.rental(inventory_id)->public.inventory(inventory_id)",
+    "public.rental(staff_id)->public.staff(staff_id)",
+    "public.staff(address_id)->public.address(address_id)",
+    "public.staff(store_id)->public.store(store_id)",
+    "public.store(address_id)->public.address(address_id)",
+    "public.store(manager_staff_id)->public.staff(staff_id)"
+  ],
+  "missed": [
+    "public.film(original_language_id)->public.language(language_id)"
+  ],
+  "false_positives": [
+    "public.payment(customer_id)->public.customer(customer_id)",
+    "public.payment(rental_id)->public.rental(rental_id)",
+    "public.payment(staff_id)->public.staff(staff_id)",
+    "public.payment_p2022_07(customer_id)->public.customer(customer_id)",
+    "public.payment_p2022_07(rental_id)->public.rental(rental_id)",
+    "public.payment_p2022_07(staff_id)->public.staff(staff_id)",
+    "public.store(manager_staff_id)->public.staff(staff_id)"
+  ],
+  "metric": {
+    "precision": 0.8333333333333334,
+    "recall": 0.9722222222222222,
+    "f1": 0.8974358974358975,
+    "true_positives": 35,
+    "false_positives": 7,
+    "false_negatives": 1
+  },
+  "precision_ci_95": {
+    "point_estimate": 0.8333333333333334,
+    "low": 0.7142857142857143,
+    "high": 0.9523809523809523,
+    "n_resamples": 2000
+  },
+  "recall_ci_95": {
+    "point_estimate": 0.9722222222222222,
+    "low": 0.9166666666666666,
+    "high": 1.0,
+    "n_resamples": 2000
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "workstream": "WS2",
+  "connection_id": "conn_01M9JHMQ7VVS45JHB1X4342GM1",
+  "ground_truth": "tests/evals/fixtures/airlines_ground_truth.json",
+  "expected_count": 7,
+  "predicted_count": 4,
+  "predicted": [
+    "bookings.flights(aircraft_code)->bookings.aircrafts_data(aircraft_code)",
+    "bookings.seats(aircraft_code)->bookings.aircrafts_data(aircraft_code)",
+    "bookings.ticket_flights(flight_id)->bookings.flights(flight_id)",
+    "bookings.ticket_flights(ticket_no)->bookings.tickets(ticket_no)"
+  ],
+  "missed": [
+    "bookings.flights(arrival_airport)->bookings.airports_data(airport_code)",
+    "bookings.flights(departure_airport)->bookings.airports_data(airport_code)",
+    "bookings.tickets(book_ref)->bookings.bookings(book_ref)"
+  ],
+  "false_positives": [],
+  "metric": {
+    "precision": 1.0,
+    "recall": 0.5714285714285714,
+    "f1": 0.7272727272727273,
+    "true_positives": 4,
+    "false_positives": 0,
+    "false_negatives": 3
+  },
+  "precision_ci_95": {
+    "point_estimate": 1.0,
+    "low": 1.0,
+    "high": 1.0,
+    "n_resamples": 2000
+  },
+  "recall_ci_95": {
+    "point_estimate": 0.5714285714285714,
+    "low": 0.2857142857142857,
+    "high": 0.8571428571428571,
+    "n_resamples": 2000
+  }
+}

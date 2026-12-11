@@ -1,0 +1,26 @@
+{
+  "relationship": [
+    "public.allstarfull(playerid)->public.people(playerid)",
+    "public.appearances(playerid)->public.people(playerid)",
+    "public.awardsmanagers(playerid)->public.people(playerid)",
+    "public.awardsplayers(playerid)->public.people(playerid)",
+    "public.awardssharemanagers(playerid)->public.people(playerid)",
+    "public.awardsshareplayers(playerid)->public.people(playerid)",
+    "public.batting(playerid)->public.people(playerid)",
+    "public.battingpost(playerid)->public.people(playerid)",
+    "public.collegeplaying(playerid)->public.people(playerid)",
+    "public.collegeplaying(schoolid)->public.schools(schoolid)",
+    "public.fielding(playerid)->public.people(playerid)",
+    "public.fieldingof(playerid)->public.people(playerid)",
+    "public.fieldingofsplit(playerid)->public.people(playerid)",
+    "public.fieldingpost(playerid)->public.people(playerid)",
+    "public.halloffame(playerid)->public.people(playerid)",
+    "public.managers(playerid)->public.people(playerid)",
+    "public.managershalf(playerid)->public.people(playerid)",
+    "public.pitching(playerid)->public.people(playerid)",
+    "public.pitchingpost(playerid)->public.people(playerid)",
+    "public.salaries(playerid)->public.people(playerid)",
+    "public.teams(franchid)->public.teamsfranchises(franchid)",
+    "public.teams(park)->public.parks(park)"
+  ]
+}
