@@ -124,7 +124,8 @@ def compute_effects(
     cascades: set[str] = set()
     for v in validated:
         if v.statement_kind == "delete":
-            _collect_cascades(v.table, tables_by_name, {v.table}, cascades)
+            # visited starts empty so a self-referencing cascading FK lists the table itself.
+            _collect_cascades(v.table, tables_by_name, set(), cascades)
     return ToolEffects(
         kinds=tuple(sorted({v.statement_kind for v in validated})),
         tables_written=tuple(sorted({v.table for v in validated})),

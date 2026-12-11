@@ -190,6 +190,30 @@ def test_unknown_on_delete_rule_is_treated_as_partial() -> None:
     assert r.effects.cascades_to == ("public.order_lines",) and r.effects.undo == "partial"
 
 
+def test_self_referencing_cascade_lists_the_table_and_partial_undo() -> None:
+    self_fk = ForeignKeySnapshot(
+        name="fk_parent",
+        columns=("parent_id",),
+        referenced_schema="public",
+        referenced_table="notes",
+        referenced_columns=("id",),
+        on_delete="cascade",
+    )
+    tables = _tables("no_action") | {
+        "public.notes": _table("notes", ("id", "order_id", "parent_id"), (self_fk,))
+    }
+    r = validate_write_tool(
+        sql="DELETE FROM public.notes WHERE id = :id",
+        steps=[],
+        params_schema=_schema("id"),
+        writable_tables=_WRITABLE,
+        readable_tables=_READABLE,
+        tables_by_name=tables,
+        max_steps=20,
+    )
+    assert r.effects.cascades_to == ("public.notes",) and r.effects.undo == "partial"
+
+
 def test_single_statement_write_tool_gets_effects_too() -> None:
     r = _run(sql="UPDATE public.orders SET status = :s WHERE id = :id", props=("s", "id"))
     assert r.effects.kinds == ("update",)

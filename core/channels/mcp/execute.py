@@ -165,7 +165,11 @@ def build_write_run_definition(tool: ToolSpec, arguments: dict[str, Any]) -> dic
         config: dict[str, Any] = {
             "sql": stmt.sql,
             "params": (
-                {k: arguments.get(k) for k in placeholders(stmt.sql) if k not in stmt.refs}
+                {
+                    k: arguments[k]
+                    for k in placeholders(stmt.sql)
+                    if k in arguments and k not in stmt.refs
+                }
                 if multi
                 else arguments
             ),

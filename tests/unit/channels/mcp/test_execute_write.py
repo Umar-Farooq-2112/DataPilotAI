@@ -65,6 +65,13 @@ def test_multi_statement_definition_chains_nodes_and_splits_params() -> None:
     }
 
 
+def test_multi_statement_omitted_argument_is_left_out_not_sent_as_null() -> None:
+    # A missing argument must reach the validator as missing (parameter_mismatch), exactly like a
+    # single-statement tool, never as a NULL write.
+    d = build_write_run_definition(_parent_child(), {"status": "new"})
+    assert d["nodes"][1]["config"]["params"] == {}
+
+
 def _row(i: int, status: str, rows: int | None = None, ref: str | None = None) -> StepRow:
     out = {"affected_rows": rows} if rows is not None else None
     return StepRow(f"write_{i}", status, out, "approval" if ref else None, ref)
