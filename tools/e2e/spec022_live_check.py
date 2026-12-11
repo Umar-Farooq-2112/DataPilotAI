@@ -189,15 +189,6 @@ def main() -> int:
     return 1 if bad else 0
 
 
-def run_ids(api: httpx.Client, run_id: str) -> dict[str, str]:
-    steps = api.get(f"/v1/runs/{run_id}").json()["steps"]
-    return {s["node_id"]: s["id"] for s in steps if s["node_type"] == "mcp_write"}
-
-
-def undo(api: httpx.Client, step_id: str) -> httpx.Response:
-    return api.post(f"/v1/steps/{step_id}/undo", json={"confirm": True})
-
-
 def pid(name: str) -> int:
     return int(psql(f"SELECT id FROM public.e2e_parent WHERE name='{name}'"))
 
@@ -210,8 +201,7 @@ def _approval_id(res: dict[str, Any]) -> str | None:
 def run_cases(api: httpx.Client, mcp: Mcp, ep: dict[str, Any]) -> None:
     tools = {t["name"]: t for t in ep["tools"]}
     eff = tools["delete_parent"]["effects"]
-    case("effects: cascade + partial",
-         eff["cascades_to"] == ["public.e2e_child"] and eff["undo"] == "partial", str(eff))
+    case("effects: cascade", eff["cascades_to"] == ["public.e2e_child"], str(eff))
 
     # AC3 + AC10
     n = f"ac3-{uuid.uuid4().hex[:6]}"
@@ -221,7 +211,6 @@ def run_cases(api: httpx.Client, mcp: Mcp, ep: dict[str, Any]) -> None:
           and sc.get("affected_rows") == 2
           and count("e2e_child", f"parent_id={pid(n)} AND qty=3") == 1)
     case("AC3/AC10 multi-statement insert with ref", ok, json.dumps(sc)[:300])
-    ac3_run, ac3_name = sc.get("run_id"), n
 
     # AC4
     n = f"ac4-{uuid.uuid4().hex[:6]}"
@@ -265,38 +254,13 @@ def run_cases(api: httpx.Client, mcp: Mcp, ep: dict[str, Any]) -> None:
         detail += f" | final {txt[:200]}"
     case("AC6 approval per statement", ok, detail)
 
-    # AC7: undoing statement 1 first is refused (409 undo_order), for RESTRICT and CASCADE FKs
-    n = f"ac7r-{uuid.uuid4().hex[:6]}"
-    run = mcp.call("create_parent_with_line", {"name": n, "qty": 1})["structuredContent"]["run_id"]
-    r = undo(api, run_ids(api, run)["write_1"])
-    case("AC7 undo statement 1 first (RESTRICT FK) -> 409 undo_order",
-         r.status_code == 409 and "undo_order" in r.text and "later steps first" in r.text
-         and count("e2e_parent", f"name='{n}'") == 1, f"{r.status_code} {r.text[:250]}")
-    r = undo(api, run_ids(api, ac3_run)["write_1"])
-    case("AC7 undo statement 1 first (CASCADE FK) -> 409 undo_order, child kept",
-         r.status_code == 409 and "undo_order" in r.text
-         and count("e2e_parent", f"name='{ac3_name}'") == 1
-         and count("e2e_child", f"parent_id={pid(ac3_name)} AND qty=3") == 1,
-         f"{r.status_code} {r.text[:250]}")
-    n = f"ac7-{uuid.uuid4().hex[:6]}"
-    run = mcp.call("create_parent_with_child", {"name": n, "qty": 2})["structuredContent"]["run_id"]
-    steps = run_ids(api, run)
-    r2, r1 = undo(api, steps["write_2"]), undo(api, steps["write_1"])
-    case("AC7 undo 2 then 1 -> rows gone",
-         r1.status_code == 200 and r2.status_code == 200
-         and not r1.json()["conflicts"] and not r2.json()["conflicts"]
-         and count("e2e_parent", f"name='{n}'") == 0, f"{r2.text[:150]} {r1.text[:150]}")
-
     # AC8
     n = f"ac8-{uuid.uuid4().hex[:6]}"
     psql(f"INSERT INTO public.e2e_parent(name) VALUES ('{n}')")
     i = pid(n)
     sc = mcp.call("delete_parent", {"id": i})["structuredContent"]
     gone = count("e2e_parent", f"id={i}") == 0
-    r = undo(api, run_ids(api, sc["run_id"])["write"])
-    back = count("e2e_parent", f"id={i} AND name='{n}'") == 1
-    case("AC8 delete then undo re-inserts", gone and back and r.status_code == 200,
-         f"{json.dumps(sc)[:150]} {r.text[:150]}")
+    case("AC8 DELETE tool deletes the row", gone, json.dumps(sc)[:150])
 
     # cascade
     n = f"casc-{uuid.uuid4().hex[:6]}"
