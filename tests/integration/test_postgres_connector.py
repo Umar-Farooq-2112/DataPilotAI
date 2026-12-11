@@ -442,7 +442,7 @@ async def test_write_login_checks_warn_on_delete(
 ) -> None:
     admin = await _admin_connection(db_env)
     async with admin.cursor() as cur:
-        await cur.execute("GRANT DELETE ON orders TO dp_writer")
+        await cur.execute("GRANT DELETE, TRUNCATE ON orders TO dp_writer")
     await admin.commit()
     await admin.close()
     try:
@@ -453,12 +453,13 @@ async def test_write_login_checks_warn_on_delete(
         assert no_delete.ok is True
         assert no_delete.is_warning is True
         assert "orders" in no_delete.detail
-        assert "blocked anyway" not in no_delete.detail
         assert "used by delete tools" in no_delete.detail
+        assert "TRUNCATE on: public.orders (TRUNCATE)" in no_delete.detail
+        assert no_delete.detail.endswith("(allowed; the platform blocks these statements anyway)")
     finally:
         admin2 = await _admin_connection(db_env)
         async with admin2.cursor() as cur:
-            await cur.execute("REVOKE DELETE ON orders FROM dp_writer")
+            await cur.execute("REVOKE DELETE, TRUNCATE ON orders FROM dp_writer")
         await admin2.commit()
         await admin2.close()
 
