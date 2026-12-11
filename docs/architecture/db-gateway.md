@@ -125,12 +125,13 @@ the same row.
 Single-table `INSERT`, `UPDATE` and `DELETE` go through `validate_write`. `DELETE` is accepted only
 when the caller passes `allow_delete=True` (the MCP path); it needs a `WHERE` (`unbounded_delete`
 otherwise). Agent workflows never pass it, so they still block `DELETE`. Preview shows the rows that
-would be deleted, and the undo log keeps each deleted row's full `before` image; undo re-inserts it.
-Rows removed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` are not captured (the tool's effects say
-`undo: partial`; `on_delete` in the snapshot is how the cascade targets are found).
+would be deleted, and the internal write record (`undo_log`) keeps each deleted row's full
+`before` image (there is no undo, ADR-022). Rows removed by `ON DELETE CASCADE`/`SET NULL`/
+`SET DEFAULT` are not captured (the tool's effects list them in `cascades_to`; `on_delete` in the
+snapshot is how the cascade targets are found; an unknown rule is not reported).
 `INSERT ... ON CONFLICT` and an `UPDATE` that assigns a primary-key column are rejected
-(`forbidden_statement`): undo restores rows by primary key from a before-image, and neither has one
-for the row it overwrites, so undoing it would delete a row that existed before the write. As a
+(`forbidden_statement`): the write record is keyed by primary key from a before-image, and neither
+has one for the row it overwrites. As a
 backstop, the connector fails closed if an `UPDATE` returns a row its before-image did not capture.
 
 The preview/apply conflict check compares a fingerprint (`write_fingerprint`,

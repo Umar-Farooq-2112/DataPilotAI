@@ -21,7 +21,7 @@ visually — like n8n, but built for databases.
 4. **Test.** Run it on a copy of the database and see exactly what would happen.
 5. **Run.** Schedule it or run it manually; expose MCP tools to Claude, Cursor or a chatbot.
 6. **Stay in control.** Confirmed rules act as guardrails, risky writes wait for approval,
-   every change can be undone, every run shows its cost.
+   every write is previewed and approved, every run shows its cost.
 
 ## Who it is for
 - **App developers** who want AI features (a chatbot, automations) on their existing database
@@ -47,5 +47,5 @@ multi-user teams and roles · cloud deployment.
 
 ## Success looks like
 A demo on a sample store database where you connect, see the knowledge map and rules, build an
-agent from a suggestion, practice-run it, launch it, approve a write and undo it, with the cost
+agent from a suggestion, practice-run it, launch it, approve a write, with the cost
 of every step visible, and a chaos test showing zero lost runs and zero duplicate actions.

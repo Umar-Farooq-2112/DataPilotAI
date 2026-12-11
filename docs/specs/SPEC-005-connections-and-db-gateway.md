@@ -190,7 +190,7 @@ rows.
 19. **Given** a clean checkout, **then** `make check` passes and the PR cites SPEC-005.
 
 ## Out of scope
-Writes (preview, apply, undo: SPEC-009), practice copies (SPEC-012), profiling and meaning inference (SPEC-008),
+Writes (preview, apply: SPEC-009), practice copies (SPEC-012), profiling and meaning inference (SPEC-008),
 MySQL, SSH tunnels, connection poolers like PgBouncer, row-level security awareness, per-user query permissions.
 
 ## Test plan

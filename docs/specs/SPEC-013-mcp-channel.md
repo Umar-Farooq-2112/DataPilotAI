@@ -12,7 +12,7 @@ purpose: Expose scoped, typed database tools to MCP clients (Claude, Cursor, cha
 
 ## Goal
 A developer clicks "Create MCP endpoint", picks tables, and gets a URL and a token for their chatbot or coding assistant. The tools are **typed, parameterized and scoped**:
-clients can only do what the tools allow, writes go through preview, policy, approval and undo, and every call is limited and logged.
+clients can only do what the tools allow, writes go through preview, policy, and approval, and every call is limited and logged.
 
 ## Behavior
 The user creates an endpoint for a connection and chosen tables. The platform generates tools (`get_`, `list_`, `search_` per table; write tools only when explicitly selected

@@ -87,7 +87,7 @@ SPEC-006 produces it, plus one doc per node in `docs/workflow/nodes/`.
 | `schedule` | trigger | none | `cron`, `timezone` | `scheduled_for` |
 | `manual` | trigger | none | optional `input_schema` (JSON Schema) | `input` |
 | `db_read` | data | reads database | `sql` (single SELECT), `params`, `max_rows` (default 500, max 10 000), `timeout_s` (default 30) | `rows`, `row_count`, `truncated` |
-| `db_write` | data | **writes database** | `sql` (UPDATE or INSERT only), `params`, `expected_max_rows`, `approval` (`auto`, `always`, `auto_if_rows_under:N`; the policy engine has the final say) | `affected_rows`, `undo_ref` |
+| `db_write` | data | **writes database** | `sql` (UPDATE or INSERT only), `params`, `expected_max_rows`, `approval` (`auto`, `always`, `auto_if_rows_under:N`; the policy engine has the final say) | `affected_rows` |
 | `transform` | data | none | declarative `operations`: `select`, `rename`, `filter`, `map`, `count`, `sum`, `group_by` | `result` |
 | `ai_step` | ai | model call | `task`, `tier`, `inputs` (paths), `output_schema`, `max_output_tokens` | `output` (validated), `usage` |
 | `decide` | ai | model call | `input` (path), `questions[]` (id, prompt, kind `choice` \| `score` \| `boolean`, choices) | `decisions` (per question: choice, score, probability) |

@@ -7,8 +7,15 @@ purpose: Implement safe writes: write validation, policy engine, preview, approv
 # SPEC-009: Policy, approvals and undo
 
 **Status:** implemented
+
+> **Undo removed (2026-12-12, owner decision, `docs/adr/ADR-022-remove-user-facing-undo.md`).** The undo
+> requirements in this spec (R8, the undo API and the undo parts of the UI, core/undo (removed),
+> `UNDO_BATCH_SIZE`, undo acceptance criteria 10, 11 and the undo part of 15) were implemented and
+> then removed; they are kept below only as history and no longer apply. The `undo_log` table and
+> its recording in R6 stay as an internal per-write record (it carries `written_keys` between the
+> statements of an MCP write tool).
 **Depends on:** SPEC-005, SPEC-007, SPEC-008 (implemented)
-**Modules touched:** `core/policy`, `core/undo`, `core/db_gateway`, `core/connectors/postgres`, `core/blocks` (`db_write`, `approval`), `core/engine` (use only), `apps/api`, `apps/web`, `tests/chaos`
+**Modules touched:** `core/policy`, core/undo (removed), `core/db_gateway`, `core/connectors/postgres`, `core/blocks` (`db_write`, `approval`), `core/engine` (use only), `apps/api`, `apps/web`, `tests/chaos`
 
 ## Goal
 Let agents change customer data safely: every write is validated, previewed, checked against confirmed business rules and the
@@ -92,7 +99,7 @@ still matches); `in progress` → wait up to 10 s and ask again, then `Unknown`;
 with `side_effect_unknown` and creates an in-app-visible failure; the write is **never** repeated automatically. A started row with no
 `committing` phase (died before step 4) is safe to restart from R3.
 
-**R8 Undo** (`core/undo`). `POST /v1/steps/{id}/undo` `{confirm: true}` and `GET /v1/steps/{id}/undo` (plan: counts of entries by
+**R8 Undo** (core/undo (removed)). `POST /v1/steps/{id}/undo` `{confirm: true}` and `GET /v1/steps/{id}/undo` (plan: counts of entries by
 status, which rows would revert). For each `undo_log` entry with `undo_status='none'`, using the write login in one transaction per
 `UNDO_BATCH_SIZE` (default 500) rows:
 - updated rows: `UPDATE t SET <cols> = b.<cols> FROM jsonb_populate_record(NULL::t, :before) b WHERE pk = :pk AND to_jsonb(t) = :after::jsonb`;
@@ -235,15 +242,15 @@ None.
   reached `committing`, otherwise polls `connector.xact_status` (up to 10s) and returns
   `Done`/`NotDone` (deleting the pending `undo_log` rows first)/`Unknown` for
   `committed`/`aborted`/anything else, per ADR-011.
-- **R8 Undo:** `core/undo/service.py` (`get_undo_plan`, `apply_undo` — compare-and-set per entry,
+- **R8 Undo:** core/undo/service.py (removed) (`get_undo_plan`, `apply_undo` — compare-and-set per entry,
   one customer-database transaction per `UNDO_BATCH_SIZE` batch, `DELETE` only for an undo-of-
   insert and only via the write login, `no_delete_privilege` on `InsufficientPrivilege`).
-  `GET`/`POST /v1/steps/{id}/undo` in `apps/api/routes/undo.py`. **Shortcut (flagged, not silently
+  `GET`/`POST /v1/steps/{id}/undo` in apps/api/routes/undo.py (removed). **Shortcut (flagged, not silently
   skipped):** a crash between the customer-database commit and the platform `undo_log` commit can
   report an actually-successful restore as `conflict` on retry (never double-applies — the
   compare-and-set is itself idempotent — but not always accurately re-reported); documented in
-  `core/undo/service.py`. Undo itself has no xid8-style reconciliation; R7 only asks for one on the
-  write path (tests: `tests/unit/undo/test_service.py`;
+  core/undo/service.py (removed). Undo itself has no xid8-style reconciliation; R7 only asks for one on the
+  write path (tests: tests/unit/undo/test_service.py (removed);
   `tests/integration/test_postgres_connector.py`'s `apply_write` tests cover the same
   compare-and-set primitive undo reuses).
 - **R9 Nodes:** `core/blocks/db_write.py` (`propose_write` -> block/approve/allow -> `_apply`,
@@ -256,7 +263,7 @@ None.
   `tests/unit/blocks/test_db_write.py`, `test_approval.py`, against a fake `ctx.db`/
   `ctx.suspend`/`ctx.side_effect`, no database).
 - **R10 API:** `apps/api/routes/approvals.py` (`GET /v1/approvals`, `GET /v1/approvals/{id}`,
-  `POST .../decide`) and `apps/api/routes/undo.py` (`GET`/`POST /v1/steps/{id}/undo`), both under
+  `POST .../decide`) and apps/api/routes/undo.py (removed) (`GET`/`POST /v1/steps/{id}/undo`), both under
   `require_admin`. `GET /v1/runs/{id}` now includes each `db_write`/`approval` step's approval and
   undo summary.
 - **R11 UI:** `apps/web/app/(app)/approvals/page.tsx` (Pending/Decided tabs, polled every 15s) and

@@ -2,9 +2,9 @@
 status: approved
 owner: core/policy
 last_reviewed: 2026-11-30
-purpose: Policy decisions, the write path with preview and approval, undo, and practice mode.
+purpose: Policy decisions, the write path with preview and approval, and practice mode.
 ---
-# Policy, approvals, undo and practice
+# Policy, approvals and practice
 
 ## Policy engine
 Every proposed action (a query, a write, a notification, an MCP tool call) is evaluated by
@@ -56,17 +56,10 @@ directly: `SELECT pg_xact_status(:xid8)`.
 This needs PostgreSQL 13+ (`pg_xact_status`/`xid8`); older servers fail the connection test and
 `preview_write`/`apply_write` with `write_support`.
 
-## Undo
-- Per undo entry, restore only if the row's current values equal the entry's `after` values
-  (compare-and-set). Updated rows are set back to `before`; inserted rows are deleted if unchanged
-  (ADR-008).
-- Rows changed since the agent's write are **skipped and reported** as `conflict`; undo never
-  overwrites someone else's change. A forced undo is out of scope for v1.
-- An insert's undo needs the write login's `DELETE` privilege on that table; without it, each
-  entry becomes `conflict` with detail `no_delete_privilege`. The platform itself never issues
-  `DELETE` for agent-authored SQL (only undo ever does).
-- Undo goes through the same gateway, is audited, and is available from the run timeline
-  (`GET`/`POST /v1/steps/{id}/undo`).
+## Undo (removed)
+There is no undo (ADR-022, 2026-12-12). The `undo_log` table is only an internal per-write record
+(it carries `written_keys` between the statements of an MCP write tool and supports crash
+reconciliation). After a wrong write, restore from the customer's backups.
 
 ## Practice mode
 A practice run (`runs.mode = 'practice'`) executes the same workflow against a **scratch copy** of

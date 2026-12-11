@@ -50,7 +50,6 @@ path reference to another node's output.
 | Field | Type | Required | Default | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
 | affected_rows | int | yes |  |  |  |
-| undo_ref | str \\| null | no | None |  |  |
 | written_keys | list[dict[str, Any]] | no |  |  |  |
 <!-- /generated -->
 

@@ -55,7 +55,7 @@ what makes the crash-between-them case real and why `reconcile` exists. SPEC-009
 SPEC-010 (`notify`) each supply a reconciler.
 
 What is guaranteed:
-- **Database writes:** exactly once. The write, its `undo_log` rows and the `done` side-effect row are
+- **Database writes:** exactly once. The write, its internal `undo_log` rows and the `done` side-effect row are
   committed in one customer-database transaction plus an idempotency check keyed by `idem_key`
   (a marker row in the customer transaction or a lookup before commit; SPEC-009 picks the mechanism
   and documents it in `docs/engine/policy-approvals-undo.md`).

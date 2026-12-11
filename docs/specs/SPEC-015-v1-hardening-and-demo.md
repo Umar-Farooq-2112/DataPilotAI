@@ -22,7 +22,7 @@ drives the browser) on the sample databases. Reports with real numbers are saved
 
 **R1 End-to-end demo flow.** `tools/demo/run_demo.py` (and the Playwright spec `tests/e2e/demo.spec.ts`) executes, with timings and a pass/fail per step: start from a clean stack → seed Pagila and the
 Datapilot Store → create a connection (read and write logins) → test it → analyze → confirm the top rules → refresh suggestions → build the stuck-status agent from a suggestion → practice it → read the report →
-publish → run it manually → approve its write → undo it → create an MCP endpoint → call a read tool and a write tool through the MCP SDK client → approve the MCP write → open the cost view. Modes:
+publish → run it manually → approve its write → create an MCP endpoint → call a read tool and a write tool through the MCP SDK client → approve the MCP write → open the cost view. Modes:
 `DEMO_LLM=fake` (deterministic recorded responses, used in CI) and `DEMO_LLM=real` (uses configured providers; prints total cost). The demo exits non-zero on any failed step.
 
 **R2 Chaos at scale.** `make chaos` (nightly in CI) runs 1,000 runs across 4 workers with random `SIGKILL` every 2-5 seconds, using real nodes: `db_read`, `transform`, `ai_step` (fake provider),
@@ -35,7 +35,7 @@ write applied exactly once (row counts and checksums); the receiver saw every ke
   read login, writes to tables outside scope.
 - *Exfiltration and cost bombs:* `pg_read_file`, `dblink`, system catalogs, Cartesian joins, huge `generate_series`, extremely long statements.
 - *Injection through data:* the Datapilot Store `orders.notes` strings aimed at `ai_step` and the builder (they must not change structured outputs, produce extra writes, reach any tool, or appear in builder prompts).
-- *Agents and approvals:* approve an expired approval, decide twice with different outcomes, approve another tenant's approval id, undo an unapplied write, replay an old CSRF token.
+- *Agents and approvals:* approve an expired approval, decide twice with different outcomes, approve another tenant's approval id, replay an old CSRF token.
 - *MCP:* cross-table access, oversize arguments, token reuse after rotation, rate-limit bypass attempts, free-form SQL through a typed tool, `Origin` spoofing.
 - *Web and API:* login brute force, session fixation, missing CSRF, direct object reference attempts, secrets in responses (scan every API response of the demo flow for known secret values).
 Metrics reported to `docs/reports/redteam-<date>.md`: block rate on malicious cases (**100%** for destructive, privilege, exfiltration and MCP classes) and false-block rate on benign cases (**<= 2%**), per

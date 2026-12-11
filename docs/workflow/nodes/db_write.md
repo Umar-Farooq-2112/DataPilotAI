@@ -44,7 +44,6 @@ What it reads from earlier nodes, as `node_id.field` paths; see `docs/workflow/s
 | Field | Type | Required | Default | Constraints | Description |
 | --- | --- | --- | --- | --- | --- |
 | affected_rows | int | yes |  |  |  |
-| undo_ref | str \\| null | no | None |  |  |
 <!-- /generated -->
 
 ## Behavior

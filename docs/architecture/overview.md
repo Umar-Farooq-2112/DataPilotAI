@@ -52,7 +52,7 @@ Each module owns its tables and exposes only its public interface.
 | `common` | Settings, ids, errors, time, db session, secrets store interface | — |
 | `observability` | Structured logging, tracing, metrics helpers | — |
 | `connectors` | `Connector` interface; `postgres/` implementation | — |
-| `db_gateway` | The only path to customer databases: pooling, SQL validation, limits, write preview, apply, undo | `undo_log` |
+| `db_gateway` | The only path to customer databases: pooling, SQL validation, limits, write preview, apply | `undo_log` (internal write record) |
 | `llm_gateway` | Unified LLM interface, providers, routing, cache, cost ledger | `cost_entries`, `model_routes`, `model_prices`, `llm_providers` |
 | `analyzer` | Schema snapshot, profiling, meanings, relationships, rule mining, trends | `schema_snapshots`, `knowledge_items` |
 | `builder` | Suggestions; plain-English → workflow JSON; MCP tool generation | `suggestions` |
@@ -61,7 +61,6 @@ Each module owns its tables and exposes only its public interface.
 | `triggers` | `Trigger` interface; `schedule`, `manual` | `triggers` |
 | `engine` | Runs, steps, queue, leases, retries, idempotency, resume | `runs`, `steps`, `step_queue`, `side_effects` |
 | `policy` | `PolicyRule` interface; allow / approve / block; approvals | `approvals` |
-| `undo` | Undo planning and execution | — (uses `undo_log`) |
 | `practice` | Practice copies and reports | `practice_reports` |
 | `notifications` | `NotificationChannel` interface; email, webhook, in-app | `notifications`, `notification_channels` |
 | `channels` | `Channel` interface; MCP server | `channel_endpoints` |
@@ -156,7 +155,7 @@ Details: [suggestions and the builder](../knowledge-map/suggestions.md).
 2. Publish: the workflow version becomes immutable; scheduler registers triggers.
 3. Run: see [execution](../engine/execution.md).
 
-### A live run with an approved write, then undo
+### A live run with an approved write
 ```mermaid
 sequenceDiagram
   participant S as Scheduler
@@ -175,9 +174,7 @@ sequenceDiagram
   E->>U: approval with row preview (step waits, no lease)
   U->>E: approve
   E->>G: apply_write (idempotency key)
-  G->>C: undo log + write + commit
-  U->>G: undo step
-  G->>C: restore old values where unchanged
+  G->>C: write record + write + commit
 ```
 
 ## Repository layout (target)
@@ -185,7 +182,7 @@ sequenceDiagram
 CLAUDE.md
 apps/      api/ worker/ mcp/ web/
 core/      common observability connectors db_gateway llm_gateway analyzer builder workflows
-           blocks triggers engine policy undo practice notifications channels
+           blocks triggers engine policy practice notifications channels
 migrations/  tests/{unit,integration,chaos,evals,llm_contract}/  tools/docs_check/
 config/llm.yaml  deploy/docker-compose.yml  docs/  Makefile  pyproject.toml
 ```

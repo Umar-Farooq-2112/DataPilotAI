@@ -16,7 +16,7 @@ disagrees with a doc is a bug in the code, unless the doc is changed first.
 | `api/` | API conventions, the planned endpoint index, `openapi.yaml` (generated), one doc per resource |
 | `workflow/` | The workflow JSON format and one doc per node |
 | `llm/` | The unified LLM interface, routing, one doc per provider |
-| `engine/` | Durable execution, policy, approvals, undo, practice mode |
+| `engine/` | Durable execution, policy, approvals, practice mode |
 | `knowledge-map/` | What the analyzer extracts and how rules work |
 | `testing/` | Test databases and the synthetic "Datapilot Store" database |
 | `specs/` | Feature specs (`SPEC-0NN`), the template and the backlog |

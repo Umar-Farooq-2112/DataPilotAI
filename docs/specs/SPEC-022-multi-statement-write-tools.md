@@ -8,17 +8,17 @@ purpose: MCP write tools that run several INSERT/UPDATE/DELETE statements in seq
 
 **Status:** implemented (2026-12-11)
 **Depends on:** SPEC-013 (MCP channel), SPEC-017 (prompt-driven MCP tools), SPEC-009 (policy,
-approvals, undo), SPEC-007 (durable engine), SPEC-005 (connections, schema snapshot), SPEC-001
+approvals), SPEC-007 (durable engine), SPEC-005 (connections, schema snapshot), SPEC-001
 (seeded database roles)
 **Modules touched:** `core/channels/mcp/` (`tool_spec.py`, `execute.py`, `synthesize.py`, its
 prompt files, one new shared validation helper), `core/blocks/mcp_write.py`, `core/blocks/base.py`
 + `core/engine/dbcontext.py` (one new `ctx.db` method), `core/db_gateway/validator.py` (DELETE),
 `core/connectors/base.py` + `core/connectors/postgres/` (`introspect` FK on-delete rule,
 `connector.py`/`writes.py` DELETE preview/apply and the INSERT conflict fingerprint),
-`core/policy/rules.py` (row cap becomes optional), `core/undo/service.py`, `core/common/settings.py`,
+`core/policy/rules.py` (row cap becomes optional), `core/common/settings.py`,
 `tools/seed/roles.sql`, `apps/api/routes/mcp_endpoints.py`, `apps/mcp/dispatch.py`, `apps/web`
 (MCP endpoint detail page, create/draft wizard, test-call panel),
-`apps/api/routes/runs.py`, `apps/api/routes/approvals.py`, `apps/api/routes/undo.py`,
+`apps/api/routes/runs.py`, `apps/api/routes/approvals.py`,
 `apps/api/deps.py`, `apps/web/src/lib/nav.ts`,
 `core/policy/rule_checks.py`
 
@@ -31,23 +31,26 @@ effect flags the system computes for every tool, so a person sees exactly what a
 (delete, touch many rows, span tables, cascade) when they add it. Safety comes from the tool
 being correct, scoped and visible, not from blocking features.
 
+> **2026-12-12 (ADR-022):** user-facing undo was removed by owner decision. Every undo mention
+> below is historical; the undo requirements (R3 undo part, R4 `undo` flag, R13, AC7) no longer
+> apply. `undo_log` stays only as an internal per-write record (R7 `written_keys`).
+
 ## Decisions (owner, 2026-12-11)
 - **Execution model:** chain one `mcp_write` durable step per statement in one run (reuses every
   existing check one statement at a time). Not atomic: a failed statement leaves earlier ones
-  applied; they are undone per step. Rejected: one database transaction for all statements (new
-  connector primitive and undo redesign); exposing user workflows as tools (more indirection).
+  applied. Rejected: one database transaction for all statements (new
+  connector primitive); exposing user workflows as tools (more indirection).
 - **Value passing:** a later statement may use a primary-key value of the single row an earlier
   statement wrote (needed for parent-then-child inserts with database-generated keys).
 - **DELETE is supported**, including deletes that cascade through foreign keys.
 - **No forced approval and no forced limits.** Approval is the tool owner's per-tool choice, with a
   new `auto` policy. The platform-wide MCP write row cap becomes an optional setting, off by
   default. The number of statements per tool is a setting with a high default.
-- **No cascade capture.** Rows the database changes through `ON DELETE CASCADE`/`SET NULL`/
-  `SET DEFAULT` are not captured for undo (too complex); instead the tool is flagged so this is
-  visible before it is ever used.
+- **Cascades are flagged.** Rows the database changes through `ON DELETE CASCADE`/`SET NULL`/
+  `SET DEFAULT` are not captured; the tool is flagged so this is visible before it is ever used.
 - **Effect flags on every write tool**, computed by code from the validated SQL and the schema
   snapshot, never taken from the LLM: statement kinds, tables written, multi-row, multi-statement,
-  tables a delete may cascade into, and whether undo is full or partial.
+  tables a delete may cascade into.
 - **The three pre-build review fixes** (R11-R13 below) are in scope.
 
 ## Behavior
@@ -58,7 +61,7 @@ being correct, scoped and visible, not from blocking features.
    the real validator, references are checked against the steps' real tables and primary keys, and
    the tool's effect flags are computed and stored. A tool failing any check is never saved.
 3. The person adding tools to an endpoint sees each tool's statements and its effect flags (for
-   example "deletes; many rows; 2 tables; may cascade into order_lines; undo partial") before
+   example "deletes; many rows; 2 tables; may cascade into order_lines") before
    saving. Tools that delete need their own explicit acknowledgement, like write tools today.
 4. On a call, the platform starts one durable run with one `mcp_write` node per statement, chained
    in order. Each statement only receives the caller arguments it uses, plus resolved references.
@@ -69,9 +72,8 @@ being correct, scoped and visible, not from blocking features.
    row; otherwise it fails closed before writing anything.
 7. The first statement that is blocked, rejected or fails ends the run. Earlier statements stay
    applied; the result says which statement stopped it and that earlier ones were not rolled back,
-   with the `run_id` for undo.
-8. Undo stays per step and restores updated, inserted and deleted rows the step wrote itself;
-   rows changed by a cascade are not restored (the tool's `undo: partial` flag said so).
+   with the `run_id`.
+8. ~~Undo stays per step.~~ Removed 2026-12-12 by owner decision (ADR-022): there is no user-facing undo.
 
 ## Requirements
 - **R1 (tool shape).** `ToolSpec` gains `steps: tuple[WriteStep, ...]` (default empty) and
@@ -94,19 +96,19 @@ being correct, scoped and visible, not from blocking features.
 - **R3 (DELETE).** `validate_write` accepts a single-table `DELETE` with a `WHERE` clause (same
   rule as `UPDATE`'s existing `unbounded_update`), same table-scope, function and parameter
   checks. Preview shows the rows that would be deleted; apply deletes them with the existing
-  exactly-once/conflict path (primary-key-set fingerprint, like `UPDATE`); the undo log records
-  each deleted row's full `before` image with `after = null`; undo re-inserts it (a row with that
-  key existing again is a `conflict`, never overwritten).
+  exactly-once/conflict path (primary-key-set fingerprint, like `UPDATE`); the internal write
+  record (`undo_log`) keeps each deleted row's full `before` image with `after = null`. (The
+  re-insert-on-undo part was removed 2026-12-12, ADR-022.)
 - **R4 (effect flags, computed in code).** `ToolEffects = {kinds: list["insert"|"update"|"delete"],
   tables_written: list[str], multi_statement: bool, multi_row: bool, cascades_to: list[str],
-  undo: "full"|"partial"}`. `multi_row` is false only when every `UPDATE`/`DELETE` statement's
+  }`. (The `undo` flag was removed 2026-12-12, ADR-022; a stored `undo` key is ignored on load.) `multi_row` is false only when every `UPDATE`/`DELETE` statement's
   `WHERE` pins every primary-key column with `=` to a parameter or ref (AND-combined) and every
   `INSERT` is a single-row `VALUES`. `cascades_to` lists every table reachable from a `DELETE`
   statement's target through foreign keys whose on-delete rule is `CASCADE`, `SET NULL` or
-  `SET DEFAULT` (recursively). `undo` is `partial` when `cascades_to` is non-empty, else `full`.
+  `SET DEFAULT` (recursively).
   This needs the schema snapshot's `ForeignKeySnapshot` to carry `on_delete` (from
-  `pg_constraint.confdeltype`; an older snapshot without it is treated as unknown, which marks a
-  deleting tool `undo: partial` - fail closed toward disclosure). Effects appear in `ToolOut`, in
+  `pg_constraint.confdeltype`; an older snapshot without it is treated as not cascading (changed
+  2026-12-12: the old fail-closed rule produced misleading "Cascades into ..." flags). Effects appear in `ToolOut`, in
   the UI next to each tool, and as a one-line suffix on the MCP tool's description so calling
   agents see them too.
 - **R5 (execution).** `start_write_tool` builds one `mcp_write` node per statement (ids `write_1`
@@ -120,7 +122,7 @@ being correct, scoped and visible, not from blocking features.
   values are merged into the params before `propose_write`, so they are validated, previewed,
   approved and fingerprinted like caller arguments.
 - **R7 (written keys).** `McpWriteOutput` gains `written_keys: list[dict[str, Any]]`: primary-key
-  values of every row the step wrote, read from that step's `undo_log` entries through a new
+  values of every row the step wrote, read from that step's internal `undo_log` write record through a new
   `ctx.db.written_keys()`, so it is right even after `reconcile_write` recovered a write following
   a crash (whose result has `affected_rows: None`; the step then reports `len(written_keys)`).
 - **R8 (approval and limits are the owner's choice).** `write_policy` accepts `auto` (no approval)
@@ -153,21 +155,16 @@ being correct, scoped and visible, not from blocking features.
   left out of the fingerprint; unquoted column names are lower-cased as Postgres folds them.
 - **R12 (seeded write role).** `tools/seed/roles.sql`'s `dp_writer` gets `DELETE` on tables and
   `USAGE` on sequences (plus default privileges for future ones), so inserts with sequence defaults,
-  delete tools, and undo of inserts all work on seeded databases. The connection test's
+  and delete tools all work on seeded databases. The connection test's
   `no_delete_truncate_create` warning stops saying DELETE is "blocked anyway" (TRUNCATE/CREATE
   remain blocked). SPEC-001's role description is updated.
-- **R13 (out-of-order undo fails safely).** A foreign-key violation raised by an undo statement
-  (for example undoing a parent insert while a later step's child row still references it) rolls
-  back that statement and records the entry as `conflict` with "still referenced by other rows -
-  undo the later steps first", instead of the undo API failing with a 500 mid-batch. Undo is also
-  refused (409 `undo_order`) while a later step of the same run still has un-undone writes, which
-  covers cascading foreign keys that would otherwise silently remove later steps' rows (known
-  limitation: a later step whose undo ended as `conflict` does not block).
+- **R13 (removed).** Out-of-order undo handling was removed 2026-12-12 with the undo feature
+  (ADR-022).
 - **R14 (existing guardrails unchanged).** Parameter binding, table scope, forbidden statements
   (DDL, `TRUNCATE`, data-modifying CTEs), confirmed-rule checks, preview/conflict re-check,
-  exactly-once apply and undo logging apply to every statement. `INSERT ... ON CONFLICT` and an
-  `UPDATE` that assigns a primary-key column are rejected (`forbidden_statement`): undo could not
-  restore the row they overwrite, and would delete a row that existed before the write.
+  exactly-once apply and the internal write record apply to every statement. `INSERT ... ON CONFLICT` and an
+  `UPDATE` that assigns a primary-key column are rejected (`forbidden_statement`): the write record has no before-image for the row they
+  overwrite (the rejection stays after the undo removal, ADR-022).
 
 ## Contracts
 - **API:** `POST /v1/mcp-endpoints`, `PATCH /v1/mcp-endpoints/{id}`, `POST /v1/mcp-endpoints/
@@ -200,13 +197,12 @@ being correct, scoped and visible, not from blocking features.
    nothing.
 6. Under `always`, the call returns `pending_approval` for statement 1; after approval the run
    pauses again for statement 2; after that approval both are applied.
-7. Undoing statement 2 then statement 1 restores the database; undoing statement 1 first records a
-   `conflict` with the "undo the later steps first" detail and no 500 (R13).
-8. A `DELETE` statement deletes the targeted rows; its undo re-inserts them; a `DELETE` without
-   `WHERE` is rejected at creation.
+7. ~~Undo order~~ Removed 2026-12-12 (ADR-022).
+8. A `DELETE` statement deletes the targeted rows; a `DELETE` without `WHERE` is rejected at
+   creation.
 9. Effects are computed correctly: a delete-by-primary-key tool is `multi_row: false`; a delete by
    a non-key column is `multi_row: true`; deleting from a table referenced by an
-   `ON DELETE CASCADE` foreign key lists that child in `cascades_to` and is `undo: partial`;
+   `ON DELETE CASCADE` foreign key lists that child in `cascades_to`;
    effects never come from the LLM's output.
 10. An `INSERT` into a table with a sequence-generated key applies under `auto` (no endless
     conflict) and under `always` after exactly one approval (R11); an `INSERT ... SELECT` whose
@@ -220,16 +216,15 @@ being correct, scoped and visible, not from blocking features.
 14. A seeded `dp_writer` can insert into a table with a `serial` key and delete rows (R12).
 15. **End to end, live:** on the running docker-compose stack, against a real Postgres database
     whose write login has the R12 grants, through the actual MCP Streamable HTTP endpoint
-    (the MCP tools/call method): AC3, AC4, AC6, AC7, AC8 and a cascading delete (flagged `undo: partial`,
+    (the MCP tools/call method): AC3, AC4, AC6, AC8 and a cascading delete (flagged in `cascades_to`,
     cascaded rows really removed) hold, verified by querying the customer database directly.
 
 ## Out of scope
 - Atomic all-or-nothing execution across statements.
 - Capturing rows changed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT` or by customer triggers
-  for undo (flagged `undo: partial` instead).
+  (flagged in `cascades_to` instead).
 - One approval covering every statement of a call.
 - References to non-primary-key columns or to multi-row statements (fail closed).
-- One-click "undo the whole tool call" (undo stays per step, in reverse order).
 - Multiple statements in read tools (a read tool can already join tables).
 - `DELETE` without `WHERE` (rejected, like `UPDATE` without `WHERE` today).
 
@@ -238,7 +233,7 @@ being correct, scoped and visible, not from blocking features.
   effect computation (AC9) on synthetic snapshots; validator `DELETE` acceptance/rejection;
   INSERT fingerprint (AC10) in `writes.py`; `start_write_tool` run definition; `mcp_write` ref
   resolution with the existing fake `ctx`; result aggregation; synthesis with the fake LLM (AC12);
-  `ToolIn`/`ToolOut` round trip; undo FK-violation handling.
+  `ToolIn`/`ToolOut` round trip.
 - Integration (testcontainers Postgres): AC3-AC8, AC10, AC11, AC13, AC14 through the real engine and
   connector.
 - Live end to end (AC15): the docker-compose stack plus a real database (the builder picks one of
@@ -259,8 +254,7 @@ being correct, scoped and visible, not from blocking features.
 - `docs/specs/SPEC-001-*.md` (dp_writer grants), `SPEC-009` (DELETE in the write path, optional
   approval), `SPEC-013` (optional row cap, multi-statement tools), `SPEC-017` (multi-statement
   drafting) - one-line pointers to this spec where they state the old rule.
-- `docs/specs/BACKLOG.md` (add this spec; add "atomic multi-statement writes" and "cascade capture
-  for undo" as follow-ups).
+- `docs/specs/BACKLOG.md` (add this spec; add "atomic multi-statement writes" as a follow-up).
 - `docs/api/openapi.yaml` (`make openapi`) and the web client (`make client`).
 
 ## Open questions
@@ -268,8 +262,7 @@ None.
 
 ## Implemented
 Date: 2026-12-11. Branch `spec-022-multi-statement-writes`, commits `6ecb1ef..e1a21f6` (plus the
-commit adding the live check). Live-check fixes found by the first run: `687d8bf` (undo refuses with
-409 `undo_order` while a later step has un-undone writes, covers `ON DELETE CASCADE`), `b42aa7d`
+commit adding the live check). Live-check fixes found by the first run: `687d8bf` (undo order guard, since removed, ADR-022), `b42aa7d`
 (runs and approvals reachable in `MCP_ONLY_MODE`), `e1a21f6` (blocked write results carry
 `error_code`).
 
@@ -284,15 +277,13 @@ Live result (AC15), 9/9 PASS, verified by querying the customer database directl
 - AC3, AC10: two-statement insert with a serial-key ref applies under `auto`, `affected_rows == 2`: PASS
 - AC4: statement 2 fails (NOT NULL); parent kept, no child; result names statement 2 and "statements 1-1 were applied", `error_code` set: PASS
 - AC6: `always` policy, one approval per statement via `POST /v1/approvals/{id}/decide`, `get_write_status`: PASS
-- AC7: undo 2 then 1 restores; undo 1 first returns 409 `undo_order` for both a RESTRICT FK and an `ON DELETE CASCADE` FK (child row kept): PASS
-- AC8: DELETE by primary key, undo re-inserts: PASS
-- AC9 (effects): `cascades_to == ["public.e2e_child"]`, `undo: partial`: PASS
+- AC7 (undo order) and the undo part of AC8: removed 2026-12-12 with the undo feature (ADR-022)
+- AC8: DELETE by primary key: PASS
+- AC9 (effects): `cascades_to == ["public.e2e_child"]`: PASS
 - Cascading delete removes parent and child: PASS
 
 Code: `core/channels/mcp/write_tool.py`, `core/channels/mcp/execute.py`, `core/blocks/mcp_write.py`,
-`core/channels/mcp/tool_spec.py`, `core/connectors/postgres/writes.py`, `core/db_gateway/validator.py`,
-`core/undo/service.py`. Live check: `tools/e2e/spec022_live_check.py`.
+`core/channels/mcp/tool_spec.py`, `core/connectors/postgres/writes.py`, `core/db_gateway/validator.py`. Live check: `tools/e2e/spec022_live_check.py`.
 Tests: `tests/unit/channels/mcp/test_write_tool.py`, `tests/unit/channels/mcp/test_execute_write.py`,
 `tests/unit/api/test_mcp_endpoint_write_tools.py`, `tests/unit/db_gateway/test_validate_write.py`,
-`tests/integration/test_undo_order.py`, `tests/integration/test_undo_entries.py`,
 `tests/integration/test_postgres_connector.py`, `tests/integration/test_seed_roles.py`.

@@ -92,7 +92,7 @@ from the endpoint, tool and argument hash (so a client's retried call never appl
 caller (`core/channels/mcp/execute.py`'s `start_write_tool`) polls the run for up to
 `MCP_WRITE_WAIT_MS` and returns one of:
 
-- `{status: "applied", affected_rows, run_id}` - the write went through and is undoable.
+- `{status: "applied", affected_rows, run_id}` - the write went through.
 - `{status: "pending_approval", approval_id, run_id, message}` - a human must approve in the
   Datapilot UI, which shows the MCP endpoint and tool as the write's origin.
 - `{status: "blocked", reasons}` - a confirmed rule or a policy rule rejected it. MCP writes use

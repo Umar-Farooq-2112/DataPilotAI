@@ -98,12 +98,11 @@ unbounded queries (tested); masked samples only; analysis is a durable run with 
 
 ## SPEC-009 Policy, approvals and undo
 **Delivers:** everything in `docs/engine/policy-approvals-undo.md`: policy rules, write preview, apply
-with re-check, undo log written in the same transaction, undo with compare-and-set, approvals inbox;
+with re-check, write record (`undo_log`) in the same transaction, approvals inbox (undo removed, ADR-022);
 `db_write` and `approval` node implementations. **Decides:** ADR-008, ADR-009, ADR-011.
-**Contracts:** `GET /v1/approvals`, `POST /v1/approvals/{id}/decide`, `POST /v1/steps/{id}/undo`.
+**Contracts:** `GET /v1/approvals`, `POST /v1/approvals/{id}/decide`.
 **Key acceptance:** DELETE/DDL blocked; a write violating a confirmed rule is blocked with an
-explanation; approval pauses without holding a worker; exactly-once under crash (chaos); undo skips
-and reports rows changed since.
+explanation; approval pauses without holding a worker; exactly-once under crash (chaos).
 
 ## SPEC-010 Notifications
 **Delivers:** `NotificationChannel` interface; `notify` node; email via SMTP (Mailpit locally),
@@ -130,7 +129,7 @@ after); the report lists every changed row and captured message with cost.
 
 ## SPEC-013 MCP channel
 **Delivers:** MCP tool generation from tables (read tools; write tools only where relevant rules are
-confirmed), the MCP server process, scoped access tokens, the same policy, approval and undo path for
+confirmed), the MCP server process, scoped access tokens, the same policy and approval path for
 write tools; endpoint management API and page. **Contracts:**
 `POST/GET/PATCH/DELETE /v1/mcp-endpoints[/{id}]`, `POST .../rotate-token`, `GET .../calls`,
 `POST .../test-call`; the Streamable HTTP server at `{MCP_PUBLIC_URL}/mcp/{endpoint_id}`.
@@ -140,8 +139,7 @@ write tools obey policy and create approvals; tool inputs are validated and boun
 ## SPEC-022 Multi-statement write tools (added after v1 planning)
 **Delivers:** MCP write tools with several INSERT/UPDATE/DELETE statements run as chained durable steps,
 primary-key value passing between them, DELETE, effect flags, optional approval and row cap.
-**Decides:** ADR-020, ADR-021. **Follow-ups (not built):** atomic all-or-nothing multi-statement writes;
-cascade capture for undo (rows changed by `ON DELETE CASCADE`/`SET NULL`/`SET DEFAULT`).
+**Decides:** ADR-020, ADR-021. **Follow-ups (not built):** atomic all-or-nothing multi-statement writes.
 
 ## SPEC-014 Costs and observability
 **Delivers:** cost APIs and dashboard (`GET /v1/costs?group_by=`), per-run and per-step cost views,
@@ -151,6 +149,6 @@ the reconciliation test; a run's trace shows every step, database call and model
 
 ## SPEC-015 v1 hardening and demo
 **Delivers:** the chaos test at 1,000 runs, the end-to-end demo script on Pagila (connect → knowledge
-map → build → practice → launch → approve → undo → MCP call → cost view), the prompt-injection and
+map → build → practice → launch → approve → MCP call → cost view), the prompt-injection and
 guardrail red-team suite results, performance measurements, docs completeness pass, README and demo
 video script. **Key acceptance:** every item in `docs/product/scope-v1.md` "v1 is done when" is checked.

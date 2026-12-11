@@ -6,6 +6,7 @@ purpose: Decision record for a real production bug found while running WS8's fau
 ---
 # ADR-019: compare undo's `after` image to the live row via `jsonb_populate_record` + `IS NOT DISTINCT FROM`, never raw `to_jsonb(t) = ...::jsonb`
 
+**Superseded:** user-facing undo removed 2026-12-12 by owner decision (ADR-022).
 **Status:** proposed (owner-delegated research-track scope, found and fixed same day per the
 established pattern for a real bug found while measuring - same category as ADR-016's `SELECT *`
 fix)

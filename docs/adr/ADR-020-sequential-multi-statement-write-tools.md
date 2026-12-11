@@ -7,6 +7,7 @@ purpose: Decision record for how MCP write tools run several statements (sequent
 # ADR-020: multi-statement write tools run as chained steps, not one transaction
 
 **Status:** accepted (owner, 2026-12-11)
+**Amended 2026-12-12:** user-facing undo was removed (ADR-022); the undo statements below are historical. `written_keys` still reads the internal `undo_log` record.
 **Date:** 2026-12-11
 **Decided in:** SPEC-022
 

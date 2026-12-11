@@ -7,6 +7,7 @@ purpose: Record the decision on how undo handles rows that changed after the age
 # ADR-008: undo conflicts — skip and report, not forced undo
 
 **Status:** accepted · **Date:** 2026-11-30
+**Superseded:** user-facing undo removed 2026-12-12 by owner decision (ADR-022).
 **Decided in:** SPEC-009
 
 ## Context

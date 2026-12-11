@@ -24,7 +24,7 @@ purpose: One name per concept; use these terms in code, APIs, UI and docs.
 | Step | One node's execution inside a run |
 | Side effect | Any action outside the platform (database write, email, webhook); always has an idempotency key |
 | Approval | A pending human decision on a proposed action, with a preview of the exact rows |
-| Undo entry | Before and after values of a row an agent changed |
+| Write record | Internal `undo_log` row: before and after values of a row a write changed (no undo feature, ADR-022) |
 | Practice run | A run against a database copy; never touches real data |
 | Policy decision | `allow`, `approve` or `block` for a proposed action |
 | Tier | A model class requested by code: `small`, `mid`, `top` (plus `decide`); routing maps tiers to providers |

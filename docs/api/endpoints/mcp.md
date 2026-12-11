@@ -87,7 +87,7 @@ Each entry in `tools` (`ToolOut`):
 | params_schema | object | The tool's JSON Schema. |
 | sql | string | The tool's parameterized statement (or a sentinel for `run_read_query`/`get_write_status`). |
 | steps | object[] | The statements of a multi-statement tool (`[]` for a single-`sql` tool), each `{sql, refs}`. |
-| effects | object \| null | SPEC-022 R4, computed at creation for write tools: `kinds` (`insert`/`update`/`delete`), `tables_written`, `multi_statement`, `multi_row`, `cascades_to` (tables a delete cascades into), `undo` (`full` or `partial`). Null for read tools. |
+| effects | object \| null | SPEC-022 R4, computed at creation for write tools: `kinds` (`insert`/`update`/`delete`), `tables_written`, `multi_statement`, `multi_row`and `cascades_to` (tables a delete cascades into). Null for read tools. |
 | warnings | string[] | e.g. "no knowledge map: PII detection did not run". |
 | webhook | object \| null | SPEC-019: this tool's own webhook, if set (`{url, enabled, has_secret, body_template}`). |
 
@@ -516,7 +516,7 @@ call uses (`core/channels/mcp/execute.py`'s `dispatch_tool_call`), recorded with
 **Idempotency:** a write tool call is still deduplicated by the underlying engine run's
 idempotency key (endpoint + tool + argument hash).
 **Side effects:** same as a real call: a read runs against the connection; a write may start an
-engine run, create an approval, and (once approved) apply and write to `undo_log`. Writes an
+engine run, create an approval, and (once approved) apply and record the write in the internal `undo_log` table. Writes an
 `mcp_calls` row.
 
 ### Request

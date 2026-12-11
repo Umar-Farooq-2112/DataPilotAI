@@ -4,7 +4,7 @@ Datapilot AI is agent infrastructure for SQL databases. A user connects a Postgr
 database; the platform builds a **knowledge map** of it (table and column meanings,
 relationships, business rules, trends), suggests and builds **agents, MCP tools and
 workflows** on top, tests them on a copy of the data, and runs them durably with
-approvals, undo and cost tracking.
+approvals and cost tracking.
 
 ## Read first, every session
 1. `docs/README.md` (index of all docs)
@@ -110,7 +110,7 @@ Docker Compose · GitHub Actions.
 ## Repository layout (target; see docs/architecture/overview.md)
 ```
 apps/        api/  worker/  mcp/  web/        entry points only, no business logic
-core/        engine workflows blocks triggers connectors db_gateway policy undo practice
+core/        engine workflows blocks triggers connectors db_gateway policy practice
              analyzer builder llm_gateway channels notifications observability common
 migrations/  Alembic migrations for the platform database
 tests/       unit/  integration/  chaos/  evals/  llm_contract/

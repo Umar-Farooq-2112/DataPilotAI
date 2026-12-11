@@ -252,7 +252,7 @@ with the host's Docker socket mounted in so `testcontainers` could still launch 
 Postgres/Redis — no dedicated Linux machine was needed. **All 5 boundaries pass**, but only after
 finding and fixing:
 
-- **One real production bug:** `core/undo/service.py`'s compare-and-set compared the live row to
+- **One real production bug:** core/undo/service.py (since removed, ADR-022)'s compare-and-set compared the live row to
   its recorded `after` image via raw `to_jsonb(t) = %(after)s::jsonb` equality. Decimal-valued
   columns are JSON-stringified before storage (`"200.00"`) while Postgres's own `to_jsonb()`
   renders the live column as a bare number (`200.00`) — never equal under JSONB equality.

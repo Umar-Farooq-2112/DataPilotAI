@@ -3,7 +3,7 @@
 Datapilot AI is agent infrastructure for SQL databases. Connect a PostgreSQL database; the
 platform builds a **knowledge map** of it (table and column meanings, relationships, business
 rules, trends), suggests and builds **agents, MCP tools and workflows** on top, tests them on a
-practice copy of the data, and runs them durably with approvals, undo and cost tracking.
+practice copy of the data, and runs them durably with approvals and cost tracking.
 
 Full product vision: [`docs/product/vision.md`](docs/product/vision.md). Full architecture:
 [`docs/architecture/overview.md`](docs/architecture/overview.md).
@@ -89,7 +89,7 @@ Total real LLM spend across every workstream: **$0.2186**.
 
 ```
 apps/        api/  worker/  mcp/  web/        entry points only, no business logic
-core/        engine workflows blocks triggers connectors db_gateway policy undo practice
+core/        engine workflows blocks triggers connectors db_gateway policy practice
              analyzer builder llm_gateway channels notifications observability common
 migrations/  Alembic migrations for the platform database
 tests/       unit/  integration/  chaos/  evals/  llm_contract/

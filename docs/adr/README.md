@@ -18,7 +18,8 @@ ones point to their replacement).
 | [004](ADR-004-expression-language.md) | Small, hand-written, safe expression grammar instead of JSONPath + CEL |
 | [005](ADR-005-async-everywhere.md) | All interfaces are async |
 | [006](ADR-006-llm-gateway-tiers.md) | One LLM gateway; code asks for tiers, never models |
-| [008](ADR-008-undo-conflicts.md) | Undo is compare-and-set, never forced; a conflicting row is skipped and reported |
+| [008](ADR-008-undo-conflicts.md) | Undo is compare-and-set, never forced; a conflicting row is skipped and reported (superseded by 022) |
+| [022](ADR-022-remove-user-facing-undo.md) | User-facing undo is removed; `undo_log` stays as an internal write record |
 | [009](ADR-009-approval-timeouts.md) | Approval timeouts: `db_write` always fails on expiry; `approval`'s `on_timeout` picks reject or expire |
 | [007](ADR-007-practice-copy-strategy.md) | Practice copies live on a platform-controlled scratch server, never on the customer's own |
 | [011](ADR-011-exactly-once-customer-writes.md) | Exactly-once customer writes via `pg_xact_status`, not a marker row in the customer database |
