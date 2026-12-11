@@ -23,7 +23,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.builder.knowledge_map import KnowledgeMap
@@ -75,17 +82,31 @@ class CandidateTool(BaseModel):
     #: wire). The model never sets effects; `validate_write_tool` computes them.
     steps: list[WriteStep] = Field(default_factory=list)
 
-    @field_validator("steps", mode="before")
+    #: Set when `steps` was valid JSON but a step was malformed; `_validate_candidate` rejects the
+    #: candidate with it so only this candidate fails (and gets repaired), not the whole draft.
+    steps_error: str | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="before")
     @classmethod
-    def _parse_steps(cls, value: object) -> object:
-        # Same wire convention as `params_schema`; an unparsable string degrades to no steps.
-        if isinstance(value, str):
+    def _parse_steps(cls, data: object) -> object:
+        # Same wire convention as `params_schema`; a non-JSON string degrades to no steps.
+        if not isinstance(data, dict) or "steps" not in data:
+            return data
+        raw = data["steps"]
+        if isinstance(raw, str):
             try:
-                loaded = json.loads(value) if value else []
+                raw = json.loads(raw) if raw else []
             except ValueError:
-                return []
-            return loaded if isinstance(loaded, list) else []
-        return value
+                raw = []
+        if not isinstance(raw, list):
+            raw = []
+        try:
+            steps = [WriteStep.model_validate(item) for item in raw]
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(x) for x in first["loc"])
+            return {**data, "steps": [], "steps_error": f"{where}: {first['msg']}"}
+        return {**data, "steps": steps}
 
     @field_validator("params_schema", mode="before")
     @classmethod
@@ -292,6 +313,8 @@ def _validate_candidate(
     tables the candidate is validated against are the LLM's own claim intersected with the
     connection's real schema and any scope ceiling (a user-given `tables` list, or an existing
     endpoint's own declared `tables`) - never the LLM's claim alone."""
+    if candidate.steps_error:
+        raise SqlRejected("forbidden_statement", f"steps: {candidate.steps_error}")
     claimed = frozenset(candidate.tables)
     allowed = claimed & schema_tables
     if scope_ceiling is not None:

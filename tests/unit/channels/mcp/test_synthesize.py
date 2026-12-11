@@ -469,3 +469,25 @@ def test_response_schema_requires_steps_and_candidate_parses_it() -> None:
     assert parse({"name": "t", "steps": ""}).steps == []
     one = json.dumps([{"sql": "DELETE FROM a WHERE id = :id"}])
     assert parse({"name": "t", "steps": one}).steps[0].sql.startswith("DELETE")
+
+
+@pytest.mark.parametrize(
+    "bad_steps",
+    [[{"sql": ""}], [{"sql": "DELETE FROM public.orders WHERE order_id = :id", "returning": "x"}]],
+)
+async def test_malformed_step_fails_only_its_own_candidate(bad_steps: list[dict[str, Any]]) -> None:
+    handle = use_fake_gateway()
+    bad = {**_multi_tool(), "steps": json.dumps(bad_steps)}
+    for _ in range(10):
+        handle.fake.queue_generate(_generate_response({"tools": [GOOD_TOOL, bad]}))
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="x",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+    assert [t.spec.name for t in result.tools] == ["get_order"]
+    assert len(result.failed) == 1 and "steps" in result.failed[0].error
