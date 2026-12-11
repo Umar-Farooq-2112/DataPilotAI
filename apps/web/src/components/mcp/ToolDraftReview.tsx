@@ -2,6 +2,7 @@
 
 import type { McpDraftToolFailure, ToolOut } from "@/lib/api-client/mcp";
 import { Badge, Card, FormField, Input, Textarea } from "@/src/components/ui";
+import { ToolEffectBadges, ToolStatements, isMultiStatement } from "./ToolEffects";
 
 /** A drafted tool plus whether the user wants to keep it in the final create/patch call. */
 export interface ToolDraft extends ToolOut {
@@ -86,7 +87,10 @@ export function ToolDraftReview({
               />
               Include
             </label>
-            <Badge tone={tool.kind === "write" ? "primary" : "neutral"}>{tool.kind}</Badge>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Badge tone={tool.kind === "write" ? "primary" : "neutral"}>{tool.kind}</Badge>
+              <ToolEffectBadges effects={tool.effects} />
+            </div>
           </div>
           <div className="mt-2 space-y-2">
             <FormField label="Name">
@@ -99,13 +103,17 @@ export function ToolDraftReview({
                 className="min-h-12 text-xs"
               />
             </FormField>
-            <FormField label="SQL">
-              <Textarea
-                value={tool.sql}
-                onChange={(e) => update(i, { sql: e.target.value })}
-                className="min-h-24 font-mono text-xs"
-              />
-            </FormField>
+            {isMultiStatement(tool) ? (
+              <ToolStatements steps={tool.steps!} />
+            ) : (
+              <FormField label="SQL">
+                <Textarea
+                  value={tool.sql}
+                  onChange={(e) => update(i, { sql: e.target.value })}
+                  className="min-h-24 font-mono text-xs"
+                />
+              </FormField>
+            )}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             Tables: {tool.tables.join(", ") || "-"}

@@ -33,6 +33,7 @@ import {
   analysisGateCode,
   type AnalysisGateCode,
 } from "./AnalysisGateNotice";
+import { DeleteAcknowledgement, deletesData, stepsForSave } from "./ToolEffects";
 import {
   ToolDraftReview,
   draftToolsFromResponse,
@@ -151,6 +152,7 @@ export function McpEndpointCreateWizard() {
     { intent: string; error: string }[]
   >([]);
   const [draftTablesUsed, setDraftTablesUsed] = useState<string[]>([]);
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
 
   useEffect(() => {
     listConnections()
@@ -262,6 +264,8 @@ export function McpEndpointCreateWizard() {
     }
   }
 
+  const needsDeleteAck = deletesData(draftTools.filter((t) => t.included));
+
   async function handleCreateFromDraft() {
     setCreating(true);
     setCreateError(null);
@@ -276,6 +280,7 @@ export function McpEndpointCreateWizard() {
         columns: t.columns,
         write_policy: t.write_policy,
         kind: t.kind as "read" | "write",
+        ...stepsForSave(t),
       }));
       const tables = Array.from(
         new Set([...selectedTables, ...draftTablesUsed]),
@@ -287,6 +292,7 @@ export function McpEndpointCreateWizard() {
         tools,
         include_query_tool: false,
         acknowledge_write_tools: tools.some((t) => t.kind === "write"),
+        ...(needsDeleteAck && deleteAcknowledged ? { acknowledge_delete_tools: true } : {}),
         rate_limit_per_min: rateLimit ? Number(rateLimit) : undefined,
       });
       setCreated(response);
@@ -482,11 +488,17 @@ export function McpEndpointCreateWizard() {
               {createError}
             </p>
           ) : null}
+          {needsDeleteAck ? (
+            <DeleteAcknowledgement checked={deleteAcknowledged} onChange={setDeleteAcknowledged} />
+          ) : null}
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setStep("prompt")}>
               Back
             </Button>
-            <Button disabled={creating} onClick={handleCreateFromDraft}>
+            <Button
+              disabled={creating || (needsDeleteAck && !deleteAcknowledged)}
+              onClick={handleCreateFromDraft}
+            >
               {creating ? "Creating..." : "Create endpoint"}
             </Button>
           </div>

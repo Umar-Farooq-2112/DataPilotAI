@@ -234,6 +234,55 @@ describe("McpEndpointCreateWizard", () => {
     );
   });
 
+  it("keeps Create disabled until the delete acknowledgement is ticked when a drafted tool deletes", async () => {
+    draftMcpEndpointTools.mockResolvedValueOnce({
+      tools: [
+        {
+          name: "delete_order",
+          description: "Deletes an order.",
+          kind: "write",
+          tables: ["public.orders"],
+          max_rows: 0,
+          columns: [],
+          write_policy: "always",
+          enabled: true,
+          params_schema: {},
+          sql: "DELETE FROM orders WHERE order_id = :order_id",
+          warnings: [],
+          effects: {
+            kinds: ["delete"],
+            tables_written: ["public.orders"],
+            multi_statement: false,
+            multi_row: false,
+            cascades_to: [],
+            undo: "full",
+          },
+        },
+      ],
+      tables_used: ["public.orders"],
+      failed: [],
+    });
+    render(<McpEndpointCreateWizard />);
+    await waitFor(() => expect(screen.getByText("Pagila")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Next: pick tables"));
+    await waitFor(() => expect(screen.getByText("public.orders")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Skip - let AI pick tables"));
+    fireEvent.change(screen.getByPlaceholderText(/overdue orders/i), { target: { value: "delete orders" } });
+    fireEvent.click(screen.getByText("Draft tools with AI"));
+
+    expect(await screen.findByText("Deletes")).toBeInTheDocument();
+    const create = screen.getByText("Create endpoint").closest("button")!;
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("I understand these tools can delete data"));
+    expect(create).not.toBeDisabled();
+    fireEvent.click(create);
+
+    await waitFor(() => expect(createMcpEndpoint).toHaveBeenCalledTimes(1));
+    expect(createMcpEndpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ acknowledge_write_tools: true, acknowledge_delete_tools: true }),
+    );
+  });
+
   it("SPEC-018: a draft blocked by analysis_required offers 'Analyze now', then lets the user retry", async () => {
     draftMcpEndpointTools
       .mockRejectedValueOnce(gateError("analysis_required"))

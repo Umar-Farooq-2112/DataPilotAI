@@ -9,6 +9,7 @@ import {
   getApproval,
 } from "@/lib/api-client/approvals";
 import { PENDING_APPROVALS_QUERY_KEY } from "@/src/api/badges";
+import { RowDiffCells, type RowDiff } from "./RowDiffCells";
 import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
 
 interface DbWriteAction {
@@ -18,13 +19,6 @@ interface DbWriteAction {
   params?: Record<string, unknown>;
   policy_reasons?: { rule: string; code: string; message: string }[];
   message?: string;
-}
-
-interface RowDiff {
-  pk: Record<string, unknown>;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown>;
-  changed_columns: string[];
 }
 
 interface RuleCheckResult {
@@ -165,42 +159,7 @@ export default function ApprovalDetailPage({
             </thead>
             <tbody>
               {rows.map((row, i) => (
-                <tr
-                  key={i}
-                  className="border-b border-zinc-200 align-top dark:border-zinc-800"
-                >
-                  <td className="py-1 font-mono">{JSON.stringify(row.pk)}</td>
-                  <td className="py-1">
-                    {row.before
-                      ? Object.entries(row.before).map(([k, v]) => (
-                          <div
-                            key={k}
-                            className={
-                              row.changed_columns.includes(k)
-                                ? "bg-red-100 dark:bg-red-950"
-                                : ""
-                            }
-                          >
-                            {k}: {JSON.stringify(v)}
-                          </div>
-                        ))
-                      : "(new row)"}
-                  </td>
-                  <td className="py-1">
-                    {Object.entries(row.after).map(([k, v]) => (
-                      <div
-                        key={k}
-                        className={
-                          row.changed_columns.includes(k)
-                            ? "bg-green-100 dark:bg-green-950"
-                            : ""
-                        }
-                      >
-                        {k}: {JSON.stringify(v)}
-                      </div>
-                    ))}
-                  </td>
-                </tr>
+                <RowDiffCells key={i} row={row} />
               ))}
             </tbody>
           </table>
