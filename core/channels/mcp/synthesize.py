@@ -42,7 +42,7 @@ from core.channels.mcp.write_tool import validate_write_tool
 from core.channels.models import ChannelEndpoint
 from core.common.secrets import get_secrets_store
 from core.common.settings import get_settings
-from core.connectors.base import SchemaSnapshot, TableSnapshot
+from core.connectors.base import ForeignKeySnapshot, SchemaSnapshot, TableSnapshot
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
 from core.db_gateway.validator import SqlRejected, validate_sql
@@ -211,15 +211,54 @@ class SynthesizeResult:
 # ---- Prompt building --------------------------------------------------------------------------
 
 
+MAX_COLUMNS_PER_TABLE = 40
+
+
+def _fk_target(fk: ForeignKeySnapshot) -> str:
+    return f"{fk.referenced_schema}.{fk.referenced_table}({', '.join(fk.referenced_columns)})"
+
+
 def _table_summary(tables: list[TableSnapshot], *, knowledge_map: KnowledgeMap | None) -> str:
+    """Every column (types, nullability, keys) and every foreign key: the drafter must see PII-ish
+    columns and the join graph. `knowledge_map` is unused here, kept for call-site stability."""
+    del knowledge_map
     if not tables:
         return "(no tables available)"
     lines: list[str] = []
+    relationships: list[str] = []
     for table in tables:
-        columns, _warnings = generator.output_columns_for(table, knowledge_map=knowledge_map)
-        col_list = ", ".join(columns) if columns else "(no output-eligible columns)"
-        pk = ", ".join(table.primary_key.columns) if table.primary_key else "none"
-        lines.append(f"- {table.qualified_name} (primary key: {pk}) columns: {col_list}")
+        pk = set(table.primary_key.columns) if table.primary_key else set()
+        cols = [
+            f"{c.name} {c.data_type}{' PK' if c.name in pk else ''}"
+            f"{'' if c.nullable else ' NOT NULL'}"
+            for c in table.columns
+        ]
+        extra = len(cols) - MAX_COLUMNS_PER_TABLE
+        if extra > 0:
+            # Key columns stay visible even when the list is truncated.
+            keep = {n for fk in table.foreign_keys for n in fk.columns} | pk
+            shown = cols[:MAX_COLUMNS_PER_TABLE] + [
+                c for c in cols[MAX_COLUMNS_PER_TABLE:] if c.split(" ")[0] in keep
+            ]
+            cols = shown + [f"... ({len(cols) - len(shown)} more columns not shown)"]
+        head = f"- {table.qualified_name} [{table.kind}]"
+        if table.comment:
+            head += f" -- {' '.join(table.comment.split())[:200]}"
+        lines.append(head)
+        lines.append(f"    columns: {', '.join(cols)}")
+        for fk in table.foreign_keys:
+            on_delete = f" [on delete {fk.on_delete.replace('_', ' ')}]" if fk.on_delete else ""
+            lines.append(f"    FK: {', '.join(fk.columns)} -> {_fk_target(fk)}{on_delete}")
+            for child_col, parent_col in zip(fk.columns, fk.referenced_columns, strict=False):
+                relationships.append(
+                    f"{table.qualified_name}.{child_col} -> "
+                    f"{fk.referenced_schema}.{fk.referenced_table}.{parent_col}"
+                )
+        for uc in table.unique_constraints:
+            lines.append(f"    UNIQUE: {', '.join(uc.columns)}")
+    if relationships:
+        lines.append("relationships (child.col -> parent.col):")
+        lines.extend(f"- {r}" for r in relationships)
     return "\n".join(lines)
 
 
@@ -249,7 +288,7 @@ def _build_prompt(
     existing_endpoint: ChannelEndpoint | None,
 ) -> str:
     return (
-        _prompt("synthesize_tools.v2.md")
+        _prompt("synthesize_tools.v3.md")
         .replace("{request}", request)
         .replace("{tables}", _table_summary(tables, knowledge_map=knowledge_map))
         .replace("{knowledge_map}", _knowledge_map_summary(knowledge_map))
@@ -264,7 +303,7 @@ def _build_repair_prompt(
         f"- {name}: [{code}] {message}" for name, (code, message) in errors.items()
     )
     return (
-        _prompt("synthesize_tools_repair.v2.md")
+        _prompt("synthesize_tools_repair.v3.md")
         .replace("{request}", request)
         .replace("{tables}", _table_summary(tables, knowledge_map=None))
         .replace("{errors}", errors_text or json.dumps({}))
@@ -446,9 +485,7 @@ async def synthesize_tools(
                 []
                 if message
                 else [
-                    FailedDraft(
-                        intent=prompt, error="the model did not return any candidate tools"
-                    )
+                    FailedDraft(intent=prompt, error="the model did not return any candidate tools")
                 ]
             ),
             message=message,

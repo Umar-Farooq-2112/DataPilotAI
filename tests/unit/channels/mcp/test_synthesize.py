@@ -512,3 +512,48 @@ async def test_malformed_steps_are_ignored_for_read_and_delete_candidates() -> N
     assert [t.spec.name for t in result.tools] == ["get_order"]
     assert result.deletions == ["old_tool"] and result.failed == []
     assert len(handle.fake.call_log) == 1
+
+
+def test_table_summary_shows_every_column_types_and_foreign_keys() -> None:
+    from core.connectors.base import ForeignKeySnapshot
+
+    parent = TableSnapshot(
+        schema_name="public",
+        name="customers",
+        kind="table",
+        columns=(_column("customer_id", "integer"), _column("api_secret_token", "text")),
+        primary_key=PrimaryKeySnapshot(name="pk_c", columns=("customer_id",)),
+    )
+    child = TableSnapshot(
+        schema_name="public",
+        name="orders",
+        kind="table",
+        columns=(_column("order_id", "integer"), _column("customer_id", "integer")),
+        primary_key=PrimaryKeySnapshot(name="pk_o", columns=("order_id",)),
+        foreign_keys=(
+            ForeignKeySnapshot(
+                name="fk",
+                columns=("customer_id",),
+                referenced_schema="public",
+                referenced_table="customers",
+                referenced_columns=("customer_id",),
+                on_delete="cascade",
+            ),
+        ),
+    )
+    text = synthesize._table_summary([parent, child], knowledge_map=None)
+    assert "api_secret_token" in text and "integer" in text
+    assert "customer_id -> public.customers(customer_id)" in text
+    assert "public.orders.customer_id -> public.customers.customer_id" in text
+
+
+def test_v3_prompts_are_the_ones_loaded() -> None:
+    first = synthesize._build_prompt(
+        request="x", tables=[_orders_table()], knowledge_map=None, existing_endpoint=None
+    )
+    repair = synthesize._build_repair_prompt(
+        request="x", tables=[_orders_table()], errors={"t": ("c", "m")}
+    )
+    for text in (first, repair):
+        assert "Never refuse or return an empty list" in text
+        assert "Never set or describe the tool's effects" not in text
