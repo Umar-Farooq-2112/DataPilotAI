@@ -24,11 +24,12 @@ complete, cross-referencing the workstream whose mechanism they measure.
 | 2 | Semantic meaning quality: are generated table/column descriptions correct? | Official public schema docs where they exist; owner blind-labeled sample otherwise | Not started |
 | 3 | Rule-mining soundness: are mined rules true, and non-trivial? | Full-table SQL re-scan (free, exact) for correctness; owner-rated sample for non-triviality | Not started |
 | 4 | Tool/MCP synthesis quality: do synthesized tools return correct results? | Fixed task list per DB with independently-computed expected answers (DAB-style) | Not started |
-| 5 | Robustness/failure taxonomy: which bugs are schema-specific vs. systematic? | This session's real bug-fix history, verified by before/after test runs | Not started |
+| 5 | Robustness/failure taxonomy: which bugs are schema-specific vs. systematic? | This session's real bug-fix history, verified by before/after test runs | **Done** - `docs/research/results/ws5-failure-taxonomy/` |
 | 6 | Cost/latency scaling: how does analysis cost scale with schema size? | Real spend/latency from the `cost_entries` ledger (free) | **Done** - `docs/research/results/ws6-cost-scaling/` |
 | 7 | Safety/guardrail audit: do the stated security invariants actually hold under adversarial probing? | Deterministic pass/fail against stated invariants (fail-closed guardrails, tenant isolation, no write through a read-only tool, no query outside `allowed_tables`) | Not started |
 
 ## Results index
 
 - `results/ws2-cross-db/` - relationship discovery (#1), all 6 databases.
+- `results/ws5-failure-taxonomy/` - failure taxonomy (#5), 12 bugs categorized.
 - `results/ws6-cost-scaling/` - cost/latency scaling (#6), all 6 databases.
