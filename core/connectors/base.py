@@ -85,6 +85,8 @@ class ForeignKeySnapshot(BaseModel):
     referenced_schema: str
     referenced_table: str
     referenced_columns: tuple[str, ...]
+    # None = snapshot taken before this field existed (SPEC-022 R4).
+    on_delete: Literal["no_action", "restrict", "cascade", "set_null", "set_default"] | None = None
 
 
 class UniqueConstraintSnapshot(BaseModel):

@@ -204,6 +204,18 @@ async def test_introspect_returns_expected_schema(
     assert mood.labels == ("sad", "ok", "happy")
 
 
+async def test_introspect_records_fk_on_delete_rule(
+    db_env: PostgresContainer, registry: PoolRegistry
+) -> None:
+    snapshot = await PostgresConnector(_config(db_env), registry=registry).introspect()
+    rules = {
+        t.name: [fk.on_delete for fk in t.foreign_keys]
+        for t in snapshot.tables
+        if t.name in ("child", "orders")
+    }
+    assert rules == {"child": ["cascade"], "orders": ["no_action"]}
+
+
 async def test_introspect_hides_tables_without_select(
     db_env: PostgresContainer, registry: PoolRegistry
 ) -> None:

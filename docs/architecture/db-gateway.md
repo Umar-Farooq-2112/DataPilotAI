@@ -104,8 +104,9 @@ class SchemaSnapshot:
 
 Each `TableSnapshot` holds `schema_name`, `name`, `kind` (`table` | `partitioned_table` | `view` |
 `materialized_view`), `columns` (name, data type, nullable, has_default, is_identity,
-is_generated, comment), `primary_key`, `foreign_keys` (columns and the referenced schema/table/
-columns), `unique_constraints`, `indexes` (columns, is_unique), `check_constraints` (expression
+is_generated, comment), `primary_key`, `foreign_keys` (columns, the referenced schema/table/
+columns and `on_delete`: `no_action`, `restrict`, `cascade`, `set_null`, `set_default`, or null for
+snapshots taken before the field existed), `unique_constraints`, `indexes` (columns, is_unique), `check_constraints` (expression
 text), `estimated_row_count` (`pg_class.reltuples`) and a `comment`. `EnumTypeSnapshot` holds
 `schema_name`, `name` and `labels` in declaration order.
 
