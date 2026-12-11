@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
 from core.channels.mcp.tool_spec import (
     ToolSpec,
+    WriteStep,
     is_secret_column_name,
     normalize_params_schema,
     tool_spec_from_scope_entry,
@@ -97,22 +100,67 @@ def test_params_schema_numeric_property_needs_bounds() -> None:
         )
 
 
-def test_write_policy_auto_if_rows_under_caps_at_ten() -> None:
+_W = "UPDATE public.orders SET status = :status WHERE id = :id"
+_STEPS = (WriteStep(sql=_W), WriteStep(sql="DELETE FROM public.notes WHERE id = :id"))
+
+
+def _write(**kw: Any) -> ToolSpec:
+    base: dict[str, Any] = {"name": "t", "description": "x", "kind": "write", "sql": _W}
+    return ToolSpec(**{**base, **kw})
+
+
+def test_steps_on_read_tool_rejected() -> None:
     with pytest.raises(ValidationError):
-        ToolSpec(
-            name="update_orders_status",
-            description="x",
-            kind="write",
-            sql="UPDATE public.orders SET status = :status WHERE id = :id",
-            write_policy="auto_if_rows_under:11",
-        )
-    ToolSpec(
-        name="update_orders_status",
-        description="x",
-        kind="write",
-        sql="UPDATE public.orders SET status = :status WHERE id = :id",
-        write_policy="auto_if_rows_under:10",
+        ToolSpec(name="t", description="x", kind="read", sql="", steps=_STEPS)
+
+
+def test_one_step_rejected_use_sql() -> None:
+    with pytest.raises(ValidationError):
+        _write(sql="", steps=_STEPS[:1])
+
+
+def test_sql_and_steps_both_set_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _write(steps=_STEPS)
+
+
+def test_neither_sql_nor_steps_rejected() -> None:
+    with pytest.raises(ValidationError):
+        _write(sql="")
+
+
+def test_statements() -> None:
+    assert _write(sql="", steps=_STEPS).statements() == _STEPS
+    assert _write().statements() == (WriteStep(sql=_W),)
+
+
+@pytest.mark.parametrize("policy", ["auto", "always", "auto_if_rows_under:5000"])
+def test_policies_accepted(policy: str) -> None:
+    _write(write_policy=policy)
+
+
+@pytest.mark.parametrize("policy", ["auto_if_rows_under:0", "auto_if_rows_under:", "sometimes"])
+def test_bad_policy_rejected(policy: str) -> None:
+    with pytest.raises(ValidationError):
+        _write(write_policy=policy)
+
+
+def test_stored_scope_without_steps_or_effects_loads() -> None:
+    spec = tool_spec_from_scope_entry(
+        {
+            "name": "update_orders_status",
+            "description": "x",
+            "kind": "write",
+            "sql": _W,
+            "params_schema": _schema(),
+            "tables": ["public.orders"],
+            "max_rows": 50,
+            "columns": [],
+            "write_policy": "auto_if_rows_under:5",
+            "enabled": True,
+        }
     )
+    assert spec.steps == () and spec.effects is None
 
 
 def test_max_rows_bounds() -> None:

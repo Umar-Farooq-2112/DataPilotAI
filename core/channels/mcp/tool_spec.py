@@ -10,16 +10,15 @@ at creation time (`core/channels/mcp/generator.py`/`apps/api/routes/mcp_endpoint
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-WRITE_POLICY_PATTERN = r"^(always|auto_if_rows_under:\d+)$"
+WRITE_POLICY_PATTERN = r"^(auto|always|auto_if_rows_under:\d+)$"
 MAX_READ_ROWS = 500
 DEFAULT_READ_ROWS = 50
 MAX_QUERY_TOOL_ROWS = 200
-MAX_AUTO_ROWS_THRESHOLD = 10
 
 _SECRET_NAME_RE = re.compile(r"password|token|secret|api_key", re.IGNORECASE)
 
@@ -30,19 +29,50 @@ def is_secret_column_name(name: str) -> bool:
     return bool(_SECRET_NAME_RE.search(name))
 
 
+class StepRef(BaseModel):
+    """A value taken from an earlier statement's RETURNING column (SPEC-022 R2)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    step: int = Field(ge=1)
+    column: str
+
+
+class WriteStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sql: str = Field(min_length=1)
+    refs: dict[str, StepRef] = Field(default_factory=dict)
+
+
+class ToolEffects(BaseModel):
+    """What a write tool can do, computed from its statements at creation (SPEC-022 R4)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kinds: tuple[Literal["insert", "update", "delete"], ...]
+    tables_written: tuple[str, ...]
+    multi_statement: bool
+    multi_row: bool
+    cascades_to: tuple[str, ...]
+    undo: Literal["full", "partial"]
+
+
 class ToolSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str = Field(pattern=NAME_PATTERN)
     description: str = Field(max_length=500)
     kind: str = Field(pattern=r"^(read|write)$")
-    sql: str = Field(min_length=1)
+    sql: str = ""
+    steps: tuple[WriteStep, ...] = ()
     params_schema: dict[str, object] = Field(default_factory=lambda: _empty_object_schema())
     tables: tuple[str, ...] = Field(default_factory=tuple)
     max_rows: int = Field(default=DEFAULT_READ_ROWS, ge=1, le=MAX_READ_ROWS)
     columns: tuple[str, ...] = Field(default_factory=tuple)
     write_policy: str = Field(default="always", pattern=WRITE_POLICY_PATTERN)
     enabled: bool = True
+    effects: ToolEffects | None = None
 
     @field_validator("params_schema")
     @classmethod
@@ -69,12 +99,19 @@ class ToolSpec(BaseModel):
     @model_validator(mode="after")
     def _check_write_policy_threshold(self) -> ToolSpec:
         if self.write_policy.startswith("auto_if_rows_under:"):
-            n = int(self.write_policy.split(":", 1)[1])
-            if not (1 <= n <= MAX_AUTO_ROWS_THRESHOLD):
-                raise ValueError("auto_if_rows_under:N requires N between 1 and 10")
+            if int(self.write_policy.split(":", 1)[1]) < 1:
+                raise ValueError("auto_if_rows_under:N requires N >= 1")
+        if bool(self.sql) == bool(self.steps):
+            raise ValueError("exactly one of sql or steps must be set")
+        if self.steps and (self.kind != "write" or len(self.steps) < 2):
+            raise ValueError("steps requires a write tool with at least 2 statements; use sql")
         if self.kind == "write" and not self.columns:
             pass  # write tools may have no output columns (e.g. plain UPDATE)
         return self
+
+    def statements(self) -> tuple[WriteStep, ...]:
+        """The statements to run, in order: `steps`, or the single `sql` as one step."""
+        return self.steps or (WriteStep(sql=self.sql),)
 
 
 def tool_spec_from_scope_entry(entry: dict[str, Any]) -> ToolSpec:
@@ -123,7 +160,9 @@ __all__ = [
     "MAX_READ_ROWS",
     "DEFAULT_READ_ROWS",
     "MAX_QUERY_TOOL_ROWS",
-    "MAX_AUTO_ROWS_THRESHOLD",
+    "StepRef",
+    "WriteStep",
+    "ToolEffects",
     "ToolSpec",
     "is_secret_column_name",
     "normalize_params_schema",
