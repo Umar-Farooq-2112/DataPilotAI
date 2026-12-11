@@ -152,7 +152,7 @@ export function McpEndpointCreateWizard() {
     { intent: string; error: string }[]
   >([]);
   const [draftTablesUsed, setDraftTablesUsed] = useState<string[]>([]);
-  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [ackedFor, setAckedFor] = useState<string | null>(null);
 
   useEffect(() => {
     listConnections()
@@ -265,6 +265,12 @@ export function McpEndpointCreateWizard() {
   }
 
   const needsDeleteAck = deletesData(draftTools.filter((t) => t.included));
+  // The acknowledgement is tied to the exact set of included delete tools, so changing it re-prompts.
+  const deleteKey = draftTools
+    .filter((t) => t.included && deletesData([t]))
+    .map((t) => t.name)
+    .join("|");
+  const deleteAcknowledged = ackedFor === deleteKey;
 
   async function handleCreateFromDraft() {
     setCreating(true);
@@ -489,7 +495,7 @@ export function McpEndpointCreateWizard() {
             </p>
           ) : null}
           {needsDeleteAck ? (
-            <DeleteAcknowledgement checked={deleteAcknowledged} onChange={setDeleteAcknowledged} />
+            <DeleteAcknowledgement checked={deleteAcknowledged} onChange={(c) => setAckedFor(c ? deleteKey : null)} />
           ) : null}
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setStep("prompt")}>

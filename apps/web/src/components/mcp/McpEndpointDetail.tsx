@@ -122,13 +122,16 @@ function ToolCard({
   tool: ToolOut;
   onToggle: (name: string, enabled: boolean) => void;
   onDescriptionChange: (name: string, description: string) => void;
-  onSqlSave: (tool: ToolOut, sql: string) => void;
+  onSqlSave: (tool: ToolOut, sql: string, acknowledgeDelete: boolean) => void;
   onTest: (name: string) => void;
   onOpenWebhook: (name: string) => void;
 }) {
   const [description, setDescription] = useState(tool.description);
   const [editingSql, setEditingSql] = useState(false);
   const [sqlDraft, setSqlDraft] = useState(tool.sql);
+  const [deleteAck, setDeleteAck] = useState(false);
+  const needsDeleteAck =
+    !!tool.effects?.kinds.includes("deleteb/i.test(sqlDraft);
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
@@ -208,12 +211,16 @@ function ToolCard({
               onChange={(e) => setSqlDraft(e.target.value)}
               className="min-h-24 font-mono text-xs"
             />
+            {needsDeleteAck ? (
+              <DeleteAcknowledgement checked={deleteAck} onChange={setDeleteAck} />
+            ) : null}
             <div className="flex gap-2">
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => {
                   setSqlDraft(tool.sql);
+                  setDeleteAck(false);
                   setEditingSql(false);
                 }}
               >
@@ -221,8 +228,10 @@ function ToolCard({
               </Button>
               <Button
                 size="sm"
+                disabled={needsDeleteAck && !deleteAck}
                 onClick={() => {
-                  onSqlSave(tool, sqlDraft);
+                  onSqlSave(tool, sqlDraft, needsDeleteAck && deleteAck);
+                  setDeleteAck(false);
                   setEditingSql(false);
                 }}
               >
@@ -316,8 +325,11 @@ export function McpEndpointDetail({ id }: { id: string }) {
     }
   }
 
-  function handleSqlSave(tool: ToolOut, sql: string) {
-    handlePatch({ tools: [toolOutToToolIn(tool, { sql })] });
+  function handleSqlSave(tool: ToolOut, sql: string, acknowledgeDelete: boolean) {
+    handlePatch({
+      tools: [toolOutToToolIn(tool, { sql })],
+      ...(acknowledgeDelete ? { acknowledge_delete_tools: true } : {}),
+    });
   }
 
   async function handleDraftWithPrompt(connectionId: string) {

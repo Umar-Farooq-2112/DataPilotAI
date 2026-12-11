@@ -254,6 +254,37 @@ describe("McpEndpointDetail", () => {
     );
   });
 
+  it("Edit SQL on a deleting tool needs the acknowledgement and sends it", async () => {
+    const delTool = {
+      ...detail.tools[1],
+      name: "remove_order",
+      sql: "DELETE FROM orders WHERE id = :id",
+      effects: {
+        kinds: ["delete" as const],
+        tables_written: ["public.orders"],
+        multi_statement: false,
+        multi_row: false,
+        cascades_to: [],
+        undo: "full" as const,
+      },
+    };
+    getMcpEndpoint.mockResolvedValueOnce({ ...detail, tools: [detail.tools[0], delTool] });
+    renderDetail();
+    await screen.findByText("remove_order");
+    fireEvent.click(screen.getAllByText("Edit SQL")[1]);
+    const save = screen.getAllByText("Save").at(-1)!.closest("button")!;
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("I understand these tools can delete data"));
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(patchMcpEndpoint).toHaveBeenCalledWith(
+        "ep_1",
+        expect.objectContaining({ acknowledge_delete_tools: true }),
+      ),
+    );
+  });
+
   it("paginates the calls log using next_before_id", async () => {
     renderDetail();
     await waitFor(() => expect(listMcpCalls).toHaveBeenCalledWith("ep_1", { before_id: undefined }));
