@@ -10,6 +10,8 @@ Tool-level grades (executed SQL vs gold): [analysis/tools-summary.md](analysis/t
 
 Server-level grades (63 generated MCP servers vs gold): [analysis/servers-summary.md](analysis/servers-summary.md)
 
+LLM-judge review of generated SQL (tools and servers, gpt-6-luna): [analysis/judge-summary.md](analysis/judge-summary.md)
+
 Evaluates how well the system turns a plain-language prompt into (a) one tool and (b) a complete
 MCP server, against verified gold labels in `tests/evals/fixtures/ws4_tasks/` (per-tool tasks in
 `<db>.json`, whole-server prompts in `mcp_servers/<db>.json`).

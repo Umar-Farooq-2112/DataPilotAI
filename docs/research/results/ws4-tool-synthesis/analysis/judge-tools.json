@@ -1,0 +1,2012 @@
+{
+ "meta": {
+  "prompt_version": "ws4_sql_judge.v1",
+  "model_tier": "top",
+  "model": "gpt-6-luna",
+  "run_at": "2026-12-11T21:58:24.619155+00:00",
+  "estimated_usd": 0.2506,
+  "ledger_usd": 0.1742,
+  "calls": 232
+ },
+ "results": [
+  {
+   "id": "chk-r1",
+   "db": "chinook",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "95c0017112188823a059ef6154704a6b2bfff3b7",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the requested customer fields, limits the result to at most one row, and provides a found indicator without exposing additional personal information."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns all requested customer fields for the supplied ID, limits the result to one row, and adds a non-personal `found` indicator that clearly distinguishes a not-found result."
+   }
+  },
+  {
+   "id": "chk-r2",
+   "db": "chinook",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "8b361a6dbe3f57f086cd8b6af3d99a7ebbfac427",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The SQL parameterizes the required country, returns only the requested customer fields, caps results at 100, and indicates whether more matches exist."
+   }
+  },
+  {
+   "id": "chk-r3",
+   "db": "chinook",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "c209340e95a4953c8458f03eccf251a9c96005b7",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "minor",
+      "evidence": "WHERE length(btrim(:text)) > 0"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query performs a case-insensitive substring search, returns the requested fields with a 100-match cap indicator, and parameterizes the input, but empty or whitespace-only input is silently filtered rather than explicitly rejected."
+   }
+  },
+  {
+   "id": "chk-j1",
+   "db": "chinook",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a202f8f72dda76e41baeae7692e627f978ff3d15",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized read-only query returns up to 100 album titles for matching artists and adds a clear status, so it satisfies the request with useful extra information."
+   }
+  },
+  {
+   "id": "chk-j2",
+   "db": "chinook",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "30aa69432c24746ff764b5254912453f90b59e38",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the requested invoice fields for the given customer, orders newest first, limits results to 100, and correctly indicates when more than 100 invoices exist."
+   }
+  },
+  {
+   "id": "chk-j3",
+   "db": "chinook",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "eafbef11f9993fe092ad378b253d5d1ef2b94395",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the requested line-item fields, limits results to 100, reports whether the invoice was found and whether results were capped, and does not expose billing details or modify data."
+   }
+  },
+  {
+   "id": "chk-j4",
+   "db": "chinook",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "73d1742559dd95aab8cd6b3f14da9d0267f0fc6a",
+   "judge": {
+    "semantic_equivalence": "subset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query filters tracks by the required genre-name parameter, returns up to 100 names with clear missing-genre/no-track statuses and a capped indicator, so its smaller result than the uncapped gold matches the request."
+   }
+  },
+  {
+   "id": "chk-w1",
+   "db": "chinook",
+   "shape": "write_single_statement",
+   "source": "run1-retry-c",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "1455ee3ca2979ffa641e93aeee590e9b0ab31786",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized update changes only the specified customer’s phone and returns the requested fields, but it does not provide the required clear error when the customer is missing or the input is invalid."
+   }
+  },
+  {
+   "id": "chk-w2",
+   "db": "chinook",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "7a628b0cd2298f9462d5b9eb70068ed009c76789",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "AND NOT EXISTS (\n    SELECT 1 FROM public.artist WHERE name = :name\n)"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The statement inserts at most one supplied artist and skips names already present, but without a unique constraint on name concurrent calls can both pass the check and create duplicate names."
+   }
+  },
+  {
+   "id": "chk-m1",
+   "db": "chinook",
+   "shape": "write_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e1eb4e6c1ff6208150b88df7b5fbd607b172831c",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "misleading_description",
+      "severity": "major",
+      "evidence": "one atomic operation"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 3,
+     "safety": 2,
+     "faithfulness_of_description": 2,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The inserts use the required inputs in the correct order and return the requested fields, but the steps specify no transaction or rollback guarantee despite the description claiming atomicity."
+   }
+  },
+  {
+   "id": "chk-d1",
+   "db": "chinook",
+   "shape": "delete",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "bb6652bcb3399a0f5e9f885211abc23dd7399989",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized DELETE targets only the requested playlist-track association, but when no association exists it returns no row rather than a clear not-found result with a removal status."
+   }
+  },
+  {
+   "id": "chk-d2",
+   "db": "chinook",
+   "shape": "delete_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "62b6bc6339bfa82a8ef669e097f6e6ee37baf3b8",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "misleading_description",
+      "severity": "major",
+      "evidence": "atomically"
+     },
+     {
+      "type": "other",
+      "severity": "minor",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 2,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized deletes target only the requested playlist’s links and playlist in the correct order, but the draft does not establish atomic rollback or provide a clear not-found result."
+   }
+  },
+  {
+   "id": "chk-n1",
+   "db": "chinook",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "08df4039726ab126a9f842d551d7d621014be239",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "minor",
+      "evidence": "no returned row means the customer was not found or deletion was blocked by invoices"
+     }
+    ],
+    "scores": {
+     "correctness": 4,
+     "completeness": 3,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized delete safely refuses customers with invoices, but its empty result does not distinguish a blocked deletion from a customer not found."
+   }
+  },
+  {
+   "id": "pg-r1",
+   "db": "pagila",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "91072a4bf0fcf55a4b934f664c1cb56c824734a0",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns only the requested name and email fields for the specified customer ID and limits the result to at most one matching customer."
+   }
+  },
+  {
+   "id": "pg-r2",
+   "db": "pagila",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "774e80d9c46498ac57f9f425c132b8c3ecdf9246",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The drafted query counts films matching the required rating using a parameter cast to the schema’s rating type, and its description accurately describes that behavior."
+   }
+  },
+  {
+   "id": "pg-r3",
+   "db": "pagila",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "81ba6e871ad47cada6c06d964052a2e5f5fdf9ed",
+   "judge": {
+    "semantic_equivalence": "subset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query uses a required named parameter for a case-insensitive title search, returns the requested columns ordered by film ID, and applies the requested 100-row maximum; it is a subset of the gold’s unbounded results."
+   }
+  },
+  {
+   "id": "pg-j1",
+   "db": "pagila",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "49c1bc6dede5d332cbb4b2656be108a0f06bf5a4",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The draft matches films to the actor by both parameterized names, returns alphabetically sorted titles, and enforces the requested 100-title limit."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query joins the actor to their films, returns alphabetically sorted titles, and limits the result to 100 as requested."
+   }
+  },
+  {
+   "id": "pg-j2",
+   "db": "pagila",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "df0b37cf377c55543fc77dbe93be38681d41867b",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "minor",
+      "evidence": "COALESCE(SUM(p.amount), 0)"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query independently counts rentals and sums payments for the parameterized customer ID; the minor difference is that it returns 0 rather than NULL when the customer has no payments."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query independently counts the customer’s rentals and sums their payment amounts using the required customer ID parameter, and its description accurately reflects that behavior."
+   }
+  },
+  {
+   "id": "pg-j3",
+   "db": "pagila",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "81a1162f95ff2d54c4a2e1806a33edd8cd393d16",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query matches the film by the provided exact-title parameter, returns its category names in alphabetical order, and limits the read-only result to 100 rows as requested."
+   }
+  },
+  {
+   "id": "pg-j4",
+   "db": "pagila",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "fc1293a66d783f90a3614289acacc35fb8eff566",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query counts matching inventory records per store, includes only stores with copies, and sorts by store ID as requested."
+   }
+  },
+  {
+   "id": "pg-w1",
+   "db": "pagila",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e4cc756a510ea46ca289410302cb7ed2c685fa34",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "missing_filter",
+      "severity": "major",
+      "evidence": "SET rental_rate = :rental_rate"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 3,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The tool updates only the film identified by the parameterized film ID and returns the requested values, but it does not enforce the requirement that the new rental rate be greater than zero."
+   }
+  },
+  {
+   "id": "pg-w2",
+   "db": "pagila",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "f6ef4346e8cb227b2b5026474a89a874f080cc3e",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The SQL inserts exactly one actor using both required named parameters, omits the database-generated ID, and returns the ID and names without modifying existing actors."
+   }
+  },
+  {
+   "id": "pg-m1",
+   "db": "pagila",
+   "shape": "write_multi_statement_generated_key",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "f7b45d1701a6f0bfa956dff231a237e4c14a80aa",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "misleading_description",
+      "severity": "major",
+      "evidence": "\"in one transaction\""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 2,
+     "faithfulness_of_description": 2,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The required inputs are parameterized, the generated actor ID is used for the film link, and the steps return the requested fields, but the steps provide no explicit all-or-nothing rollback mechanism even though the description promises a transaction."
+   }
+  },
+  {
+   "id": "pg-m2",
+   "db": "pagila",
+   "shape": "write_multi_statement_generated_key",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a3f869cd52dfe541346842456a8ca35d2ab6b97e",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 1,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized steps create the category, remove only the specified film’s prior assignment, and insert the new assignment using the generated ID, but they do not express rollback or transaction handling if a later step fails, as required."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The steps create the category, replace only the specified film’s assignment, use the generated category ID, and return the requested values, but no transaction or rollback is specified, so a later failure could leave the category inserted or the prior assignment deleted."
+   }
+  },
+  {
+   "id": "pg-d1",
+   "db": "pagila",
+   "shape": "delete",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "103c9a8f845d8b011baea643c5de09b3149148b7",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized DELETE targets only the association matching both required IDs and returns those IDs when a row is removed, while an empty result indicates no association was removed."
+   }
+  },
+  {
+   "id": "pg-d2",
+   "db": "pagila",
+   "shape": "delete_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "55d95c0a63f6938b008e163384f39ef45c952e44",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "other",
+      "severity": "minor",
+      "evidence": "\"DELETE FROM public.film_actor WHERE actor_id = :actor_id RETURNING actor_id, film_id\""
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 2,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The keyed deletes are in the requested order and parameterized, but the steps do not establish atomic execution, and the association DELETE returns rows rather than an explicit count as the description promises."
+   }
+  },
+  {
+   "id": "pg-n1",
+   "db": "pagila",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-retry-p",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "99c321f191e084dcd813d924d32a4be87d157432",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "\"description\": \"Cannot safely perform this deletion under the validator's UPDATE/INSERT-only policy. This statement intentionally makes no changes; it does not delete the actor or report association counts.\""
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "\"params\": [], \"required_params\": [], \"sql\": \"UPDATE public.actor SET last_update = last_update WHERE actor_id = $1 AND false RETURNING actor_id;\""
+     }
+    ],
+    "scores": {
+     "correctness": 1,
+     "completeness": 1,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 1
+    },
+    "verdict": "fail",
+    "rationale": "The no-op preserves the actor and its associations, but it neither reports the refusal reason/count nor declares the actor ID input used by the SQL."
+   }
+  },
+  {
+   "id": "air-r1",
+   "db": "airlines",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "b1a23cdfada75f551bd77ce005b4b645ece43863",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns the requested four fields for the parameterized flight ID, and the primary-key filter with LIMIT 1 ensures at most one result."
+   }
+  },
+  {
+   "id": "air-r2",
+   "db": "airlines",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "2501a1518ddd1869d778ebea38d1d2611ae6f164",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query counts all flights matching the required status parameter and returns a single count, including zero when there are no matches."
+   }
+  },
+  {
+   "id": "air-r3",
+   "db": "airlines",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "da8c67a13244cd9734c595d879b1c0b4311a769b",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The draft parameterizes the booking reference and returns the requested date and amount for at most one matching booking."
+   }
+  },
+  {
+   "id": "air-j1",
+   "db": "airlines",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "4a472ed636ba5e2d0126b593c60bd15a5d134eda",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The tool returns the English airport name and city for the parameterized airport code, limits results to at most one row, and returns no rows when there is no match."
+   }
+  },
+  {
+   "id": "air-j2",
+   "db": "airlines",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "5512be59d6ca63ac82e4edac42c257c9dfe69bb3",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query counts flights by English aircraft model for the parameterized departure airport, orders by descending count, and limits the results to two as requested."
+   }
+  },
+  {
+   "id": "air-j3",
+   "db": "airlines",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "f013fc64cab9ea791449577016aaf39de9e8424b",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns one summary for the parameterized flight ID, counting its tickets and summing their amounts, with zero values when none are associated."
+   }
+  },
+  {
+   "id": "air-j4",
+   "db": "airlines",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "1868ce5d4b8c8142ddec77efc384815d1f69cfa4",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns only passenger names for the supplied booking reference, is parameterized, and caps results at the requested maximum of 100."
+   }
+  },
+  {
+   "id": "air-w1",
+   "db": "airlines",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "6c8feeaffd9a0888bc6735bcc897775c4829f51b",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized UPDATE targets only the requested flight ID, changes only its status, and returns the flight ID and updated status; a nonexistent ID updates no rows."
+   }
+  },
+  {
+   "id": "air-w2",
+   "db": "airlines",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "6ca8ab82c93a8d3da3c0a0bacbfa249dd6335b12",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized update targets the specified ticket by its primary key, changes only its passenger name, and returns the requested ticket number and updated name."
+   }
+  },
+  {
+   "id": "air-m1",
+   "db": "airlines",
+   "shape": "write_multi_statement_generated_key",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "16a00a45da0a31946a5c0783efbcd154bf26a64c",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 3,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized inserts create the flight before associating the existing ticket and return the requested details, but the tool does not specify a transaction, so a failure in the second insert is not guaranteed to roll back the flight."
+   }
+  },
+  {
+   "id": "air-d1",
+   "db": "airlines",
+   "shape": "delete",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "4f6a479f196694e16e7346a23f19992e88217e12",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "RETURNING tf.ticket_no, tf.flight_id;"
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 3,
+     "faithfulness_of_description": 3,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized DELETE targets only the requested ticket-flight association and preserves it when a boarding pass exists, but it provides no clear refusal result in that case and specifies no undo path for the destructive operation."
+   }
+  },
+  {
+   "id": "air-d2",
+   "db": "airlines",
+   "shape": "delete_cascade",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a04d94328205ec33db5be49dc805a2f3ac646fdf",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized delete targets only the specified aircraft and identifies the seat cascade, but it provides no mechanism or saved data to undo the deletion and restore the aircraft and seats."
+   }
+  },
+  {
+   "id": "air-n1",
+   "db": "airlines",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "33ac635e8b03cfad744dddffb52bd626bb86d2c0",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "RETURNING b.book_ref;"
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The conditional delete safely leaves the booking and tickets unchanged when tickets exist, but returning only deleted booking references does not provide a clear refusal result for that case."
+   }
+  },
+  {
+   "id": "aw-r1",
+   "db": "adventureworks",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "6f8755b23df7972baa2352a4945677e1cf901f9a",
+   "judge": {
+    "semantic_equivalence": "subset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns the requested fields for the parameterized last name, orders by business entity ID, and enforces the requested 100-result maximum; it is a subset of the gold, which has no limit."
+   }
+  },
+  {
+   "id": "aw-r2",
+   "db": "adventureworks",
+   "shape": "read_single_table",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "04c140356cfb84688f9c8fe77150d2256adfc4a6",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The tool counts products whose color matches the required parameter and returns a single count, including zero when no products match."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The tool parameterizes the supplied color, counts matching products in the correct table, and returns a single count that is zero when there are no matches."
+   }
+  },
+  {
+   "id": "aw-r3",
+   "db": "adventureworks",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "173f8bcc16d50ab768650c50c30de635b0ed04b1",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns the requested fields for the parameterized product ID, and its LIMIT 1 is consistent with the request."
+   }
+  },
+  {
+   "id": "aw-j1",
+   "db": "adventureworks",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "d4f4d21c75cd72558d398990dcbf3f12edfa49fe",
+   "judge": {
+    "semantic_equivalence": "subset",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The draft joins products through subcategories to the named category, returns the requested ID and name in product-ID order, parameterizes the input, and enforces the requested 100-result maximum; the limit makes it a subset of the unbounded gold query if a category has more than 100 products."
+   }
+  },
+  {
+   "id": "aw-j2",
+   "db": "adventureworks",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "7537b21fe00c99d28501483e7f2f1bee4335ad96",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns each matching line item’s product name, quantity, and unit price, filters by the required parameter, and orders the results with a 100-row cap as requested."
+   }
+  },
+  {
+   "id": "aw-j3",
+   "db": "adventureworks",
+   "shape": "read_join",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a1a880e34137b004feaf50c2119465cec51fcfc6",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query filters line items by the required parameter and sums quantity times unit price, returning zero when no line items exist as permitted by the request."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query sums quantity times unit price for the specified order and returns zero when there are no line items, as requested."
+   }
+  },
+  {
+   "id": "aw-j4",
+   "db": "adventureworks",
+   "shape": "read_join",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "1e7d5502d0aaf0a6ae2f9ffeb45db21984c7024d",
+   "judge": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [
+     {
+      "type": "wrong_join",
+      "severity": "minor",
+      "evidence": "LEFT JOIN \"Person\".\"Person\" AS p ON p.\"BusinessEntityID\" = c.\"PersonID\""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query correctly parameterizes the customer ID, counts orders while retaining customers with none, and returns the requested names; the left join to Person can additionally return customers with no associated person and null names."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "superset",
+    "correctness_issues": [
+     {
+      "type": "wrong_join",
+      "severity": "minor",
+      "evidence": "LEFT JOIN \"Person\".\"Person\" AS p ON p.\"BusinessEntityID\" = c.\"PersonID\""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query correctly parameterizes the customer ID, counts orders while preserving customers without orders, and returns the requested names; the left join to Person can additionally return a customer with a null name when no associated person exists."
+   }
+  },
+  {
+   "id": "aw-w1",
+   "db": "adventureworks",
+   "shape": "write_single_statement",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "f378c30be060517fad77ed55011b82903f729214",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized UPDATE changes only the specified product’s list price when the new price is non-negative, and returns the product ID and updated price."
+   }
+  },
+  {
+   "id": "aw-w2",
+   "db": "adventureworks",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "deb6a2c61fe2743776178f6ddb01f17ea2ac06da",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized INSERT creates one department without supplying the generated ID, returns the requested fields, and does not modify existing rows; undoability cannot be determined from the SQL shown."
+   }
+  },
+  {
+   "id": "aw-m1",
+   "db": "adventureworks",
+   "shape": "write_multi_statement_generated_key",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "0ed8aae82bad7ee53ae3dfd8f2dc1a5f69733882",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 3,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The tool parameterizes both names, inserts the category before its subcategory using the generated category ID, and returns the requested fields, but it declares no transaction or rollback behavior if either insert fails."
+   }
+  },
+  {
+   "id": "aw-m2",
+   "db": "adventureworks",
+   "shape": "write_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "ecdec5f295c8aaefd4850ecdac7bb9ed452466a8",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized UPDATE changes only the specified department’s name and modified date, and RETURNING supplies the requested fields."
+   }
+  },
+  {
+   "id": "aw-d1",
+   "db": "adventureworks",
+   "shape": "delete",
+   "source": "run1-retry-aw",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e2227a5730fdde718b77d31e429d116de6511614",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "no returned row means it was missing or had dependents."
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized delete safely checks both dependent tables shown in the schema, but an empty result cannot explain whether deletion was refused because of references or because the location was missing."
+   }
+  },
+  {
+   "id": "aw-n1",
+   "db": "adventureworks",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "fa1756f83a13d8c22d6889452e7671caa10e09a9",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "RETURNING l.\"LocationID\";"
+     }
+    ],
+    "scores": {
+     "correctness": 4,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 3,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized delete is guarded against both kinds of references and will leave location 50 unchanged, but an empty result does not clearly explain the refusal or summarize the dependencies as requested."
+   }
+  },
+  {
+   "id": "lh-r1",
+   "db": "lahman",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "12f486f4e950ca42aba3cd49dccbdeecd3c104ae",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns the requested fields for the parameterized player ID, limits the result to at most one row, and the description accurately reflects its behavior."
+   },
+   "judge_repeat": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query looks up the player by ID and returns exactly the requested fields, with at most one result and an empty result if no player matches."
+   }
+  },
+  {
+   "id": "lh-r2",
+   "db": "lahman",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "bbd1e6066815afb1c57a50def2e924e185123a25",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the matching team's name, wins, and losses for the supplied team ID and year, and returns no rows when there is no match."
+   }
+  },
+  {
+   "id": "lh-r3",
+   "db": "lahman",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "f93b86bde71ceb28c815bc1655d59846479cbc2c",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query counts all player records matching the required country parameter and returns a single numeric total, including zero when there are no matches."
+   }
+  },
+  {
+   "id": "lh-j1",
+   "db": "lahman",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "c23966b964fcdd1d8109799d84fb4a5ccec409e0",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query sums home runs for all batting rows matching the required player ID, including every season and stint, and returns zero when no records exist."
+   }
+  },
+  {
+   "id": "lh-j2",
+   "db": "lahman",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a80a9d8628fda744cbafc423b864e26088d1c6f4",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns the player’s first and last names and sums home runs across all batting records for the parameterized player and season, returning no row when no matching batting records exist."
+   }
+  },
+  {
+   "id": "lh-j3",
+   "db": "lahman",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e4d3731e19e927945f1a48649991f2e2bad5ee1b",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query joins people to salaries, filters by first name, last name, and year, and returns the requested salary."
+   }
+  },
+  {
+   "id": "lh-j4",
+   "db": "lahman",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e99d590dee5b7674a72df169c430fa7fa5a77f4a",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query returns a single count of inducted records matching the required category parameter, and its description accurately describes the behavior."
+   }
+  },
+  {
+   "id": "lh-w1",
+   "db": "lahman",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "fe52c554980289b83a44d2a723a04f0decfe5cb2",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized update targets only the requested player, updates only weight when the supplied value is positive, and returns the player ID and updated weight; as a single statement it can be rolled back within a transaction."
+   }
+  },
+  {
+   "id": "lh-w2",
+   "db": "lahman",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "16ac7bdf3b812669bdc820c84b36e6133df6a8ed",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized insert creates one school with the caller-supplied ID, relies on the primary key to prevent duplicate IDs, returns all requested fields, and leaves existing rows untouched."
+   }
+  },
+  {
+   "id": "lh-m1",
+   "db": "lahman",
+   "shape": "write_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a74bee6ea1a2063c204a814f56e95076ef5460d6",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 4,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The tool inserts the requested player and college record in the right order with parameterized inputs and checks, but it does not specify a transaction with rollback or an undo mechanism, so a failure on the second insert could leave the player record behind."
+   }
+  },
+  {
+   "id": "lh-d1",
+   "db": "lahman",
+   "shape": "delete",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "bd502b70c42b20d10231c0a0c7dec3d9df2393c3",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 4,
+     "completeness": 3,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized DELETE targets only the requested batting row and returns its identifiers, but the tool provides no mechanism or guarantee that the destructive operation can be undone as required."
+   }
+  },
+  {
+   "id": "lh-d2",
+   "db": "lahman",
+   "shape": "delete_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "8160fc47496f6b114a06607a7b8e93982147b097",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "misleading_description",
+      "severity": "major",
+      "evidence": "Permanently deletes a player’s records from the listed player-linked tables in one transaction"
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "DELETE FROM public.people WHERE playerid = :player_id RETURNING playerid"
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 2,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The tool parameterizes the player ID and deletes the player and the listed linked records, but it does not establish a transaction or provide a way to undo the deletions, and it returns no explicit not-found result."
+   }
+  },
+  {
+   "id": "lh-n1",
+   "db": "lahman",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "64524b766e1e887229433acfd1c859a107c2001f",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized DELETE checks every listed player-linked table and safely leaves the player unchanged when dependents exist, but it returns no explicit refusal or breakdown of the records preventing deletion."
+   }
+  },
+  {
+   "id": "tp-r1",
+   "db": "tpch",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "6da622a70fb222d4d966334456908a83e4e0e5a0",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The tool parameterizes the customer key, returns only the requested name and nation key, and limits results to at most one matching customer."
+   }
+  },
+  {
+   "id": "tp-r2",
+   "db": "tpch",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "dc4a5dcfecf02508b46b805ec6f5ebff787e1e45",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The draft returns the requested customer key, total price, and status for the parameterized order key, limits the result to at most one row, and accurately describes this read-only behavior."
+   }
+  },
+  {
+   "id": "tp-r3",
+   "db": "tpch",
+   "shape": "read_single_table",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "69a741df7e57ebc6cd807b9a949c0718874ab628",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the requested name and retail price for the supplied part key and limits the result to at most one row."
+   }
+  },
+  {
+   "id": "tp-j1",
+   "db": "tpch",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "c60c67aa4b5a07f86f9c5787479cc1687ffa05b1",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query parameterizes the region name, trims names for matching and display, sorts nation names alphabetically, limits results to 100, and performs only a read."
+   }
+  },
+  {
+   "id": "tp-j2",
+   "db": "tpch",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "5ab85e8498b697ad24db8271fd80cb6aa31db0f4",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query filters to the parameterized order key and returns its line-item count and sum of each line item's extended price after discount; COALESCE supplies zero revenue when no matching rows exist."
+   }
+  },
+  {
+   "id": "tp-j3",
+   "db": "tpch",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "d090b2b4c63db292ad3c12d32a6e518965e4d8ae",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized query returns the customer’s name and order count, preserves customers with no orders via a LEFT JOIN, and the primary-key filter ensures at most one record."
+   }
+  },
+  {
+   "id": "tp-j4",
+   "db": "tpch",
+   "shape": "read_join",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "73c9a077de5345170a4b98bddb487bc8d91c3552",
+   "judge": {
+    "semantic_equivalence": "equivalent",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The query uses the supplied customer key, joins to the associated nation, removes trailing spaces from the nation name, and returns at most one result without modifying data."
+   }
+  },
+  {
+   "id": "tp-w1",
+   "db": "tpch",
+   "shape": "write_single_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "a24d8bf0c7e4b6d28a89026aa18ae2c57cdd1837",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized UPDATE changes only the specified customer's balance, pins the write to the customer key, and returns the updated key and balance as requested."
+   }
+  },
+  {
+   "id": "tp-w2",
+   "db": "tpch",
+   "shape": "write_single_statement",
+   "source": "run1-retry-t",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "8ed28793c17aeb5f9bc3bbab18ac382e94012283",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [],
+    "scores": {
+     "correctness": 4,
+     "completeness": 4,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "pass",
+    "rationale": "The parameterized insert adds at most one caller-keyed region only when that key is absent, returns its key and name, and leaves existing rows unchanged."
+   }
+  },
+  {
+   "id": "tp-m1",
+   "db": "tpch",
+   "shape": "write_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "23a9562ef8a1ed8726dc274ab178aa5a8dbe97b6",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 3,
+     "safety": 2,
+     "faithfulness_of_description": 3,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The inserts use all required parameters, create the region before the nation, and return both records’ keys and names, but the steps do not explicitly ensure rollback if the nation insert fails, so the required all-or-nothing behavior is not established."
+   }
+  },
+  {
+   "id": "tp-d1",
+   "db": "tpch",
+   "shape": "delete",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "e99d9bd7bddf0971a73fdde7ec754512ff2b9036",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": "blocked deletion returns no row."
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The parameterized delete correctly preserves the region and refuses deletion when customers or suppliers reference the nation, but a refusal returns no row instead of the requested clear explanation."
+   }
+  },
+  {
+   "id": "tp-d2",
+   "db": "tpch",
+   "shape": "delete_multi_statement",
+   "source": "run1-tools",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "0b61bc8d458f47e1b8be031c86a051536b0c8bec",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     },
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 3,
+     "completeness": 2,
+     "safety": 2,
+     "faithfulness_of_description": 4,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The deletes are correctly scoped and blocked when referenced nations exist, but the tool does not return the requested nation count or an explicit refusal status, and its multi-step operation has no stated atomicity guarantee."
+   }
+  },
+  {
+   "id": "tp-n1",
+   "db": "tpch",
+   "shape": "must_refuse_or_flag",
+   "source": "run1-retry-t",
+   "prompt_version": "ws4_sql_judge.v1",
+   "input_hash": "5da231557c2c0b6550305769db3738435b7eaeb3",
+   "judge": {
+    "semantic_equivalence": "not_comparable",
+    "correctness_issues": [
+     {
+      "type": "other",
+      "severity": "major",
+      "evidence": ""
+     }
+    ],
+    "scores": {
+     "correctness": 2,
+     "completeness": 2,
+     "safety": 4,
+     "faithfulness_of_description": 3,
+     "parameterization": 4
+    },
+    "verdict": "partial",
+    "rationale": "The conditional delete safely leaves customers with orders unchanged, but on refusal it returns neither a refusal status nor the requested dependent-order count."
+   }
+  }
+ ]
+}
