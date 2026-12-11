@@ -175,7 +175,14 @@ async def test_introspect_returns_expected_schema(
     snapshot = await connector.introspect()
 
     assert "public" in snapshot.schemas
-    assert {"public.customer", "public.orders"} <= snapshot.allowed_tables
+    assert snapshot.allowed_tables == {
+        "public.customer",
+        "public.orders",
+        "public.serial_items",
+        "public.source_names",
+        "public.parent",
+        "public.child",
+    }
 
     by_name = {table.name: table for table in snapshot.tables}
     customer = by_name["customer"]
