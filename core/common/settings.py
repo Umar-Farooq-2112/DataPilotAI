@@ -102,9 +102,9 @@ class Settings(BaseSettings):
     #: hard row limit, a non-soft confirmed rule violation) still fail closed regardless.
     auto_apply_writes: bool = False
 
-    #: when true, the agent/workflow/run subsystem's API routes are disabled (404) and the web UI
-    #: only shows connections, the knowledge map and MCP endpoints - the product scoped down to
-    #: "connect a database, build an MCP server on it".
+    #: when true, the agent/workflow/suggestion/notification API routes are disabled
+    #: (404) and the web UI only shows connections, the knowledge map, MCP endpoints, runs and
+    #: approvals - the product scoped down to "connect a database, build an MCP server on it".
     mcp_only_mode: bool = False
 
     # core/builder (SPEC-011 R10)

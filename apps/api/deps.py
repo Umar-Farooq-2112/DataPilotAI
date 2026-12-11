@@ -69,9 +69,10 @@ async def require_admin(request: Request) -> AsyncIterator[AuthenticatedUser]:
 
 
 async def require_not_mcp_only_mode() -> None:
-    """When `settings.mcp_only_mode` is set, the agent/workflow/run subsystem is turned off: its
-    routes 404 rather than just being hidden in the web UI, so the product is actually scoped down
-    to connections + knowledge map + MCP endpoints, not merely presented that way."""
+    """When `settings.mcp_only_mode` is set, the agent/workflow/suggestion/notification subsystem is
+    turned off (runs and approvals stay on, so MCP writes can be approved):
+    its routes 404 rather than just being hidden in the web UI, so the product is actually
+    scoped down, not merely presented that way."""
     if get_settings().mcp_only_mode:
         raise api_error(404, "not_found", "Not found.")
 
