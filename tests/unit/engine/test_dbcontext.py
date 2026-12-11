@@ -64,3 +64,32 @@ def test_validated_from_approval_keeps_insert_columns() -> None:
     got, _ = EngineDbContext.validated_from_approval(approval)
     assert got.insert_columns == ("name",)
     assert got.statement_kind == "insert"
+
+
+async def test_written_keys_reads_this_steps_undo_entries() -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from core.common.tenancy import tenant_context
+    from core.engine.dbcontext import EngineDbContext
+
+    entries = [SimpleNamespace(primary_key={"id": 1}), SimpleNamespace(primary_key={"id": 2})]
+
+    class _Result:
+        def scalars(self) -> Any:
+            return SimpleNamespace(all=lambda: entries)
+
+    class _Session:
+        stmt: Any = None
+
+        async def execute(self, stmt: Any) -> _Result:
+            self.stmt = stmt
+            return _Result()
+
+    session = _Session()
+    ctx = cast(EngineDbContext, SimpleNamespace(session=session, step_id="stp_1"))
+    with tenant_context("ten_1"):
+        keys = await EngineDbContext.written_keys(ctx)
+    assert keys == [{"id": 1}, {"id": 2}]
+    sql = str(session.stmt)
+    assert "undo_log.step_id" in sql and "ORDER BY undo_log.id" in sql

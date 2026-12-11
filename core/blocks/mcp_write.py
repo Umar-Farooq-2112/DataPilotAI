@@ -6,9 +6,8 @@ neither of which `db_write` itself should carry:
 
 1. `allowed_tables` restricts the write (and anything it reads) to the calling endpoint's table
    scope, never the connection's whole schema (R6/R7's cross-table isolation).
-2. `McpWritePolicy` is added to the policy rules for just this proposal, capping any MCP write at
-   `write_row_limit_approve` regardless of approval (R7's "writes from MCP never exceed
-   WRITE_ROW_LIMIT_APPROVE").
+2. `MCP_WRITE_RULES` replace `DEFAULT_RULES` (SPEC-022 R8): DELETE allowed, no platform
+   `RowLimit`; a cap applies only when `mcp_write_row_limit` is set.
 
 `internal=True` (SPEC-007 R14): excluded from `GET /v1/nodes` and rejected in user-authored
 workflows; only ever reachable through `core/channels/mcp/execute.py`'s code-built single-node
@@ -36,7 +35,7 @@ from core.blocks.base import Block, NodeSpec, StepContext, StepResult
 from core.blocks.registry import register_node
 from core.connectors.base import ValidatedWriteSQL, WritePreview
 from core.engine.errors import PolicyBlocked
-from core.policy.rules import McpWritePolicy
+from core.policy.rules import MCP_WRITE_RULES
 
 APPROVAL_PATTERN = r"^(always|auto_if_rows_under:\d+)$"
 MAX_CONFLICT_RETRIES = 3
@@ -131,7 +130,8 @@ class McpWriteBlock:
                 config.params,
                 node_approval_mode=config.approval,
                 allowed_tables=frozenset(config.allowed_tables),
-                extra_rules=(McpWritePolicy(),),
+                rules=MCP_WRITE_RULES,
+                allow_delete=True,
             )
             return await self._act_on_decision(ctx, config, proposal, approval_id=None)
 
@@ -203,7 +203,7 @@ class McpWriteBlock:
                 validated,
                 new_preview,
                 node_approval_mode=config.approval,
-                extra_rules=(McpWritePolicy(),),
+                rules=MCP_WRITE_RULES,
             )
             if new_decision.result == "block":
                 raise PolicyBlocked(_format_reasons(new_decision.reasons), code="policy_blocked")

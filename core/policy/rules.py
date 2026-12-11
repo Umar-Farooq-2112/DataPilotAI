@@ -60,11 +60,14 @@ class SqlAllowList:
 
     name = "SqlAllowList"
 
+    def __init__(self, allowed_kinds: frozenset[str] = frozenset({"update", "insert"})) -> None:
+        self.allowed_kinds = allowed_kinds
+
     async def evaluate(self, action: ProposedAction, ctx: PolicyContext) -> Decision:
         if action.kind != "db_write":
             return _allow()
         kind = action.details.get("statement_kind")
-        if kind not in ("update", "insert"):
+        if kind not in self.allowed_kinds:
             return Decision(
                 result="block",
                 reasons=(
@@ -95,6 +98,24 @@ class NoDeleteNoDdl:
                         rule=self.name,
                         code="forbidden_statement",
                         message="DELETE and DDL are never allowed",
+                    ),
+                ),
+            )
+        return _allow()
+
+
+class NoDdl:
+    """Blocks DDL only (SPEC-022 R8): the MCP rule set allows DELETE, never DDL."""
+
+    name = "NoDdl"
+
+    async def evaluate(self, action: ProposedAction, ctx: PolicyContext) -> Decision:
+        if action.kind == "db_write" and action.details.get("statement_kind") == "ddl":
+            return Decision(
+                result="block",
+                reasons=(
+                    Reason(
+                        rule=self.name, code="forbidden_statement", message="DDL is never allowed"
                     ),
                 ),
             )
@@ -218,19 +239,18 @@ class NodeApprovalPolicy:
 
 
 class McpWritePolicy:
-    """SPEC-013 R7: writes made through an MCP write tool are never auto-applied beyond
-    `write_row_limit_approve`, even though an ordinary agent write may be approved for up to
-    `write_row_limit_block` rows. Added only to the rule list `core.engine.dbcontext.
-    EngineDbContext.propose_write` uses for MCP-originated writes (`core/blocks/mcp_write.py`),
-    never to `DEFAULT_RULES`, so it has no effect on ordinary workflow `db_write` steps."""
+    """SPEC-022 R5/R8: MCP writes have no forced limit; only when the operator sets
+    `mcp_write_row_limit` is a write over it blocked. Used by `MCP_WRITE_RULES` only."""
 
     name = "McpWritePolicy"
 
     async def evaluate(self, action: ProposedAction, ctx: PolicyContext) -> Decision:
         if action.kind != "db_write":
             return _allow()
+        limit = ctx.settings.get("mcp_write_row_limit")
+        if limit is None:
+            return _allow()
         affected = action.details.get("affected_count", 0)
-        limit = ctx.settings.get("write_row_limit_approve", 1_000)
         if affected > limit:
             return Decision(
                 result="block",
@@ -253,6 +273,17 @@ DEFAULT_RULES: tuple[PolicyRule, ...] = (
     RowLimit(),
     ConfirmedRules(),
     NodeApprovalPolicy(),
+)
+
+
+# SPEC-022 R8: MCP writes allow DELETE and have no platform RowLimit (owner decision).
+MCP_WRITE_RULES: tuple[PolicyRule, ...] = (
+    ReadOnlyByDefault(),
+    SqlAllowList(frozenset({"update", "insert", "delete"})),
+    NoDdl(),
+    ConfirmedRules(),
+    NodeApprovalPolicy(),
+    McpWritePolicy(),
 )
 
 
@@ -297,10 +328,12 @@ __all__ = [
     "ReadOnlyByDefault",
     "SqlAllowList",
     "NoDeleteNoDdl",
+    "NoDdl",
     "RowLimit",
     "ConfirmedRules",
     "NodeApprovalPolicy",
     "McpWritePolicy",
     "DEFAULT_RULES",
+    "MCP_WRITE_RULES",
     "evaluate_all",
 ]

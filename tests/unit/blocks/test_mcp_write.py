@@ -1,6 +1,6 @@
 """The `mcp_write` internal node (SPEC-013 R7), against a fake `ctx.db` - mirrors
 `tests/unit/blocks/test_db_write.py`'s fixture shape since the write path is the same machinery,
-plus asserting the MCP-specific `allowed_tables`/`extra_rules` are threaded through."""
+plus asserting the MCP-specific `allowed_tables`/`rules` are threaded through."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from core.blocks.mcp_write import McpWriteBlock, McpWriteConfig
 from core.connectors.base import RowDiff, ValidatedWriteSQL, WritePreview
 from core.engine.errors import PolicyBlocked, StepSuspended
 from core.policy.models import Decision, Reason
+from core.policy.rules import MCP_WRITE_RULES
 
 
 def _validated() -> ValidatedWriteSQL:
@@ -59,7 +60,8 @@ class FakeWriteDb:
     created_approvals: list[FakeApproval] = field(default_factory=list)
     superseded: list[str] = field(default_factory=list)
     seen_allowed_tables: frozenset[str] | None = None
-    seen_extra_rules: tuple[Any, ...] = ()
+    seen_rules: tuple[Any, ...] | None = None
+    seen_allow_delete: bool = False
 
     async def propose_write(
         self,
@@ -68,11 +70,13 @@ class FakeWriteDb:
         *,
         node_approval_mode: str,
         allowed_tables: frozenset[str] | None = None,
-        extra_rules: tuple[Any, ...] = (),
+        rules: tuple[Any, ...] | None = None,
+        allow_delete: bool = False,
     ) -> Any:
         assert self.proposal is not None
         self.seen_allowed_tables = allowed_tables
-        self.seen_extra_rules = extra_rules
+        self.seen_rules = rules
+        self.seen_allow_delete = allow_delete
         return self.proposal
 
     async def create_write_approval(self, *, proposal: Any, timeout_seconds: int) -> FakeApproval:
@@ -123,7 +127,7 @@ class FakeWriteDb:
         preview: WritePreview,
         *,
         node_approval_mode: str,
-        extra_rules: tuple[Any, ...] = (),
+        rules: tuple[Any, ...] | None = None,
     ) -> Decision:
         assert self.reevaluate_decision is not None
         return self.reevaluate_decision
@@ -179,8 +183,8 @@ async def test_allowed_write_applies_immediately_and_scopes_the_proposal() -> No
     result = await McpWriteBlock().run(ctx, _config(approval="auto_if_rows_under:5"), {})
     assert result.output["affected_rows"] == 1
     assert db.seen_allowed_tables == frozenset({"public.orders"})
-    assert len(db.seen_extra_rules) == 1
-    assert db.seen_extra_rules[0].name == "McpWritePolicy"
+    assert db.seen_rules is MCP_WRITE_RULES
+    assert db.seen_allow_delete is True
 
 
 async def test_blocked_write_raises_policy_blocked_with_reasons() -> None:
