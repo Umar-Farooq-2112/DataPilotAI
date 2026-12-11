@@ -14,6 +14,9 @@ import { ConfirmDialog } from "@/src/components/ui/ConfirmDialog";
 
 interface DbWriteAction {
   kind?: string;
+  statement_kind?: string;
+  pk_columns?: string[];
+  insert_columns?: string[];
   sql?: string;
   table?: string;
   params?: Record<string, unknown>;
@@ -88,6 +91,11 @@ export default function ApprovalDetailPage({
   const action = approval.action as DbWriteAction;
   const preview = approval.preview as WritePreview;
   const rows = (preview.rows ?? []).slice(0, SHOWN_ROWS);
+  // Empty insert_columns = the statement named no columns: show values as-is.
+  const generatedKeys =
+    action.statement_kind === "insert" && action.insert_columns?.length
+      ? (action.pk_columns ?? []).filter((c) => !action.insert_columns!.includes(c))
+      : [];
   const isManual = action.kind === "manual_approval";
 
   return (
@@ -159,7 +167,7 @@ export default function ApprovalDetailPage({
             </thead>
             <tbody>
               {rows.map((row, i) => (
-                <RowDiffCells key={i} row={row} />
+                <RowDiffCells key={i} row={row} generatedKeys={generatedKeys} />
               ))}
             </tbody>
           </table>

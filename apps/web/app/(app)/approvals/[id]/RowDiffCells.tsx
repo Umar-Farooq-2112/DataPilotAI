@@ -6,11 +6,16 @@ export interface RowDiff {
   changed_columns: string[];
 }
 
-export function RowDiffCells({ row }: { row: RowDiff }) {
+const ASSIGNED = "assigned when applied";
+
+// SPEC-022 R11: the preview's sequence values are rolled-back throwaways, so a key the
+// database generates (`generatedKeys`) is labelled instead of shown.
+export function RowDiffCells({ row, generatedKeys = [] }: { row: RowDiff; generatedKeys?: string[] }) {
   const deleted = row.after === null;
+  const shown = (k: string, v: unknown) => (generatedKeys.includes(k) ? ASSIGNED : JSON.stringify(v));
   return (
     <tr className="border-b border-zinc-200 align-top dark:border-zinc-800">
-      <td className="py-1 font-mono">{JSON.stringify(row.pk)}</td>
+      <td className="py-1 font-mono">{generatedKeys.length ? `{${Object.entries(row.pk).map(([k, v]) => `"${k}":${shown(k, v)}`).join(",")}}` : JSON.stringify(row.pk)}</td>
       <td className="py-1">
         {row.before
           ? Object.entries(row.before).map(([k, v]) => (
@@ -32,7 +37,7 @@ export function RowDiffCells({ row }: { row: RowDiff }) {
                 key={k}
                 className={row.changed_columns.includes(k) ? "bg-green-100 dark:bg-green-950" : ""}
               >
-                {k}: {JSON.stringify(v)}
+                {k}: {shown(k, v)}
               </div>
             ))
           : "(deleted)"}
