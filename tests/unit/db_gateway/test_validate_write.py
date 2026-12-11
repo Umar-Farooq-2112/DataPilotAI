@@ -13,6 +13,7 @@ from core.db_gateway.validator import (
     NO_PRIMARY_KEY,
     PARAMETER_MISMATCH,
     TABLE_NOT_ALLOWED,
+    UNBOUNDED_DELETE,
     UNBOUNDED_UPDATE,
     SqlRejected,
     validate_write,
@@ -248,3 +249,77 @@ def test_insert_on_conflict_variants_are_accepted(n: int) -> None:
         "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status"
     )
     assert result.statement_kind == "insert"
+
+
+# ---- SPEC-022: DELETE behind allow_delete, INSERT column list ------------------------------
+
+DEL_WRITABLE = {"public.orders": ("id",), "public.order_lines": ("id",)}
+DEL_READABLE = frozenset(DEL_WRITABLE)
+
+
+def test_delete_with_where_is_accepted_when_allowed() -> None:
+    v = validate_write(
+        "DELETE FROM public.orders WHERE id = :id",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"id": 1},
+        allow_delete=True,
+    )
+    assert v.statement_kind == "delete"
+    assert v.table == "public.orders"
+    assert v.select_before_sql is not None and "WHERE" in v.select_before_sql
+
+
+def test_delete_is_rejected_by_default() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders WHERE id = :id",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={"id": 1},
+        )
+    assert e.value.code == FORBIDDEN_STATEMENT
+
+
+def test_delete_without_where_is_unbounded() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={},
+            allow_delete=True,
+        )
+    assert e.value.code == UNBOUNDED_DELETE == "unbounded_delete"
+
+
+def test_delete_using_other_table_must_be_readable() -> None:
+    with pytest.raises(SqlRejected) as e:
+        validate_write(
+            "DELETE FROM public.orders o USING public.secret s WHERE o.id = s.id",
+            writable_tables=DEL_WRITABLE,
+            readable_tables=DEL_READABLE,
+            params={},
+            allow_delete=True,
+        )
+    assert e.value.code == TABLE_NOT_ALLOWED
+
+
+def test_insert_records_its_explicit_column_list() -> None:
+    v = validate_write(
+        "INSERT INTO public.order_lines (order_id, qty) VALUES (:o, :q)",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"o": 1, "q": 2},
+    )
+    assert v.insert_columns == ("order_id", "qty")
+
+
+def test_update_has_no_insert_columns() -> None:
+    v = validate_write(
+        "UPDATE public.orders SET status = :s WHERE id = :id",
+        writable_tables=DEL_WRITABLE,
+        readable_tables=DEL_READABLE,
+        params={"s": "x", "id": 1},
+    )
+    assert v.insert_columns == ()
