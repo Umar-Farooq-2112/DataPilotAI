@@ -81,6 +81,21 @@ class WriteProposal:
     preview: WritePreview
 
 
+def write_approval_action(proposal: WriteProposal) -> dict[str, Any]:
+    v = proposal.validated
+    return {
+        "kind": "db_write",
+        "sql": v.normalized_sql,
+        "statement_kind": v.statement_kind,
+        "table": v.table,
+        "pk_columns": list(v.pk_columns),
+        "insert_columns": list(v.insert_columns),
+        "params": v.params,
+        "select_before_sql": v.select_before_sql,
+        "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
+    }
+
+
 @dataclass
 class EngineDbContext:
     """Bound to one run's connection for the duration of a `db_read`/`db_write` step.
@@ -295,16 +310,7 @@ class EngineDbContext:
         """SPEC-012 R6: practice mode never waits for a human; the `approvals` row is created
         already `approved`, `decided_by='system:practice'`, so the report can still say "this
         would have required approval" (R7)."""
-        action = {
-            "kind": "db_write",
-            "sql": proposal.validated.normalized_sql,
-            "statement_kind": proposal.validated.statement_kind,
-            "table": proposal.validated.table,
-            "pk_columns": list(proposal.validated.pk_columns),
-            "params": proposal.validated.params,
-            "select_before_sql": proposal.validated.select_before_sql,
-            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
-        }
+        action = write_approval_action(proposal)
         return await _create_auto_approval_row(
             self.session,
             run_id=self.run_id,
@@ -373,16 +379,7 @@ class EngineDbContext:
     async def create_write_approval(
         self, *, proposal: WriteProposal, timeout_seconds: int
     ) -> Approval:
-        action = {
-            "kind": "db_write",
-            "sql": proposal.validated.normalized_sql,
-            "statement_kind": proposal.validated.statement_kind,
-            "table": proposal.validated.table,
-            "pk_columns": list(proposal.validated.pk_columns),
-            "params": proposal.validated.params,
-            "select_before_sql": proposal.validated.select_before_sql,
-            "policy_reasons": [r.model_dump(mode="json") for r in proposal.decision.reasons],
-        }
+        action = write_approval_action(proposal)
         return await _create_approval_row(
             self.session,
             run_id=self.run_id,
@@ -451,6 +448,7 @@ class EngineDbContext:
             pk_columns=tuple(action["pk_columns"]),
             params=action["params"],
             select_before_sql=action.get("select_before_sql"),
+            insert_columns=tuple(action.get("insert_columns", ())),
         )
         preview = WritePreview.model_validate(approval.preview)
         return validated, preview
@@ -606,4 +604,4 @@ class EngineDbContext:
         return Done(result)
 
 
-__all__ = ["EngineDbContext", "WriteProposal"]
+__all__ = ["EngineDbContext", "WriteProposal", "write_approval_action"]

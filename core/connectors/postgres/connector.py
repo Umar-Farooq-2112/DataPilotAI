@@ -23,6 +23,7 @@ from core.connectors.base import (
     QueryTimeout,
     QueryTooExpensive,
     ResultSet,
+    RowDiff,
     RuleChecker,
     SchemaSnapshot,
     ValidatedSQL,
@@ -37,7 +38,7 @@ from core.connectors.postgres.introspection import introspect as pg_introspect
 from core.connectors.postgres.network import resolve_and_validate_host
 from core.connectors.postgres.pool import ConnectParams, PoolRegistry, get_registry
 from core.connectors.postgres.serialize import make_row_json_safe
-from core.connectors.postgres.writes import compute_key_set_hash, diff_row, pk_value
+from core.connectors.postgres.writes import diff_row, pk_value, write_fingerprint
 from core.policy import faults
 
 # R3: `pg_xact_status(xid8)` needs PostgreSQL >= 13 (xid8 and the function itself).
@@ -345,8 +346,11 @@ def _build_preview(
     for after in after_rows[:max_rows]:
         pk = pk_value(after, sql.pk_columns)
         before = before_by_key.get(_row_key(after, sql.pk_columns))
-        rows.append(diff_row(pk, before, after))
-    key_set_hash = compute_key_set_hash([pk_value(r, sql.pk_columns) for r in after_rows])
+        if sql.statement_kind == "delete":  # RETURNING gives the deleted rows
+            rows.append(RowDiff(pk=pk, before=after, after=None, changed_columns=()))
+        else:
+            rows.append(diff_row(pk, before, after))
+    key_set_hash = write_fingerprint(sql, after_rows)
     return WritePreview(
         statement_kind=sql.statement_kind,
         table=sql.table,

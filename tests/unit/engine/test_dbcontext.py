@@ -29,3 +29,38 @@ def test_block_is_never_overridden() -> None:
 def test_allow_is_unchanged() -> None:
     decision = Decision(result="allow")
     assert apply_auto_apply_writes_override(decision, True).result == "allow"
+
+
+def test_validated_from_approval_keeps_insert_columns() -> None:
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from core.connectors.base import ValidatedWriteSQL, WritePreview
+    from core.engine.dbcontext import EngineDbContext, WriteProposal, write_approval_action
+
+    validated = ValidatedWriteSQL(
+        normalized_sql="INSERT INTO t (name) VALUES (:n)",
+        statement_kind="insert",
+        table="public.t",
+        pk_columns=("id",),
+        params={"n": "a"},
+        insert_columns=("name",),
+    )
+    action = write_approval_action(
+        cast(
+            WriteProposal,
+            SimpleNamespace(validated=validated, decision=SimpleNamespace(reasons=[])),
+        )
+    )
+    preview = WritePreview(
+        statement_kind="insert",
+        table="public.t",
+        affected_count=0,
+        rows=(),
+        truncated=False,
+        key_set_hash="h",
+    )
+    approval = cast(Any, SimpleNamespace(action=action, preview=preview.model_dump(mode="json")))
+    got, _ = EngineDbContext.validated_from_approval(approval)
+    assert got.insert_columns == ("name",)
+    assert got.statement_kind == "insert"
