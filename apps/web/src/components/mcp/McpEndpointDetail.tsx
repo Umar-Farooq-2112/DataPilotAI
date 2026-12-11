@@ -131,7 +131,7 @@ function ToolCard({
   const [sqlDraft, setSqlDraft] = useState(tool.sql);
   const [deleteAck, setDeleteAck] = useState(false);
   const needsDeleteAck =
-    !!tool.effects?.kinds.includes("deleteb/i.test(sqlDraft);
+    !!tool.effects?.kinds.includes("delete") || /^\s*delete\b/i.test(sqlDraft);
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
