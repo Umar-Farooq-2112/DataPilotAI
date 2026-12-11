@@ -45,16 +45,22 @@ async def env(container: PostgresContainer) -> Any:
     admin = await _connect(container, ADMIN_USER, ADMIN_PASSWORD)
     await admin.set_autocommit(True)
     async with admin.cursor() as cur:
-        await cur.execute("DROP TABLE IF EXISTS u_child, u_parent")
+        await cur.execute("DROP TABLE IF EXISTS u_child, u_parent, u_gen")
         await cur.execute("CREATE TABLE u_parent (id integer PRIMARY KEY, name text UNIQUE)")
         await cur.execute(
             "CREATE TABLE u_child (id integer PRIMARY KEY, "
             "parent_id integer REFERENCES u_parent(id))"
         )
+        await cur.execute(
+            "CREATE TABLE u_gen (id integer PRIMARY KEY, qty integer, "
+            "double_qty integer GENERATED ALWAYS AS (qty * 2) STORED)"
+        )
         await cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'dp_w'")
         if not await cur.fetchone():
             await cur.execute("CREATE ROLE dp_w LOGIN PASSWORD 'w-pw'")
-        await cur.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON u_parent, u_child TO dp_w")
+        await cur.execute(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON u_parent, u_child, u_gen TO dp_w"
+        )
     writer = await _connect(container, "dp_w", "w-pw")
     try:
         yield admin, writer
@@ -137,3 +143,26 @@ async def test_unique_value_reused_is_a_conflict_and_earlier_restore_persists(en
     assert await _undo_entry(writer, bad) == (False, "a row with this key exists again")
     await writer.commit()
     assert await _fetch(admin, "SELECT id FROM u_parent ORDER BY id") == [(1,), (5,)]
+
+
+async def test_undo_delete_restores_a_row_with_a_generated_column(env: Any) -> None:
+    admin, writer = env
+    entry = _entry("u_gen", {"id": 1}, {"id": 1, "qty": 3, "double_qty": 6}, None)
+    assert await _undo_entry(writer, entry) == (True, None)
+    await writer.commit()
+    assert await _fetch(admin, "SELECT id, qty, double_qty FROM u_gen") == [(1, 3, 6)]
+
+
+async def test_undo_update_restores_a_row_with_a_generated_column(env: Any) -> None:
+    admin, writer = env
+    async with admin.cursor() as cur:
+        await cur.execute("INSERT INTO u_gen (id, qty) VALUES (1, 5)")
+    entry = _entry(
+        "u_gen",
+        {"id": 1},
+        {"id": 1, "qty": 3, "double_qty": 6},
+        {"id": 1, "qty": 5, "double_qty": 10},
+    )
+    assert await _undo_entry(writer, entry) == (True, None)
+    await writer.commit()
+    assert await _fetch(admin, "SELECT id, qty, double_qty FROM u_gen") == [(1, 3, 6)]

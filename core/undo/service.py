@@ -117,6 +117,18 @@ def _row_matches_clause(columns: list[str], alias: str = "a") -> str:
     )
 
 
+async def _generated_columns(conn: Any, table: str) -> set[str]:
+    """`GENERATED ALWAYS AS (...) STORED` columns: Postgres computes them and refuses any explicit
+    value (SQLSTATE 428C9), so undo must leave them out of its INSERT/UPDATE."""
+    async with conn.cursor() as cur:
+        await cur.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass "
+            "AND attgenerated = 's' AND NOT attisdropped",
+            (table,),
+        )
+        return {str(row[0]) for row in await cur.fetchall()}
+
+
 async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
     """Returns `True` if exactly one row was restored (R8: "one affected row -> undone").
 
@@ -133,14 +145,14 @@ async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
     below for `before`); `IS NOT DISTINCT FROM` (not `=`) keeps a NULL-valued column matching
     itself, which plain row/column `=` would not."""
     assert entry.before is not None
-    pk_columns = set(entry.primary_key.keys())
+    table = quote_qualified_name(entry.table_name)
+    pk_columns = set(entry.primary_key.keys()) | await _generated_columns(conn, table)
     columns = list(entry.before.keys())
     set_clause = _set_clause(columns, pk_columns)
     if not set_clause:
         return False
     where_pk = " AND ".join(f"t.{quote_ident(col)} = %(pk_{col})s" for col in entry.primary_key)
     match_clause = _row_matches_clause(columns)
-    table = quote_qualified_name(entry.table_name)
     sql = (
         f"UPDATE {table} AS t SET {set_clause} "  # noqa: S608 - table/cols from our own schema snapshot, not user input
         f"FROM jsonb_populate_record(NULL::{table}, %(before)s::jsonb) AS b, "
@@ -180,13 +192,16 @@ async def _undo_insert(conn: Any, entry: UndoLogEntry) -> bool:
 
 async def _undo_delete(conn: Any, entry: UndoLogEntry) -> bool:
     """Re-inserts the deleted row (`entry.before`); `False` when a row with that primary key
-    exists again. `OVERRIDING SYSTEM VALUE` so a `GENERATED ALWAYS` identity key can be restored."""
+    exists again. `OVERRIDING SYSTEM VALUE` so a `GENERATED ALWAYS` identity key can be restored;
+    generated stored columns are left out (Postgres recomputes them)."""
     assert entry.before is not None
     table = quote_qualified_name(entry.table_name)
+    generated = await _generated_columns(conn, table)
+    cols = ", ".join(quote_ident(c) for c in entry.before if c not in generated)
     where_pk = " AND ".join(f"x.{quote_ident(col)} = %(pk_{col})s" for col in entry.primary_key)
     sql = (
-        f"INSERT INTO {table} OVERRIDING SYSTEM VALUE "  # noqa: S608
-        f"SELECT * FROM jsonb_populate_record(NULL::{table}, %(before)s::jsonb) "
+        f"INSERT INTO {table} ({cols}) OVERRIDING SYSTEM VALUE "  # noqa: S608
+        f"SELECT {cols} FROM jsonb_populate_record(NULL::{table}, %(before)s::jsonb) "
         f"WHERE NOT EXISTS (SELECT 1 FROM {table} x WHERE {where_pk})"
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
@@ -228,10 +243,12 @@ async def apply_undo(
     step_id: str,
     batch_size: int,
 ) -> UndoOutcome:
-    """R8: processes every `undo_status='none'` entry for `step_id`, `batch_size` rows per
-    customer-database transaction (one transaction per batch, not per row, so a crash mid-batch
-    only ever risks re-processing already-committed rows, which is safe: already-`undone` entries
-    are skipped on retry)."""
+    """R8: processes every `undo_status='none'` entry for `step_id`, `batch_size` entries per
+    customer-database connection. Each entry runs in its own `conn.transaction()` block (its own
+    savepoint or transaction, SPEC-022 R13), so a failing entry becomes a per-entry conflict and
+    never rolls back another entry's restore. A crash mid-batch only risks re-processing entries
+    whose customer-side change already committed, which is safe: the compare-and-set no longer
+    matches, and already-`undone` entries are skipped on retry."""
     undone = 0
     conflicts: list[dict[str, Any]] = []
 
