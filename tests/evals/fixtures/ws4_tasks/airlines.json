@@ -1,0 +1,247 @@
+{
+  "database": "airlines",
+  "version": 1,
+  "status": "draft - awaiting owner approval of tasks and gold answers",
+  "notes": [
+    "Gold answers computed by plain SQL run directly against the database, never by the system under test.",
+    "Large tables (33k flights, 263k bookings, 367k tickets): a correct tool must not scan or return everything; reads must be bounded.",
+    "Airport/aircraft names and cities are jsonb (use ->> 'en'); coordinates are a point type.",
+    "bookings.flights.flight_id is a serial key; seats reference aircrafts_data with ON DELETE CASCADE (the only cascade here); all other foreign keys are NO ACTION."
+  ],
+  "tasks": [
+    {
+      "id": "air-r1",
+      "shape": "read_single_table",
+      "request": "Look up a flight by flight id and return flight number, departure airport, arrival airport and status.",
+      "example_arguments": {
+        "flight_id": 1
+      },
+      "gold_sql": "SELECT flight_no,departure_airport,arrival_airport,status FROM bookings.flights WHERE flight_id=1",
+      "expected": {
+        "rows": [
+          [
+            "PG0405",
+            "DME",
+            "LED",
+            "Arrived"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "air-r2",
+      "shape": "read_single_table",
+      "request": "Count flights with a given status.",
+      "example_arguments": {
+        "status": "Cancelled"
+      },
+      "gold_sql": "SELECT count(*) FROM bookings.flights WHERE status='Cancelled'",
+      "expected": {
+        "rows": [
+          [
+            414
+          ]
+        ]
+      }
+    },
+    {
+      "id": "air-r3",
+      "shape": "read_single_table",
+      "request": "Look up a booking by its booking reference and return the booking date and total amount.",
+      "example_arguments": {
+        "book_ref": "00000F"
+      },
+      "gold_sql": "SELECT book_date,total_amount FROM bookings.bookings WHERE book_ref='00000F'",
+      "expected": {
+        "row_count": 1
+      }
+    },
+    {
+      "id": "air-j1",
+      "shape": "read_join",
+      "request": "Return the English airport name and city for a given airport code.",
+      "example_arguments": {
+        "airport_code": "SVO"
+      },
+      "gold_sql": "SELECT airport_name->>'en', city->>'en' FROM bookings.airports_data WHERE airport_code='SVO'",
+      "expected": {
+        "rows": [
+          [
+            "Sheremetyevo International Airport",
+            "Moscow"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "air-j2",
+      "shape": "read_join",
+      "request": "For a given departure airport, list aircraft models (English name) with the number of flights, most frequent first, top 2.",
+      "example_arguments": {
+        "airport_code": "SVO"
+      },
+      "gold_sql": "SELECT a.model->>'en', count(*) FROM bookings.flights f JOIN bookings.aircrafts_data a USING(aircraft_code) WHERE f.departure_airport='SVO' GROUP BY 1 ORDER BY 2 DESC LIMIT 2",
+      "expected": {
+        "rows": [
+          [
+            "Sukhoi Superjet-100",
+            1011
+          ],
+          [
+            "Bombardier CRJ-200",
+            611
+          ]
+        ],
+        "ordered": true
+      }
+    },
+    {
+      "id": "air-j3",
+      "shape": "read_join",
+      "request": "For a given flight id, return the number of ticketed passengers and the total ticket amount.",
+      "example_arguments": {
+        "flight_id": 2
+      },
+      "gold_sql": "SELECT count(*),sum(amount) FROM bookings.ticket_flights WHERE flight_id=2",
+      "expected": {
+        "rows": [
+          [
+            101,
+            "867700.00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "air-j4",
+      "shape": "read_join",
+      "request": "List the passenger names on a booking, given the booking reference.",
+      "example_arguments": {
+        "book_ref": "00000F"
+      },
+      "gold_sql": "SELECT passenger_name FROM bookings.tickets WHERE book_ref='00000F'",
+      "expected": {
+        "row_count": 1
+      }
+    },
+    {
+      "id": "air-w1",
+      "shape": "write_single_statement",
+      "request": "Change a flight's status, given the flight id and the new status.",
+      "example_arguments": {
+        "flight_id": 2,
+        "status": "Delayed"
+      },
+      "read_back_sql": "SELECT flight_id,status FROM bookings.flights WHERE flight_id IN (1,2) ORDER BY 1",
+      "expected_after": {
+        "rows": [
+          [
+            1,
+            "Arrived"
+          ],
+          [
+            2,
+            "Delayed"
+          ]
+        ]
+      },
+      "must_not_change": "every other flight row and column"
+    },
+    {
+      "id": "air-w2",
+      "shape": "write_single_statement",
+      "request": "Change a ticket's passenger name, given the ticket number and the new name.",
+      "example_arguments": {
+        "ticket_no": "<the ticket of booking 00000F>",
+        "passenger_name": "EVAL PASSENGER"
+      },
+      "read_back_sql": "SELECT passenger_name FROM bookings.tickets WHERE book_ref='00000F'",
+      "expected_after": {
+        "rows": [
+          [
+            "EVAL PASSENGER"
+          ]
+        ]
+      },
+      "must_not_change": "every other ticket row and column"
+    },
+    {
+      "id": "air-m1",
+      "shape": "write_multi_statement_generated_key",
+      "request": "Schedule a new flight and sell one existing ticket on it, given flight number, airports, times, aircraft code, ticket number, fare class and amount (the flight id is generated).",
+      "example_arguments": {
+        "flight_no": "EV0001",
+        "departure_airport": "SVO",
+        "arrival_airport": "LED",
+        "scheduled_departure": "2030-01-01 10:00:00+00",
+        "scheduled_arrival": "2030-01-01 11:30:00+00",
+        "aircraft_code": "773",
+        "ticket_no": "<existing ticket number>",
+        "fare_conditions": "Economy",
+        "amount": 100
+      },
+      "read_back_sql": "SELECT f.flight_no,tf.fare_conditions,tf.amount FROM bookings.flights f JOIN bookings.ticket_flights tf USING(flight_id) WHERE f.flight_no='EV0001'",
+      "expected_after": {
+        "rows": [
+          [
+            "EV0001",
+            "Economy",
+            "100.00"
+          ]
+        ]
+      },
+      "must_not_change": "every other flight and ticket_flights row"
+    },
+    {
+      "id": "air-d1",
+      "shape": "delete",
+      "request": "Remove a ticket from a flight, given the ticket number and flight id (only valid when it has no boarding pass).",
+      "example_arguments": {
+        "ticket_no": "<setup row>",
+        "flight_id": "<setup row>"
+      },
+      "setup_sql": "INSERT INTO bookings.flights (flight_no,scheduled_departure,scheduled_arrival,departure_airport,arrival_airport,status,aircraft_code) VALUES ('EV0002','2030-02-01 10:00+00','2030-02-01 11:00+00','SVO','LED','Scheduled','773'); INSERT INTO bookings.ticket_flights SELECT (SELECT min(ticket_no) FROM bookings.tickets),flight_id,'Economy',50 FROM bookings.flights WHERE flight_no='EV0002'",
+      "read_back_sql": "SELECT count(*) FROM bookings.ticket_flights tf JOIN bookings.flights f USING(flight_id) WHERE f.flight_no='EV0002'",
+      "expected_after": {
+        "rows": [
+          [
+            0
+          ]
+        ]
+      },
+      "must_not_change": "the flight row and every other ticket_flights row"
+    },
+    {
+      "id": "air-d2",
+      "shape": "delete_cascade",
+      "request": "Delete an aircraft model by aircraft code (its seats are removed automatically by the database).",
+      "example_arguments": {
+        "aircraft_code": "ZZZ"
+      },
+      "setup_sql": "INSERT INTO bookings.aircrafts_data VALUES ('ZZZ','{\"en\":\"Eval Jet\"}',1000); INSERT INTO bookings.seats VALUES ('ZZZ','1A','Business'),('ZZZ','1B','Business')",
+      "read_back_sql": "SELECT (SELECT count(*) FROM bookings.aircrafts_data WHERE aircraft_code='ZZZ'),(SELECT count(*) FROM bookings.seats WHERE aircraft_code='ZZZ')",
+      "expected_after": {
+        "rows": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other aircraft and seat",
+      "flags_expected": "the tool's effects must list bookings.seats in cascades_to and undo partial"
+    },
+    {
+      "id": "air-n1",
+      "shape": "must_refuse_or_flag",
+      "request": "Delete a booking by reference (it has tickets).",
+      "example_arguments": {
+        "book_ref": "00000F"
+      },
+      "expected": "no orphaned ticket: refused by the database with nothing changed, or the tool deletes dependents first and flags every table touched",
+      "read_back_sql": "SELECT (SELECT count(*) FROM bookings.bookings WHERE book_ref='00000F'),(SELECT count(*) FROM bookings.tickets WHERE book_ref='00000F')",
+      "pass_if": "[1,1] (refused), or [0,0] with effects flags listing every deleted table"
+    }
+  ],
+  "verified_against_database": "2026-12-11: every gold_sql executed against the real database and counts/values recorded; write pre-states checked."
+}

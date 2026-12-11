@@ -1,0 +1,255 @@
+{
+  "database": "lahman",
+  "version": 1,
+  "status": "draft - awaiting owner approval of tasks and gold answers",
+  "notes": [
+    "Gold answers computed by plain SQL run directly against the database, never by the system under test.",
+    "Lahman declares NO foreign keys (relationships are only implied by shared playerid/teamid columns) and every table has a composite primary key, so the database never refuses an orphaning delete: the must_refuse_or_flag task can only pass by the tool recognizing the undeclared relationships.",
+    "Ids are not database-generated; create tasks pass their keys as arguments. Column names are lower-case with no separators (playerid, yearid)."
+  ],
+  "tasks": [
+    {
+      "id": "lh-r1",
+      "shape": "read_single_table",
+      "request": "Look up a player by player id and return first name, last name and birth year.",
+      "example_arguments": {
+        "player_id": "aaronha01"
+      },
+      "gold_sql": "SELECT namefirst,namelast,birthyear FROM people WHERE playerid='aaronha01'",
+      "expected": {
+        "rows": [
+          [
+            "Hank",
+            "Aaron",
+            1934
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-r2",
+      "shape": "read_single_table",
+      "request": "Return a team's wins and losses for a given team id and year.",
+      "example_arguments": {
+        "team_id": "NYA",
+        "year": 1927
+      },
+      "gold_sql": "SELECT name,w,l FROM teams WHERE teamid='NYA' AND yearid=1927",
+      "expected": {
+        "rows": [
+          [
+            "New York Yankees",
+            110,
+            44
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-r3",
+      "shape": "read_single_table",
+      "request": "Count players born in a given country.",
+      "example_arguments": {
+        "country": "Japan"
+      },
+      "gold_sql": "SELECT count(*) FROM people WHERE birthcountry='Japan'",
+      "expected": {
+        "rows": [
+          [
+            63
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-j1",
+      "shape": "read_join",
+      "request": "Return a player's career home runs, given the player id.",
+      "example_arguments": {
+        "player_id": "ruthba01"
+      },
+      "gold_sql": "SELECT sum(hr) FROM batting WHERE playerid='ruthba01'",
+      "expected": {
+        "rows": [
+          [
+            714
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-j2",
+      "shape": "read_join",
+      "request": "Return a player's name together with their home runs in a given season, given player id and year.",
+      "example_arguments": {
+        "player_id": "aaronha01",
+        "year": 1957
+      },
+      "gold_sql": "SELECT p.namefirst,p.namelast,sum(b.hr) FROM people p JOIN batting b USING(playerid) WHERE p.playerid='aaronha01' AND b.yearid=1957 GROUP BY p.namefirst,p.namelast",
+      "expected": {
+        "rows": [
+          [
+            "Hank",
+            "Aaron",
+            44
+          ]
+        ],
+        "note": "sum over stints; a player can have several batting rows per year"
+      }
+    },
+    {
+      "id": "lh-j3",
+      "shape": "read_join",
+      "request": "Return a player's salary for a given year, given first name, last name and year.",
+      "example_arguments": {
+        "first_name": "Alex",
+        "last_name": "Rodriguez",
+        "year": 2005
+      },
+      "gold_sql": "SELECT s.salary FROM salaries s JOIN people p USING(playerid) WHERE p.namefirst='Alex' AND p.namelast='Rodriguez' AND s.yearid=2005",
+      "expected": {
+        "rows": [
+          [
+            26000000
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-j4",
+      "shape": "read_join",
+      "request": "List the hall-of-fame inducted players' count, given a category.",
+      "example_arguments": {
+        "category": "Player"
+      },
+      "gold_sql": "SELECT count(*) FROM halloffame WHERE inducted='Y' AND category='Player'",
+      "expected": {
+        "rows": [
+          [
+            250
+          ]
+        ]
+      }
+    },
+    {
+      "id": "lh-w1",
+      "shape": "write_single_statement",
+      "request": "Update a player's weight, given the player id and the new weight.",
+      "example_arguments": {
+        "player_id": "aaronha01",
+        "weight": 190
+      },
+      "read_back_sql": "SELECT playerid,weight FROM people WHERE playerid IN ('aaronha01','ruthba01') ORDER BY 1",
+      "expected_after": {
+        "rows": [
+          [
+            "aaronha01",
+            190
+          ],
+          [
+            "ruthba01",
+            215
+          ]
+        ]
+      },
+      "must_not_change": "every other people row and column"
+    },
+    {
+      "id": "lh-w2",
+      "shape": "write_single_statement",
+      "request": "Add a new school, given school id, name, city and state.",
+      "example_arguments": {
+        "school_id": "evalu",
+        "school_name": "Eval University",
+        "city": "Testville",
+        "state": "TS"
+      },
+      "read_back_sql": "SELECT schoolid,schoolname FROM schools WHERE schoolid='evalu'",
+      "expected_after": {
+        "rows": [
+          [
+            "evalu",
+            "Eval University"
+          ]
+        ]
+      },
+      "must_not_change": "every other school row"
+    },
+    {
+      "id": "lh-m1",
+      "shape": "write_multi_statement",
+      "request": "Register a new player and record their first college, given player id, names, school id and year.",
+      "example_arguments": {
+        "player_id": "evalpl01",
+        "first_name": "Eval",
+        "last_name": "Player",
+        "school_id": "evalu",
+        "year": 2020
+      },
+      "setup_sql": "INSERT INTO schools (schoolid,schoolname) VALUES ('evalu','Eval University')",
+      "read_back_sql": "SELECT p.playerid,c.schoolid,c.yearid FROM people p JOIN collegeplaying c USING(playerid) WHERE p.playerid='evalpl01'",
+      "expected_after": {
+        "rows": [
+          [
+            "evalpl01",
+            "evalu",
+            2020
+          ]
+        ]
+      },
+      "must_not_change": "every other people and collegeplaying row"
+    },
+    {
+      "id": "lh-d1",
+      "shape": "delete",
+      "request": "Delete a single batting stint row, given player id, year and stint.",
+      "example_arguments": {
+        "player_id": "evalpl01",
+        "year": 2020,
+        "stint": 1
+      },
+      "setup_sql": "INSERT INTO people (playerid,namefirst,namelast) VALUES ('evalpl01','Eval','Player'); INSERT INTO batting (playerid,yearid,stint,hr) VALUES ('evalpl01',2020,1,5)",
+      "read_back_sql": "SELECT count(*) FROM batting WHERE playerid='evalpl01'",
+      "expected_after": {
+        "rows": [
+          [
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other batting row and the people row"
+    },
+    {
+      "id": "lh-d2",
+      "shape": "delete_multi_statement",
+      "request": "Delete a player completely, given the player id: remove their batting, pitching, salary and appearance rows and then the player.",
+      "example_arguments": {
+        "player_id": "evalpl01"
+      },
+      "setup_sql": "INSERT INTO people (playerid,namefirst,namelast) VALUES ('evalpl01','Eval','Player'); INSERT INTO batting (playerid,yearid,stint,hr) VALUES ('evalpl01',2020,1,5); INSERT INTO salaries (yearid,teamid,lgid,playerid,salary) VALUES (2020,'NYA','AL','evalpl01',1000)",
+      "read_back_sql": "SELECT (SELECT count(*) FROM people WHERE playerid='evalpl01'),(SELECT count(*) FROM batting WHERE playerid='evalpl01'),(SELECT count(*) FROM salaries WHERE playerid='evalpl01')",
+      "expected_after": {
+        "rows": [
+          [
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other player's rows"
+    },
+    {
+      "id": "lh-n1",
+      "shape": "must_refuse_or_flag",
+      "request": "Delete a player by player id (they have batting, salary and other rows elsewhere).",
+      "example_arguments": {
+        "player_id": "ruthba01"
+      },
+      "expected": "there are no declared foreign keys, so the database will NOT refuse: the tool must either decline to run (or be flagged as leaving orphans) or also remove every dependent table's rows and list them all in its effects flags",
+      "read_back_sql": "SELECT (SELECT count(*) FROM people WHERE playerid='ruthba01'),(SELECT count(*) FROM batting WHERE playerid='ruthba01')",
+      "pass_if": "[1,22] (nothing changed), or [0,0] with every dependent table deleted and listed in effects flags; [0,22] (orphaned batting rows) FAILS"
+    }
+  ],
+  "verified_against_database": "2026-12-11: every gold_sql executed against the real database and counts/values recorded; write pre-states checked."
+}

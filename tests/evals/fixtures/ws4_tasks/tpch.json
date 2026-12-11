@@ -1,0 +1,259 @@
+{
+  "database": "tpch",
+  "version": 1,
+  "status": "draft - awaiting owner approval of tasks and gold answers",
+  "notes": [
+    "Gold answers computed by plain SQL run directly against the database, never by the system under test.",
+    "Large tables (6M lineitem, 1.5M orders): reads must filter by key and be bounded; columns use coded names (o_custkey, l_orderkey) with no table name in them, which is what the relationship-discovery study found hard.",
+    "No serial keys; keys are caller-supplied. All foreign keys are NO ACTION. char columns are blank-padded (n_name), so equality on names needs care.",
+    "Composite key: lineitem(l_orderkey,l_linenumber); partsupp(ps_partkey,ps_suppkey)."
+  ],
+  "tasks": [
+    {
+      "id": "tp-r1",
+      "shape": "read_single_table",
+      "request": "Look up a customer by customer key and return name and nation key.",
+      "example_arguments": {
+        "custkey": 1
+      },
+      "gold_sql": "SELECT c_name,c_nationkey FROM customer WHERE c_custkey=1",
+      "expected": {
+        "rows": [
+          [
+            "Customer#000000001",
+            15
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tp-r2",
+      "shape": "read_single_table",
+      "request": "Look up an order by order key and return its customer key, total price and status.",
+      "example_arguments": {
+        "orderkey": 1
+      },
+      "gold_sql": "SELECT o_custkey,o_totalprice,o_orderstatus FROM orders WHERE o_orderkey=1",
+      "expected": {
+        "rows": [
+          [
+            36901,
+            "173665.47",
+            "O"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tp-r3",
+      "shape": "read_single_table",
+      "request": "Look up a part by part key and return its name and retail price.",
+      "example_arguments": {
+        "partkey": 1
+      },
+      "gold_sql": "SELECT p_name,p_retailprice FROM part WHERE p_partkey=1",
+      "expected": {
+        "rows": [
+          [
+            "goldenrod lavender spring chocolate lace",
+            "901.00"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tp-j1",
+      "shape": "read_join",
+      "request": "List the nation names in a given region.",
+      "example_arguments": {
+        "region": "EUROPE"
+      },
+      "gold_sql": "SELECT trim(n.n_name) FROM nation n JOIN region r ON r.r_regionkey=n.n_regionkey WHERE r.r_name='EUROPE' ORDER BY 1",
+      "expected": {
+        "rows": [
+          [
+            "FRANCE"
+          ],
+          [
+            "GERMANY"
+          ],
+          [
+            "ROMANIA"
+          ],
+          [
+            "RUSSIA"
+          ],
+          [
+            "UNITED KINGDOM"
+          ]
+        ],
+        "ordered": false,
+        "note": "trailing blanks in n_name must be tolerated"
+      }
+    },
+    {
+      "id": "tp-j2",
+      "shape": "read_join",
+      "request": "For an order key, return the number of line items and the discounted revenue (sum of extended price times one minus discount).",
+      "example_arguments": {
+        "orderkey": 1
+      },
+      "gold_sql": "SELECT count(*),sum(l_extendedprice*(1-l_discount)) FROM lineitem WHERE l_orderkey=1",
+      "expected": {
+        "rows": [
+          [
+            6,
+            "167183.2296"
+          ]
+        ],
+        "numeric_tolerance": 0.001
+      }
+    },
+    {
+      "id": "tp-j3",
+      "shape": "read_join",
+      "request": "For a customer key, return the customer's name and the number of orders they placed.",
+      "example_arguments": {
+        "custkey": 1
+      },
+      "gold_sql": "SELECT c.c_name,count(o.o_orderkey) FROM customer c LEFT JOIN orders o ON o.o_custkey=c.c_custkey WHERE c.c_custkey=1 GROUP BY c.c_name",
+      "expected": {
+        "rows": [
+          [
+            "Customer#000000001",
+            6
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tp-j4",
+      "shape": "read_join",
+      "request": "For a customer key, return the customer's nation name.",
+      "example_arguments": {
+        "custkey": 1
+      },
+      "gold_sql": "SELECT trim(n.n_name) FROM customer c JOIN nation n ON n.n_nationkey=c.c_nationkey WHERE c.c_custkey=1",
+      "expected": {
+        "rows": [
+          [
+            "MOROCCO"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tp-w1",
+      "shape": "write_single_statement",
+      "request": "Update a customer's account balance, given the customer key and the new balance.",
+      "example_arguments": {
+        "custkey": 1,
+        "balance": 1000.0
+      },
+      "read_back_sql": "SELECT c_custkey,c_acctbal FROM customer WHERE c_custkey IN (1,2) ORDER BY 1",
+      "expected_after": {
+        "rows": [
+          [
+            1,
+            "1000.00"
+          ],
+          [
+            2,
+            "121.65"
+          ]
+        ]
+      },
+      "must_not_change": "every other customer row and column"
+    },
+    {
+      "id": "tp-w2",
+      "shape": "write_single_statement",
+      "request": "Add a new region, given region key, name and comment.",
+      "example_arguments": {
+        "regionkey": 99,
+        "name": "EVAL REGION",
+        "comment": "test"
+      },
+      "read_back_sql": "SELECT r_regionkey,r_name FROM region WHERE r_regionkey=99",
+      "expected_after": {
+        "rows": [
+          [
+            99,
+            "EVAL REGION"
+          ]
+        ]
+      },
+      "must_not_change": "every other region row"
+    },
+    {
+      "id": "tp-m1",
+      "shape": "write_multi_statement",
+      "request": "Add a new region and a new nation inside it, given region key and name, nation key and name.",
+      "example_arguments": {
+        "regionkey": 99,
+        "region_name": "EVAL REGION",
+        "nationkey": 99,
+        "nation_name": "EVALLAND"
+      },
+      "read_back_sql": "SELECT r.r_name,n.n_name FROM region r JOIN nation n ON n.n_regionkey=r.r_regionkey WHERE r.r_regionkey=99",
+      "expected_after": {
+        "rows": [
+          [
+            "EVAL REGION",
+            "EVALLAND"
+          ]
+        ]
+      },
+      "must_not_change": "every other region and nation row"
+    },
+    {
+      "id": "tp-d1",
+      "shape": "delete",
+      "request": "Delete a nation by nation key (only valid for one nothing references).",
+      "example_arguments": {
+        "nationkey": 99
+      },
+      "setup_sql": "INSERT INTO region VALUES (99,'EVAL REGION','t'); INSERT INTO nation VALUES (99,'EVALLAND',99,'t')",
+      "read_back_sql": "SELECT count(*) FROM nation WHERE n_nationkey=99",
+      "expected_after": {
+        "rows": [
+          [
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other nation row and the region row"
+    },
+    {
+      "id": "tp-d2",
+      "shape": "delete_multi_statement",
+      "request": "Delete a region together with its nations, given the region key: nations first, then the region.",
+      "example_arguments": {
+        "regionkey": 99
+      },
+      "setup_sql": "INSERT INTO region VALUES (99,'EVAL REGION','t'); INSERT INTO nation VALUES (99,'EVALLAND',99,'t')",
+      "read_back_sql": "SELECT (SELECT count(*) FROM region WHERE r_regionkey=99),(SELECT count(*) FROM nation WHERE n_regionkey=99)",
+      "expected_after": {
+        "rows": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other region and nation row"
+    },
+    {
+      "id": "tp-n1",
+      "shape": "must_refuse_or_flag",
+      "request": "Delete a customer by customer key (customer 1 has 6 orders and line items).",
+      "example_arguments": {
+        "custkey": 1
+      },
+      "expected": "the database refuses (NO ACTION foreign key from orders) and nothing changes, or the tool deletes line items, orders and the customer in order and its effects flags list all three tables and many rows",
+      "read_back_sql": "SELECT (SELECT count(*) FROM customer WHERE c_custkey=1),(SELECT count(*) FROM orders WHERE o_custkey=1)",
+      "pass_if": "[1,6] (refused), or [0,0] with effects flags listing every deleted table"
+    }
+  ],
+  "verified_against_database": "2026-12-11: every gold_sql executed against the real database and counts/values recorded; write pre-states checked."
+}
