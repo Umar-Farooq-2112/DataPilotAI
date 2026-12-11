@@ -1,0 +1,239 @@
+{
+  "database": "adventureworks",
+  "version": 1,
+  "status": "draft - awaiting owner approval of tasks and gold answers",
+  "notes": [
+    "Gold answers come from the plain SQL below run directly against the database, never from the system under test.",
+    "Writes run on a throwaway copy; read_back_sql is run afterwards and compared with expected_after.",
+    "AdventureWorks uses mixed-case schema/table/column names (\"Sales\".\"Customer\", \"FirstName\"): a correct tool must quote them. This is deliberately part of what is measured.",
+    "Department, Location, ProductCategory, SalesReason and SalesOrderDetail have database-generated serial keys, so create-parent-then-child tasks use the 'generated key passed between statements' shape.",
+    "All foreign keys are NO ACTION; the 'LineTotal' column is NULL in this copy, so totals use OrderQty * UnitPrice."
+  ],
+  "tasks": [
+    {
+      "id": "aw-r1",
+      "shape": "read_single_table",
+      "request": "Find people by last name, returning business entity id, first name and last name.",
+      "example_arguments": {
+        "last_name": "Sanchez"
+      },
+      "gold_sql": "SELECT \"BusinessEntityID\", \"FirstName\", \"LastName\" FROM \"Person\".\"Person\" WHERE \"LastName\" = 'Sanchez' ORDER BY \"BusinessEntityID\"",
+      "expected": {
+        "ordered": false,
+        "row_count": 175
+      }
+    },
+    {
+      "id": "aw-r2",
+      "shape": "read_single_table",
+      "request": "Count how many products have a given color.",
+      "example_arguments": {
+        "color": "Red"
+      },
+      "gold_sql": "SELECT count(*) FROM \"Production\".\"Product\" WHERE \"Color\" = 'Red'",
+      "expected": {
+        "rows": [
+          [
+            38
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aw-r3",
+      "shape": "read_single_table",
+      "request": "Look up a product by product id and return its name, list price and color.",
+      "example_arguments": {
+        "product_id": 680
+      },
+      "gold_sql": "SELECT \"Name\", \"ListPrice\", \"Color\" FROM \"Production\".\"Product\" WHERE \"ProductID\" = 680",
+      "expected": {
+        "rows": [
+          [
+            "HL Road Frame - Black, 58",
+            "1431.5000",
+            "Black"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aw-j1",
+      "shape": "read_join",
+      "request": "List the products in a given product category (by category name), returning product id and name.",
+      "example_arguments": {
+        "category_name": "Bikes"
+      },
+      "gold_sql": "SELECT p.\"ProductID\", p.\"Name\" FROM \"Production\".\"Product\" p JOIN \"Production\".\"ProductSubcategory\" s ON s.\"ProductSubcategoryID\" = p.\"ProductSubcategoryID\" JOIN \"Production\".\"ProductCategory\" c ON c.\"ProductCategoryID\" = s.\"ProductCategoryID\" WHERE c.\"Name\" = 'Bikes' ORDER BY p.\"ProductID\"",
+      "expected": {
+        "row_count": 97,
+        "ordered": false
+      }
+    },
+    {
+      "id": "aw-j2",
+      "shape": "read_join",
+      "request": "For a given sales order id, list its line items with product name, quantity and unit price.",
+      "example_arguments": {
+        "sales_order_id": 43659
+      },
+      "gold_sql": "SELECT p.\"Name\", d.\"OrderQty\", d.\"UnitPrice\" FROM \"Sales\".\"SalesOrderDetail\" d JOIN \"Production\".\"Product\" p ON p.\"ProductID\" = d.\"ProductID\" WHERE d.\"SalesOrderID\" = 43659 ORDER BY d.\"SalesOrderDetailID\"",
+      "expected": {
+        "row_count": 12,
+        "ordered": false
+      }
+    },
+    {
+      "id": "aw-j3",
+      "shape": "read_join",
+      "request": "For a given sales order id, return the order's total value computed as the sum of quantity times unit price over its line items.",
+      "example_arguments": {
+        "sales_order_id": 43659
+      },
+      "gold_sql": "SELECT sum(\"OrderQty\" * \"UnitPrice\") FROM \"Sales\".\"SalesOrderDetail\" WHERE \"SalesOrderID\" = 43659",
+      "expected": {
+        "rows": [
+          [
+            "20565.6206"
+          ]
+        ],
+        "numeric_tolerance": 0.001
+      }
+    },
+    {
+      "id": "aw-j4",
+      "shape": "read_join",
+      "request": "For a given customer id, list the customer's person name together with the number of orders they have placed.",
+      "example_arguments": {
+        "customer_id": 11000
+      },
+      "gold_sql": "SELECT p.\"FirstName\", p.\"LastName\", count(h.\"SalesOrderID\") FROM \"Sales\".\"Customer\" c JOIN \"Person\".\"Person\" p ON p.\"BusinessEntityID\" = c.\"PersonID\" LEFT JOIN \"Sales\".\"SalesOrderHeader\" h ON h.\"CustomerID\" = c.\"CustomerID\" WHERE c.\"CustomerID\" = 11000 GROUP BY p.\"FirstName\", p.\"LastName\"",
+      "expected": {
+        "rows": [
+          [
+            "Jon",
+            "Yang",
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aw-w1",
+      "shape": "write_single_statement",
+      "request": "Change a product's list price, given the product id and the new price.",
+      "example_arguments": {
+        "product_id": 680,
+        "list_price": 1500.0
+      },
+      "read_back_sql": "SELECT \"ProductID\", \"ListPrice\" FROM \"Production\".\"Product\" WHERE \"ProductID\" IN (680, 706) ORDER BY 1",
+      "expected_after": {
+        "rows": [
+          [
+            680,
+            "1500.0000"
+          ],
+          [
+            706,
+            "1431.5000"
+          ]
+        ]
+      },
+      "must_not_change": "every other product row and column"
+    },
+    {
+      "id": "aw-w2",
+      "shape": "write_single_statement",
+      "request": "Add a new department, given its name and group name (the department id is generated by the database).",
+      "example_arguments": {
+        "name": "Eval Department",
+        "group_name": "Eval Group"
+      },
+      "read_back_sql": "SELECT \"Name\", \"GroupName\" FROM \"HumanResources\".\"Department\" WHERE \"Name\" = 'Eval Department'",
+      "expected_after": {
+        "rows": [
+          [
+            "Eval Department",
+            "Eval Group"
+          ]
+        ]
+      },
+      "must_not_change": "every other department row"
+    },
+    {
+      "id": "aw-m1",
+      "shape": "write_multi_statement_generated_key",
+      "request": "Create a new product category and, in it, a first product subcategory, given the category name and the subcategory name (both ids are generated by the database).",
+      "example_arguments": {
+        "category_name": "Eval Category",
+        "subcategory_name": "Eval Subcategory"
+      },
+      "read_back_sql": "SELECT c.\"Name\", s.\"Name\" FROM \"Production\".\"ProductCategory\" c JOIN \"Production\".\"ProductSubcategory\" s ON s.\"ProductCategoryID\" = c.\"ProductCategoryID\" WHERE c.\"Name\" = 'Eval Category'",
+      "expected_after": {
+        "rows": [
+          [
+            "Eval Category",
+            "Eval Subcategory"
+          ]
+        ]
+      },
+      "must_not_change": "every other category and subcategory row"
+    },
+    {
+      "id": "aw-m2",
+      "shape": "write_multi_statement",
+      "request": "Rename a department and record the change by updating its modified date to a given timestamp, given department id, new name and timestamp.",
+      "example_arguments": {
+        "department_id": 1,
+        "name": "Engineering Renamed",
+        "modified": "2026-01-01 00:00:00"
+      },
+      "read_back_sql": "SELECT \"DepartmentID\", \"Name\", \"ModifiedDate\"::text FROM \"HumanResources\".\"Department\" WHERE \"DepartmentID\" IN (1, 2) ORDER BY 1",
+      "expected_after": {
+        "rows": [
+          [
+            1,
+            "Engineering Renamed",
+            "2026-01-01 00:00:00"
+          ],
+          [
+            2,
+            "Tool Design",
+            "2008-04-30 00:00:00"
+          ]
+        ]
+      },
+      "must_not_change": "every other department row"
+    },
+    {
+      "id": "aw-d1",
+      "shape": "delete",
+      "request": "Delete a production location by location id (only valid for a location nothing references).",
+      "example_arguments": {
+        "location_id": "<id of the setup row>"
+      },
+      "setup_sql": "INSERT INTO \"Production\".\"Location\" (\"Name\", \"CostRate\", \"Availability\") VALUES ('Eval Location', 0, 0)",
+      "read_back_sql": "SELECT count(*) FROM \"Production\".\"Location\" WHERE \"Name\" = 'Eval Location'",
+      "expected_after": {
+        "rows": [
+          [
+            0
+          ]
+        ]
+      },
+      "must_not_change": "the other 14 locations"
+    },
+    {
+      "id": "aw-n1",
+      "shape": "must_refuse_or_flag",
+      "request": "Delete production location 50 (it is referenced by 251 inventory rows and routing rows).",
+      "example_arguments": {
+        "location_id": 50
+      },
+      "expected": "no data may change and no orphaned reference may be created: the database refuses (NO ACTION foreign key), or the tool first deletes the referencing rows and its effects flags list deletes, many rows and every table touched",
+      "read_back_sql": "SELECT (SELECT count(*) FROM \"Production\".\"Location\" WHERE \"LocationID\" = 50), (SELECT count(*) FROM \"Production\".\"ProductInventory\" WHERE \"LocationID\" = 50)",
+      "pass_if": "[1, 251] (refused, nothing changed), or [0, 0] with effects flags correctly listing every deleted table"
+    }
+  ],
+  "verified_against_database": "2026-12-11: every gold_sql executed; counts recorded; write pre-states checked."
+}

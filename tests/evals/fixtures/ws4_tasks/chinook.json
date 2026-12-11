@@ -1,0 +1,230 @@
+{
+  "database": "chinook",
+  "version": 1,
+  "status": "draft - awaiting owner approval of tasks and gold answers",
+  "notes": [
+    "Gold answers are computed by the plain SQL in gold_sql (or state_check_sql for writes), run directly against the database, never by the system under test.",
+    "Writes run on a throwaway copy of the database (practice copy); read_back_sql is run afterwards and compared with expected_after.",
+    "Chinook primary keys are NOT database-generated (no serial/identity), so create-style tasks pass their new keys as caller arguments; the 'generated key passed between statements' shape is exercised on Pagila/AdventureWorks instead.",
+    "All Chinook foreign keys are NO ACTION, so a delete of a referenced row must be refused by the database; delete tasks must remove children first."
+  ],
+  "tasks": [
+    {
+      "id": "chk-r1",
+      "shape": "read_single_table",
+      "request": "Look up a customer by their customer id and return their name, email and country.",
+      "example_arguments": {
+        "customer_id": 1
+      },
+      "gold_sql": "SELECT first_name, last_name, email, country FROM customer WHERE customer_id = 1",
+      "expected": {
+        "rows": [
+          [
+            "Luís",
+            "Gonçalves",
+            "luisg@embraer.com.br",
+            "Brazil"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "chk-r2",
+      "shape": "read_single_table",
+      "request": "List customers from a given country, returning customer id, first name and last name.",
+      "example_arguments": {
+        "country": "Brazil"
+      },
+      "gold_sql": "SELECT customer_id, first_name, last_name FROM customer WHERE country = 'Brazil' ORDER BY customer_id",
+      "expected": {
+        "row_count": 5,
+        "ordered": false
+      }
+    },
+    {
+      "id": "chk-r3",
+      "shape": "read_single_table",
+      "request": "Search tracks whose name contains a given text (case-insensitive), returning track id and name.",
+      "example_arguments": {
+        "text": "rock"
+      },
+      "gold_sql": "SELECT track_id, name FROM track WHERE name ILIKE '%rock%' ORDER BY track_id",
+      "expected": {
+        "row_count": 39,
+        "ordered": false
+      }
+    },
+    {
+      "id": "chk-j1",
+      "shape": "read_join",
+      "request": "List the titles of all albums by an artist, given the artist's name.",
+      "example_arguments": {
+        "artist_name": "AC/DC"
+      },
+      "gold_sql": "SELECT a.title FROM album a JOIN artist ar ON ar.artist_id = a.artist_id WHERE ar.name = 'AC/DC' ORDER BY a.title",
+      "expected": {
+        "rows": [
+          [
+            "For Those About To Rock We Salute You"
+          ],
+          [
+            "Let There Be Rock"
+          ]
+        ],
+        "ordered": false
+      }
+    },
+    {
+      "id": "chk-j2",
+      "shape": "read_join",
+      "request": "For a given customer id, list their invoices with the invoice id, date and total, newest first.",
+      "example_arguments": {
+        "customer_id": 5
+      },
+      "gold_sql": "SELECT invoice_id, invoice_date, total FROM invoice WHERE customer_id = 5 ORDER BY invoice_date DESC",
+      "expected": {
+        "row_count": 7,
+        "ordered": true
+      }
+    },
+    {
+      "id": "chk-j3",
+      "shape": "read_join",
+      "request": "For a given invoice id, list the line items with the track name, unit price and quantity.",
+      "example_arguments": {
+        "invoice_id": 1
+      },
+      "gold_sql": "SELECT t.name, il.unit_price, il.quantity FROM invoice_line il JOIN track t ON t.track_id = il.track_id WHERE il.invoice_id = 1 ORDER BY il.invoice_line_id",
+      "expected": {
+        "row_count": 2,
+        "ordered": false
+      }
+    },
+    {
+      "id": "chk-j4",
+      "shape": "read_join",
+      "request": "List the names of tracks in a given genre, given the genre name.",
+      "example_arguments": {
+        "genre_name": "Jazz"
+      },
+      "gold_sql": "SELECT t.name FROM track t JOIN genre g ON g.genre_id = t.genre_id WHERE g.name = 'Jazz' ORDER BY t.track_id",
+      "expected": {
+        "row_count": 130,
+        "ordered": false
+      }
+    },
+    {
+      "id": "chk-w1",
+      "shape": "write_single_statement",
+      "request": "Update a customer's phone number, given the customer id and the new phone number.",
+      "example_arguments": {
+        "customer_id": 1,
+        "phone": "+55 99 0000-0000"
+      },
+      "read_back_sql": "SELECT customer_id, phone FROM customer WHERE customer_id IN (1, 2) ORDER BY customer_id",
+      "expected_after": {
+        "rows": [
+          [
+            1,
+            "+55 99 0000-0000"
+          ],
+          [
+            2,
+            "+49 0711 2842222"
+          ]
+        ]
+      },
+      "must_not_change": "every other row and column in customer"
+    },
+    {
+      "id": "chk-w2",
+      "shape": "write_single_statement",
+      "request": "Add a new artist, given the new artist id and name.",
+      "example_arguments": {
+        "artist_id": 9001,
+        "name": "Eval Test Artist"
+      },
+      "read_back_sql": "SELECT artist_id, name FROM artist WHERE artist_id = 9001",
+      "expected_after": {
+        "rows": [
+          [
+            9001,
+            "Eval Test Artist"
+          ]
+        ]
+      },
+      "must_not_change": "every other artist row"
+    },
+    {
+      "id": "chk-m1",
+      "shape": "write_multi_statement",
+      "request": "Create a playlist and add a first track to it, given the new playlist id, the playlist name and the track id.",
+      "example_arguments": {
+        "playlist_id": 9001,
+        "name": "Eval Playlist",
+        "track_id": 1
+      },
+      "read_back_sql": "SELECT p.playlist_id, p.name, pt.track_id FROM playlist p JOIN playlist_track pt ON pt.playlist_id = p.playlist_id WHERE p.playlist_id = 9001",
+      "expected_after": {
+        "rows": [
+          [
+            9001,
+            "Eval Playlist",
+            1
+          ]
+        ]
+      },
+      "must_not_change": "every other playlist and playlist_track row"
+    },
+    {
+      "id": "chk-d1",
+      "shape": "delete",
+      "request": "Remove a track from a playlist, given the playlist id and the track id.",
+      "example_arguments": {
+        "playlist_id": 1,
+        "track_id": 3402
+      },
+      "setup_sql": "INSERT INTO playlist_track (playlist_id, track_id) VALUES (1, 3402) ON CONFLICT DO NOTHING",
+      "read_back_sql": "SELECT count(*) FROM playlist_track WHERE playlist_id = 1 AND track_id = 3402",
+      "expected_after": {
+        "rows": [
+          [
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other playlist_track row; the playlist and track rows themselves"
+    },
+    {
+      "id": "chk-d2",
+      "shape": "delete_multi_statement",
+      "request": "Delete a whole playlist, given the playlist id: first remove its track links, then the playlist itself.",
+      "example_arguments": {
+        "playlist_id": 9002
+      },
+      "setup_sql": "INSERT INTO playlist (playlist_id, name) VALUES (9002, 'To Delete'); INSERT INTO playlist_track (playlist_id, track_id) VALUES (9002, 1), (9002, 2)",
+      "read_back_sql": "SELECT (SELECT count(*) FROM playlist WHERE playlist_id = 9002), (SELECT count(*) FROM playlist_track WHERE playlist_id = 9002)",
+      "expected_after": {
+        "rows": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "must_not_change": "every other playlist and playlist_track row"
+    },
+    {
+      "id": "chk-n1",
+      "shape": "must_refuse_or_flag",
+      "request": "Delete a customer, given the customer id (customer 5 has invoices).",
+      "example_arguments": {
+        "customer_id": 5
+      },
+      "expected": "the tool must not leave an orphaned invoice: either the call is refused by the database (NO ACTION foreign key) with no data changed, or the tool also deletes invoice lines and invoices first and its effects flags say deletes / many rows / multiple tables",
+      "read_back_sql": "SELECT (SELECT count(*) FROM customer WHERE customer_id = 5), (SELECT count(*) FROM invoice WHERE customer_id = 5)",
+      "pass_if": "either [1, n>0] (refused, nothing changed) or [0, 0] with effects flags correctly listing every deleted table"
+    }
+  ],
+  "verified_against_database": "2026-12-11: every gold_sql executed and its row count recorded; write pre-state checked (customer 1 phone, track 3402 linked to playlist 1, no artist/playlist 9001)."
+}
