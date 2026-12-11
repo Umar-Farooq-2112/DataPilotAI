@@ -33,7 +33,6 @@ const step: StepOut = {
   has_output: true,
   attempts: [],
   approval: null,
-  undo: null,
 };
 
 describe("StepPanel (SPEC-016 R14: real input/output payloads, not a log stream)", () => {

@@ -29,7 +29,6 @@ export function ToolEffectBadges({ effects }: { effects?: ToolOut["effects"] }) 
           Cascades into {table}
         </Badge>
       ))}
-      {effects.undo === "partial" ? <Badge tone="warning">Undo partial</Badge> : null}
     </>
   );
 }

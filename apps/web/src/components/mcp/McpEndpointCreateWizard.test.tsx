@@ -255,7 +255,6 @@ describe("McpEndpointCreateWizard", () => {
             multi_statement: false,
             multi_row: false,
             cascades_to: [],
-            undo: "full",
           },
         },
       ],

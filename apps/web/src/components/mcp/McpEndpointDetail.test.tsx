@@ -186,7 +186,6 @@ describe("McpEndpointDetail", () => {
       multi_statement: true,
       multi_row: true,
       cascades_to: ["public.order_lines"],
-      undo: "partial",
     },
   };
 
@@ -207,7 +206,6 @@ describe("McpEndpointDetail", () => {
     expect(screen.getByText("Many rows")).toBeInTheDocument();
     expect(screen.getByText("2 tables")).toBeInTheDocument();
     expect(screen.getByText("Cascades into public.order_lines")).toBeInTheDocument();
-    expect(screen.getByText("Undo partial")).toBeInTheDocument();
   });
 
   it("test-call panel lists per-step status and affected rows", async () => {
@@ -265,7 +263,6 @@ describe("McpEndpointDetail", () => {
         multi_statement: false,
         multi_row: false,
         cascades_to: [],
-        undo: "full" as const,
       },
     };
     getMcpEndpoint.mockResolvedValueOnce({ ...detail, tools: [detail.tools[0], delTool] });
