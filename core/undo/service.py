@@ -117,9 +117,9 @@ async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
         return bool(cur.rowcount == 1)
 
 
-async def _undo_insert(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None]:
-    """Returns `(restored, conflict_detail)`; `no_delete_privilege` if the write login cannot
-    `DELETE` on this table (the platform never issues `DELETE` for agent statements, R1/R8).
+async def _undo_insert(conn: Any, entry: UndoLogEntry) -> bool:
+    """Returns `True` if the inserted row was deleted. Errors (missing DELETE grant, FK
+    violation) propagate to `_undo_entry`, which turns them into per-entry conflicts.
 
     Same `jsonb_populate_record` + `IS NOT DISTINCT FROM` comparison as `_undo_update`, for the
     same reason - a raw `to_jsonb(t) = %(after)s::jsonb` compare never matches a row with a
@@ -135,13 +135,46 @@ async def _undo_insert(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
     params["after"] = json.dumps(entry.after, default=str)
+    async with conn.cursor() as cur:
+        await cur.execute(sql, params)
+        return bool(cur.rowcount == 1)
+
+
+async def _undo_delete(conn: Any, entry: UndoLogEntry) -> bool:
+    """Re-inserts the deleted row (`entry.before`); `False` when a row with that primary key
+    exists again. `OVERRIDING SYSTEM VALUE` so a `GENERATED ALWAYS` identity key can be restored."""
+    assert entry.before is not None
+    table = quote_qualified_name(entry.table_name)
+    where_pk = " AND ".join(f"x.{quote_ident(col)} = %(pk_{col})s" for col in entry.primary_key)
+    sql = (
+        f"INSERT INTO {table} OVERRIDING SYSTEM VALUE "  # noqa: S608
+        f"SELECT * FROM jsonb_populate_record(NULL::{table}, %(before)s::jsonb) "
+        f"WHERE NOT EXISTS (SELECT 1 FROM {table} x WHERE {where_pk})"
+    )
+    params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
+    params["before"] = json.dumps(entry.before, default=str)
+    async with conn.cursor() as cur:
+        await cur.execute(sql, params)
+        return bool(cur.rowcount == 1)
+
+
+async def _undo_entry(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None]:
+    """Runs one entry's undo inside its own savepoint so a failure (FK violation, missing grant)
+    becomes a per-entry conflict without rolling back earlier entries of the same batch."""
     try:
-        async with conn.cursor() as cur:
-            await cur.execute(sql, params)
-            return bool(cur.rowcount == 1), None
-    except Exception as exc:  # noqa: BLE001 - psycopg.errors.InsufficientPrivilege, duck-typed
-        if type(exc).__name__ == "InsufficientPrivilege":
-            await conn.rollback()
+        async with conn.transaction():
+            if entry.before is not None and entry.after is not None:
+                return await _undo_update(conn, entry), None
+            if entry.after is not None:
+                return await _undo_insert(conn, entry), None
+            if await _undo_delete(conn, entry):
+                return True, None
+            return False, "a row with this key exists again"
+    except Exception as exc:  # noqa: BLE001 - psycopg errors, duck-typed
+        name = type(exc).__name__
+        if name == "ForeignKeyViolation":
+            return False, "still referenced by other rows - undo the later steps first"
+        if name == "InsufficientPrivilege":
             return False, "no_delete_privilege"
         raise
 
@@ -183,11 +216,7 @@ async def apply_undo(
 
             async with connector.connect("write") as conn:
                 for entry in entries:
-                    if entry.before is not None:
-                        restored = await _undo_update(conn, entry)
-                        detail = None
-                    else:
-                        restored, detail = await _undo_insert(conn, entry)
+                    restored, detail = await _undo_entry(conn, entry)
                     if restored:
                         entry.undo_status = "undone"
                         entry.undone_at = datetime.now(UTC)
