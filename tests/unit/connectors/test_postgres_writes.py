@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from core.connectors.base import ValidatedWriteSQL
+import pytest
+
+from core.connectors.base import UndoUnsafeWrite, ValidatedWriteSQL
+from core.connectors.postgres.connector import _build_preview
 from core.connectors.postgres.writes import (
     compute_key_set_hash,
     diff_row,
@@ -75,3 +78,17 @@ def test_update_and_delete_fingerprint_is_the_primary_key_set() -> None:
         params={},
     )
     assert write_fingerprint(v, [{"id": 1, "x": 1}]) == compute_key_set_hash([{"id": 1}])
+
+
+def test_update_row_without_a_before_image_fails_closed() -> None:
+    # A row the UPDATE returned but the before-SELECT did not see (e.g. inserted concurrently)
+    # must never be recorded as an insert: undo would delete a row that existed before.
+    v = ValidatedWriteSQL(
+        normalized_sql="UPDATE ...",
+        statement_kind="update",
+        table="public.t",
+        pk_columns=("id",),
+        params={},
+    )
+    with pytest.raises(UndoUnsafeWrite):
+        _build_preview(v, {}, [{"id": 1, "x": 2}], 10)

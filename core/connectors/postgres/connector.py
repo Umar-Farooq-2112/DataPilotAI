@@ -26,6 +26,7 @@ from core.connectors.base import (
     RowDiff,
     RuleChecker,
     SchemaSnapshot,
+    UndoUnsafeWrite,
     ValidatedSQL,
     ValidatedWriteSQL,
     WriteConflict,
@@ -348,6 +349,11 @@ def _build_preview(
         before = before_by_key.get(_row_key(after, sql.pk_columns))
         if sql.statement_kind == "delete":  # RETURNING gives the deleted rows
             rows.append(RowDiff(pk=pk, before=after, after=None, changed_columns=()))
+        elif sql.statement_kind == "update" and before is None:
+            raise UndoUnsafeWrite(
+                f"UPDATE on {sql.table} changed a row with no before-image; undo could not "
+                "restore it"
+            )
         else:
             rows.append(diff_row(pk, before, after))
     key_set_hash = write_fingerprint(sql, after_rows)

@@ -319,6 +319,13 @@ class WriteSupportError(RuntimeError):
     code = "write_support"
 
 
+class UndoUnsafeWrite(WriteSupportError):
+    """Raised when an `UPDATE` returns a row the before-image did not capture (SPEC-022 R12):
+    recording it as an insert would let undo delete a row that existed before. Fails closed."""
+
+    code = "forbidden_statement"
+
+
 class WriteConflict(RuntimeError):
     """Raised by `apply_write` when the affected key set changed between preview and apply and
     the caller must re-evaluate from preview (R6.2)."""

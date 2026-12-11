@@ -65,23 +65,6 @@ def test_insert_select_is_accepted() -> None:
     assert result.statement_kind == "insert"
 
 
-def test_insert_on_conflict_do_update_is_accepted() -> None:
-    result = _ok(
-        "INSERT INTO orders (order_id, status) VALUES (:id, :status) "
-        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status",
-        {"id": 1, "status": "x"},
-    )
-    assert result.statement_kind == "insert"
-
-
-def test_insert_on_conflict_do_nothing_is_accepted() -> None:
-    result = _ok(
-        "INSERT INTO orders (order_id, status) VALUES (:id, :status) ON CONFLICT DO NOTHING",
-        {"id": 1, "status": "x"},
-    )
-    assert result.statement_kind == "insert"
-
-
 def test_update_from_other_readable_table_is_accepted() -> None:
     result = _ok(
         "UPDATE orders SET status = 'synced' FROM order_items "
@@ -242,15 +225,6 @@ def test_update_variants_with_literal_predicates_are_accepted(n: int) -> None:
     assert result.statement_kind == "update"
 
 
-@pytest.mark.parametrize("n", range(8))
-def test_insert_on_conflict_variants_are_accepted(n: int) -> None:
-    result = _ok(
-        f"INSERT INTO orders (order_id, status) VALUES ({n}, 'x-{n}') "
-        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status"
-    )
-    assert result.statement_kind == "insert"
-
-
 # ---- SPEC-022: DELETE behind allow_delete, INSERT column list ------------------------------
 
 DEL_WRITABLE = {"public.orders": ("id",), "public.order_lines": ("id",)}
@@ -323,3 +297,35 @@ def test_update_has_no_insert_columns() -> None:
         params={"s": "x", "id": 1},
     )
     assert v.insert_columns == ()
+
+
+# ---- SPEC-022 final review: shapes undo cannot reverse, runtime-computed insert columns -----
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO orders (order_id, status) VALUES (:id, :status) "
+        "ON CONFLICT (order_id) DO UPDATE SET status = EXCLUDED.status",
+        "INSERT INTO orders (order_id, status) VALUES (:id, :status) ON CONFLICT DO NOTHING",
+    ],
+)
+def test_insert_on_conflict_is_rejected(sql: str) -> None:
+    exc = _rejected(sql, {"id": 1, "status": "x"})
+    assert exc.code == FORBIDDEN_STATEMENT
+    assert "ON CONFLICT" in exc.message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE orders SET order_id = :new WHERE order_id = :id",
+        "UPDATE orders o SET status = 'x', o.order_id = :new WHERE o.order_id = :id",
+        "UPDATE order_items SET LINE_NO = :new WHERE order_id = :id",
+    ],
+)
+def test_update_assigning_a_primary_key_column_is_rejected(sql: str) -> None:
+    exc = _rejected(sql, {"new": 2, "id": 1})
+    assert exc.code == FORBIDDEN_STATEMENT
+    assert "primary-key column" in exc.message
+

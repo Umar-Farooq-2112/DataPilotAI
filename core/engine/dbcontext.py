@@ -282,7 +282,7 @@ class EngineDbContext:
                 rule_checker=rule_checker,
             )
         except WriteSupportError as exc:
-            raise PolicyBlocked(str(exc), code="write_support") from exc
+            raise PolicyBlocked(str(exc), code=exc.code) from exc
 
         action = ProposedAction(
             kind="db_write",

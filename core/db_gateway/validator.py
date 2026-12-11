@@ -519,6 +519,7 @@ def validate_write(
         raise SqlRejected(UNBOUNDED_UPDATE, "UPDATE must have a WHERE clause")
     if kind == "delete" and not where_present:
         raise SqlRejected(UNBOUNDED_DELETE, "DELETE must have a WHERE clause")
+    _reject_undo_unsafe_write(tree, pk_columns)
 
     _reject_other_referenced_tables(tree, target_table_expr, readable_tables)
     _reject_disallowed_functions(tree)
@@ -560,6 +561,31 @@ def validate_write(
         select_before_sql=select_before_sql,
         insert_columns=insert_columns,
     )
+
+
+def _column_key(ident: exp.Expression) -> str:
+    # Postgres folds unquoted identifiers to lower case, so `RETURNING *` keys come back that way.
+    return ident.name if ident.args.get("quoted") else ident.name.lower()
+
+
+def _reject_undo_unsafe_write(tree: exp.Expression, pk_columns: tuple[str, ...]) -> None:
+    """Undo restores rows by primary key from a before-image. An upsert has no before-image for
+    the row it overwrites, and an UPDATE that moves a key leaves the old key unrestorable; both
+    would be undone by deleting a row that existed before the write."""
+    if isinstance(tree, exp.Insert) and tree.args.get("conflict") is not None:
+        raise SqlRejected(
+            FORBIDDEN_STATEMENT,
+            "INSERT ... ON CONFLICT is not supported: undo could not restore the existing row",
+        )
+    if isinstance(tree, exp.Update):
+        for assignment in tree.expressions:
+            for col in assignment.this.find_all(exp.Column):
+                if _column_key(col.this) in pk_columns:
+                    raise SqlRejected(
+                        FORBIDDEN_STATEMENT,
+                        f"UPDATE may not change primary-key column {_column_key(col.this)}",
+                    )
+
 
 
 def _parse_single_write_statement(sql_text: str, allow_delete: bool = False) -> exp.Expression:
