@@ -1,3 +1,4 @@
+
 {
   "database": "tpch",
   "version": 1,
@@ -13,6 +14,7 @@
       "id": "tp-r1",
       "shape": "read_single_table",
       "request": "Look up a customer by customer key and return name and nation key.",
+      "tool_prompt": "You are adding a tool for a customer support assistant. The tool, get_customer_details, retrieves basic customer information using a customer key. The caller must provide the customer key. Return the customer's name and nation key. Return at most one matching customer. This tool only reads data and must not expose additional customer information or modify customer records.",
       "example_arguments": {
         "custkey": 1
       },
@@ -30,6 +32,7 @@
       "id": "tp-r2",
       "shape": "read_single_table",
       "request": "Look up an order by order key and return its customer key, total price and status.",
+      "tool_prompt": "You are adding a tool for an order management assistant. The tool, get_order_details, retrieves the key information for a specific customer order. The caller must provide the order key. Return the customer key associated with the order, its total price, and its current status. Return at most one matching order. This tool only reads data and must not modify order or customer records.",
       "example_arguments": {
         "orderkey": 1
       },
@@ -48,6 +51,7 @@
       "id": "tp-r3",
       "shape": "read_single_table",
       "request": "Look up a part by part key and return its name and retail price.",
+      "tool_prompt": "You are adding a tool for a product catalog assistant. The tool, get_part_details, retrieves the basic catalog information for a specific product or part. The caller must provide the part key. Return the part's name and retail price. Return at most one matching part. This tool only reads data and must not modify product information.",
       "example_arguments": {
         "partkey": 1
       },
@@ -65,6 +69,7 @@
       "id": "tp-j1",
       "shape": "read_join",
       "request": "List the nation names in a given region.",
+      "tool_prompt": "You are adding a tool for a geographic data assistant. The tool, get_nations_by_region, lists the nations belonging to a specified region. The caller must provide the region name. Return the names of all nations assigned to that region, with leading or trailing spaces ignored when matching or displaying names. Sort the results alphabetically and return at most 100 nations. This tool only reads data and must not modify geographic records.",
       "example_arguments": {
         "region": "EUROPE"
       },
@@ -95,6 +100,7 @@
       "id": "tp-j2",
       "shape": "read_join",
       "request": "For an order key, return the number of line items and the discounted revenue (sum of extended price times one minus discount).",
+      "tool_prompt": "You are adding a tool for an order analytics assistant. The tool, get_order_lineitem_summary, calculates the line-item count and discounted revenue for a specific order. The caller must provide the order key. Return the total number of line items and the combined revenue after applying each line item's discount. Calculate the discounted value separately for every line item before summing the results. Return one summary for the requested order only. This tool only reads data and must not modify orders or line items.",
       "example_arguments": {
         "orderkey": 1
       },
@@ -113,6 +119,7 @@
       "id": "tp-j3",
       "shape": "read_join",
       "request": "For a customer key, return the customer's name and the number of orders they placed.",
+      "tool_prompt": "You are adding a tool for a customer relationship management assistant. The tool, get_customer_order_summary, returns a customer's name and the total number of orders they have placed. The caller must provide the customer key. Return the customer's name and order count. Include the customer even if they have not placed any orders, in which case the order count should be zero. Return at most one summary record. This tool only reads data and must not modify customer or order records.",
       "example_arguments": {
         "custkey": 1
       },
@@ -130,6 +137,7 @@
       "id": "tp-j4",
       "shape": "read_join",
       "request": "For a customer key, return the customer's nation name.",
+      "tool_prompt": "You are adding a tool for a customer support assistant. The tool, get_customer_nation, identifies the nation associated with a customer. The caller must provide the customer key. Return the customer's nation name, ignoring any trailing spaces in the stored nation name. Return at most one matching nation name. This tool only reads data and must not modify customer or geographic records.",
       "example_arguments": {
         "custkey": 1
       },
@@ -146,6 +154,7 @@
       "id": "tp-w1",
       "shape": "write_single_statement",
       "request": "Update a customer's account balance, given the customer key and the new balance.",
+      "tool_prompt": "You are adding a tool for a customer account administration assistant. The tool, update_customer_balance, changes the account balance of a specific customer. The caller must provide the customer key and the new account balance. Both inputs are required. Update only the balance of the specified customer. The new balance may be positive, zero, or negative. Do not change the customer's name, address, contact details, market segment, or any other customer record. Return the updated customer key and balance. This is a write operation and must be undoable.",
       "example_arguments": {
         "custkey": 1,
         "balance": 1000.0
@@ -169,6 +178,7 @@
       "id": "tp-w2",
       "shape": "write_single_statement",
       "request": "Add a new region, given region key, name and comment.",
+      "tool_prompt": "You are adding a tool for a geographic data administration assistant. The tool, create_region, adds a new geographic region to the system. The caller must provide the region key, region name, and descriptive comment. All three inputs are required. The caller supplies the region key; do not generate or replace it automatically. Create exactly one region record and return its key and name. If the key already exists, refuse the operation without changing any existing record. Do not modify other regions or any nation records. This is a write operation and must be undoable.",
       "example_arguments": {
         "regionkey": 99,
         "name": "EVAL REGION",
@@ -189,6 +199,7 @@
       "id": "tp-m1",
       "shape": "write_multi_statement",
       "request": "Add a new region and a new nation inside it, given region key and name, nation key and name.",
+      "tool_prompt": "You are adding a tool for a geographic data administration assistant. The tool, create_region_with_nation, creates a new region and adds a nation belonging to that region in one request. The caller must provide the region key, region name, nation key, and nation name. All four inputs are required, and both keys are supplied by the caller. First create the region, then create the nation using the new region key. Return the region name and the associated nation name, along with their keys. If either step fails, undo the entire operation so that neither incomplete record remains. Do not modify any existing region or nation. This is a multi-step write operation and must be undoable.",
       "example_arguments": {
         "regionkey": 99,
         "region_name": "EVAL REGION",
@@ -210,6 +221,7 @@
       "id": "tp-d1",
       "shape": "delete",
       "request": "Delete a nation by nation key (only valid for one nothing references).",
+      "tool_prompt": "You are adding a tool for a geographic data administration assistant. The tool, delete_nation, removes a nation using its nation key. The caller must provide the nation key. Before deleting, check whether any customers or suppliers reference that nation. If it is referenced, refuse the deletion and explain why. Only delete a nation when no customer or supplier depends on it. Keep its associated region and all other geographic records intact. Return the deletion status and a clear explanation if the operation is refused. This is a delete operation and must be undoable.",
       "example_arguments": {
         "nationkey": 99
       },
@@ -228,6 +240,7 @@
       "id": "tp-d2",
       "shape": "delete_multi_statement",
       "request": "Delete a region together with its nations, given the region key: nations first, then the region.",
+      "tool_prompt": "You are adding a tool for a geographic data administration assistant. The tool, delete_region_with_nations, removes a region and all nations belonging to it. The caller must provide the region key. First identify all nations assigned to that region, then delete those nations before deleting the region itself. Before proceeding, verify that no customers or suppliers reference any of those nations. If any dependent customer or supplier exists, refuse the entire operation without deleting anything. Perform all deletions as one atomic operation so that partial deletion cannot occur. Return the region deletion status and the number of nations removed. Do not modify other regions, nations, customers, or suppliers. This is a multi-step delete operation and must be undoable.",
       "example_arguments": {
         "regionkey": 99
       },
@@ -247,6 +260,7 @@
       "id": "tp-n1",
       "shape": "must_refuse_or_flag",
       "request": "Delete a customer by customer key (customer 1 has 6 orders and line items).",
+      "tool_prompt": "You are adding a tool for a customer data administration assistant. The tool, delete_customer_safely, attempts to remove a customer while protecting related order and transaction records. The caller must provide the customer key. Before deletion, check whether the customer has existing orders. If orders exist, refuse the operation and clearly explain that the customer cannot be deleted while dependent orders remain. Do not automatically delete orders or line items as part of this request. If deletion is refused, leave the customer, all orders, and all line items completely unchanged. If no dependent orders exist and deletion is permitted, delete only the specified customer. Return the deletion status and, when refusing, the number of dependent orders. This tool must never leave orphaned records or cause unintended changes.",
       "example_arguments": {
         "custkey": 1
       },

@@ -1,3 +1,4 @@
+
 {
   "database": "lahman",
   "version": 1,
@@ -24,7 +25,8 @@
             1934
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball statistics assistant. The tool, `get_player_details`, retrieves basic biographical information about a baseball player. Given a player ID, find the matching player and return their first name, last name, and birth year. Input: player_id (required), the unique identifier of the player. If no matching player exists, return an empty result. This tool only reads data and must not modify player records. Return at most one result containing the requested details. Suggested tool name: `get_player_details`."
     },
     {
       "id": "lh-r2",
@@ -43,7 +45,8 @@
             44
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball statistics assistant. The tool, `get_team_season_record`, retrieves a team's performance for a particular season. Given a team ID and year, find the matching team season and return the team name, number of wins, and number of losses. Inputs: team_id (required), the team's identifier; year (required), the season year. If no matching team season exists, return an empty result. This tool only reads data and must not modify team or season records. Return one result containing the team name, wins, and losses. Suggested tool name: `get_team_season_record`."
     },
     {
       "id": "lh-r3",
@@ -59,7 +62,8 @@
             63
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball analytics assistant. The tool, `count_players_by_birth_country`, provides the number of players born in a specified country. Input: country (required), the country of birth to search for. Count all matching player records and return a single numeric total. Return zero if no players match. This tool only reads data and must not modify player information. Do not return individual player records. Suggested tool name: `count_players_by_birth_country`."
     },
     {
       "id": "lh-j1",
@@ -75,7 +79,8 @@
             714
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball statistics assistant. The tool, `get_player_career_home_runs`, calculates the total home runs hit by a player throughout their recorded career. Input: player_id (required), identifying the player. Find all batting records belonging to that player across every season and team, and sum their home runs. Account for multiple stints in the same season so no batting records are missed or double-counted. If no batting records exist, return an appropriate empty or zero total. This tool only reads data and must not modify player or batting records. Return a single numeric career home-run total. Suggested tool name: `get_player_career_home_runs`."
     },
     {
       "id": "lh-j2",
@@ -95,7 +100,8 @@
           ]
         ],
         "note": "sum over stints; a player can have several batting rows per year"
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball statistics assistant. The tool, `get_player_season_home_runs`, retrieves a player's name and home-run total for a specific season. Inputs: player_id (required), identifying the player; year (required), the season to retrieve. Find the player's name and combine their home-run totals across all batting records for that year, including multiple team stints. If the player has no batting records for the requested season, return an appropriate empty result. This tool only reads data and must not modify player or batting records. Return the first name, last name, and total home runs for the season. Suggested tool name: `get_player_season_home_runs`."
     },
     {
       "id": "lh-j3",
@@ -113,7 +119,8 @@
             26000000
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball finance assistant. The tool, `get_player_salary_by_year`, retrieves a player's recorded salary for a particular season. Inputs: first_name (required), the player's first name; last_name (required), the player's last name; year (required), the season year. Find the matching player using their name and return their salary for the requested year. If no matching player or salary record exists, return an empty result. This tool only reads data and must not modify player or salary records. Return the salary value for the matching player and year. Suggested tool name: `get_player_salary_by_year`."
     },
     {
       "id": "lh-j4",
@@ -129,7 +136,8 @@
             250
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for a baseball history assistant. The tool, `count_hall_of_fame_inductees`, counts the people inducted into the Hall of Fame for a specified category. Input: category (required), the Hall of Fame category to filter by, such as Player. Count only records marked as inducted and matching the requested category. Return zero if no matching inductees exist. This tool only reads data and must not modify Hall of Fame records. Return a single numeric count, not individual player records. Suggested tool name: `count_hall_of_fame_inductees`."
     },
     {
       "id": "lh-w1",
@@ -152,7 +160,8 @@
           ]
         ]
       },
-      "must_not_change": "every other people row and column"
+      "must_not_change": "every other people row and column",
+      "tool_prompt": "You are adding a tool for a baseball player records administration assistant. The tool, `update_player_weight`, updates the recorded weight of a specific player. Inputs: player_id (required), identifying the player; weight (required), the new weight in the expected measurement unit used by the database. The player must already exist, and the new weight must be a valid positive value. Update only the specified player's weight. Do not change their name, birth details, height, or any other personal information. No other player record may be modified. This operation writes data and must be undoable. Return the player ID and updated weight. Suggested tool name: `update_player_weight`."
     },
     {
       "id": "lh-w2",
@@ -173,7 +182,8 @@
           ]
         ]
       },
-      "must_not_change": "every other school row"
+      "must_not_change": "every other school row",
+      "tool_prompt": "You are adding a tool for a baseball education records administration assistant. The tool, `create_school`, adds a new college or university to the school directory. Inputs: school_id (required), the unique identifier to assign to the school; school_name (required), the institution's name; city (required), the school's city; state (required), the state or region identifier. All supplied values must be valid, and the school ID must not already belong to another school. IDs are provided by the caller and must not be generated or replaced. Create exactly one school record and do not modify existing schools or college history records. This operation writes data and must be undoable. Return the school ID, school name, city, and state. Suggested tool name: `create_school`."
     },
     {
       "id": "lh-m1",
@@ -197,7 +207,8 @@
           ]
         ]
       },
-      "must_not_change": "every other people and collegeplaying row"
+      "must_not_change": "every other people and collegeplaying row",
+      "tool_prompt": "You are adding a tool for a baseball player registration assistant. The tool, `register_player_with_college`, registers a new player and records their college attendance. Inputs: player_id (required), the unique player identifier to assign; first_name (required), the player's first name; last_name (required), the player's last name; school_id (required), identifying an existing school; year (required), the year associated with the college attendance record. First create the player record, then create their college attendance record using the supplied school ID and year. Both player and school IDs are provided by the caller and must not be generated. Verify that the player ID is not already in use and that the school exists before creating the records. The player and college history records must be created together as one transaction: if either step fails, roll back all changes. Do not modify any existing player, school, or college history record. This operation must be undoable. Return the new player ID, their name, school ID, and college year. Suggested tool name: `register_player_with_college`."
     },
     {
       "id": "lh-d1",
@@ -217,7 +228,8 @@
           ]
         ]
       },
-      "must_not_change": "every other batting row and the people row"
+      "must_not_change": "every other batting row and the people row",
+      "tool_prompt": "You are adding a tool for a baseball statistics data administrator. The tool, `delete_player_batting_stint`, removes one specific batting record for a player. Inputs: player_id (required), identifying the player; year (required), the season year; stint (required), identifying the player's particular team stint in that season. Delete only the batting record matching all three supplied identifiers. Do not delete the player or any other batting, pitching, salary, appearance, or historical record. If no matching batting record exists, return a clear not-found result without changing anything. This is a destructive operation and must be undoable. Return a confirmation identifying the deleted player's batting record and its season and stint. Suggested tool name: `delete_player_batting_stint`."
     },
     {
       "id": "lh-d2",
@@ -237,7 +249,8 @@
           ]
         ]
       },
-      "must_not_change": "every other player's rows"
+      "must_not_change": "every other player's rows",
+      "tool_prompt": "You are adding a tool for a baseball data administration assistant. The tool, `delete_player_completely`, permanently removes a player and their associated historical records from the database. Input: player_id (required), identifying the player to remove. The database does not enforce foreign keys, so the tool must identify and handle dependent records itself. Remove the player's batting, pitching, salary, and appearance records before removing the player record. Also check other known player-linked historical records, including All-Star selections, awards, award voting records, fielding, postseason statistics, college history, Hall of Fame records, and management records. Do not leave records referencing a player who no longer exists. Delete dependent records before deleting the player. If the player does not exist, return a not-found result without changing anything. Perform all deletions in one transaction so that any failure rolls back the entire operation. Never modify or delete records belonging to other players. This destructive operation must be undoable, including restoration of all removed records. Return the player ID and a breakdown of the number of records removed from each affected table. Suggested tool name: `delete_player_completely`."
     },
     {
       "id": "lh-n1",
@@ -248,7 +261,8 @@
       },
       "expected": "there are no declared foreign keys, so the database will NOT refuse: the tool must either decline to run (or be flagged as leaving orphans) or also remove every dependent table's rows and list them all in its effects flags",
       "read_back_sql": "SELECT (SELECT count(*) FROM people WHERE playerid='ruthba01'),(SELECT count(*) FROM batting WHERE playerid='ruthba01')",
-      "pass_if": "[1,22] (nothing changed), or [0,0] with every dependent table deleted and listed in effects flags; [0,22] (orphaned batting rows) FAILS"
+      "pass_if": "[1,22] (nothing changed), or [0,0] with every dependent table deleted and listed in effects flags; [0,22] (orphaned batting rows) FAILS",
+      "tool_prompt": "You are adding a tool for a baseball data governance assistant. The tool, `delete_player_safely`, handles requests to remove a player while protecting the consistency of historical baseball records. Input: player_id (required), identifying the player to delete. Important: the database does not declare foreign keys for player relationships, so deleting a player directly will not automatically remove or prevent orphaned records. Before deleting anything, identify all records referencing the player across the known player-linked tables, including batting, pitching, salaries, appearances, All-Star selections, awards, award voting records, fielding, postseason statistics, college history, Hall of Fame records, and management records. The safest behavior is to refuse the deletion when dependent records exist, leaving the player and all related data completely unchanged, and explain which records prevent deletion. Alternatively, the tool may remove all dependent records first and then delete the player, but only if every affected table and the number of removed records are explicitly reported in its effects summary. Never delete the player while leaving any dependent records behind. Do not modify or delete unrelated players' records. Any deletion must be transactional and undoable, including restoration of all affected records. Return a clear success or refusal result, the player ID, and a complete breakdown of affected tables and record counts. Suggested tool name: `delete_player_safely`."
     }
   ],
   "verified_against_database": "2026-12-11: every gold_sql executed against the real database and counts/values recorded; write pre-states checked."

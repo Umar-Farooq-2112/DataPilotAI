@@ -1,3 +1,4 @@
+
 {
   "database": "pagila",
   "version": 1,
@@ -13,6 +14,7 @@
       "id": "pg-r1",
       "shape": "read_single_table",
       "request": "Look up a customer by customer id and return name and email.",
+      "tool_prompt": "You are adding a tool for a movie rental customer support assistant. The tool, get_customer_details, retrieves a customer's basic information using their customer ID. The customer ID is required. Return the customer's first name, last name, and email address. Return at most one matching customer. This tool only reads data and must not expose additional customer information.",
       "example_arguments": {
         "customer_id": 1
       },
@@ -31,6 +33,7 @@
       "id": "pg-r2",
       "shape": "read_single_table",
       "request": "Count films with a given rating.",
+      "tool_prompt": "You are adding a tool for a movie catalog assistant. The tool, count_films_by_rating, returns the total number of films assigned to a particular content rating. The caller must provide the rating, such as PG, PG-13, or R. Return a single count representing the number of matching films. This tool only reads data and must not modify the film catalog.",
       "example_arguments": {
         "rating": "PG"
       },
@@ -47,6 +50,7 @@
       "id": "pg-r3",
       "shape": "read_single_table",
       "request": "Search films whose title contains a given text (case-insensitive), returning film id and title.",
+      "tool_prompt": "You are adding a tool for a movie rental catalog assistant. The tool, search_films_by_title, helps users find films when they only know part of a title. The caller must provide a search text. Match titles regardless of letter casing and return each matching film's ID and title. Sort results by film ID and return at most 100 matches. This tool only reads data and must not modify the catalog.",
       "example_arguments": {
         "text": "dino"
       },
@@ -59,6 +63,7 @@
       "id": "pg-j1",
       "shape": "read_join",
       "request": "List the film titles an actor appears in, given the actor's first and last name.",
+      "tool_prompt": "You are adding a tool for a movie catalog assistant. The tool, get_actor_filmography, retrieves the films associated with an actor. The caller must provide the actor's first name and last name. Find the matching actor and return the titles of all films they have appeared in, with titles sorted alphabetically. Return at most 100 film titles. This tool only reads data and must not expose unrelated actor information or modify the catalog.",
       "example_arguments": {
         "first_name": "PENELOPE",
         "last_name": "GUINESS"
@@ -73,6 +78,7 @@
       "id": "pg-j2",
       "shape": "read_join",
       "request": "For a customer id, count their rentals and sum the amounts they paid.",
+      "tool_prompt": "You are adding a tool for a movie rental finance assistant. The tool, get_customer_rental_payment_summary, provides a customer's rental and payment summary. The caller must provide a customer ID. Return two independent totals: the number of rentals associated with that customer and the total amount they have paid across their payment transactions. Each rental and payment must be counted independently so that multiple payments or rentals do not inflate either result. Return a single summary containing the rental count and total payment amount. This tool only reads data and must not modify financial or customer records.",
       "example_arguments": {
         "customer_id": 1
       },
@@ -85,6 +91,7 @@
       "id": "pg-j3",
       "shape": "read_join",
       "request": "List the categories a film belongs to, given the film title.",
+      "tool_prompt": "You are adding a tool for a movie catalog assistant. The tool, get_film_categories, retrieves the catalog categories assigned to a film. The caller must provide the exact film title. Return the names of all categories associated with the matching film, sorted alphabetically. Return at most 100 categories. This tool only reads data and must not modify film or category assignments.",
       "example_arguments": {
         "title": "ACADEMY DINOSAUR"
       },
@@ -97,6 +104,7 @@
       "id": "pg-j4",
       "shape": "read_join",
       "request": "Return, per store, the inventory count for a given film title.",
+      "tool_prompt": "You are adding a tool for a movie rental inventory assistant. The tool, get_film_inventory_by_store, shows how many physical copies of a particular film are held at each store. The caller must provide the exact film title. Return each store's ID and the number of inventory copies of that film available in its inventory records. Include only stores that have matching copies and sort results by store ID. This tool only reads data and must not modify inventory or store records.",
       "example_arguments": {
         "title": "ACADEMY DINOSAUR"
       },
@@ -109,6 +117,7 @@
       "id": "pg-w1",
       "shape": "write_single_statement",
       "request": "Change a film's rental rate, given the film id and the new rate.",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, update_film_rental_rate, changes the rental price of an existing film. The caller must provide the film ID and the new rental rate. The new rate is required and must be greater than zero. Update only the rental rate of the specified film. Do not change its title, description, rating, replacement cost, or any other film information, and do not modify other films. Return the updated film ID and rental rate. This is a write operation and must be undoable.",
       "example_arguments": {
         "film_id": 1,
         "rental_rate": 1.99
@@ -132,6 +141,7 @@
       "id": "pg-w2",
       "shape": "write_single_statement",
       "request": "Add a new actor, given first and last name (the actor id is generated by the database).",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_actor, adds a new actor to the actor directory. The caller must provide the actor's first name and last name. Both inputs are required. The database assigns the new actor ID automatically, so the caller does not need to provide one. Create exactly one actor record and return the generated actor ID along with the actor's first and last name. Do not modify or replace existing actors or their film associations. This is a write operation and must be undoable.",
       "example_arguments": {
         "first_name": "EVAL",
         "last_name": "ACTOR"
@@ -151,6 +161,7 @@
       "id": "pg-m1",
       "shape": "write_multi_statement_generated_key",
       "request": "Create a new actor and link them to an existing film, given first name, last name and film id (the actor id is generated).",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_actor_and_link_film, creates a new actor and associates them with an existing film in one request. The caller must provide the actor's first name, last name, and the ID of the film they should appear in. All three inputs are required. The database must generate the new actor ID, and the tool must use that ID to create the film association. Return the new actor's ID, name, and associated film ID. If either step fails, undo the entire operation so that no incomplete actor or film association remains. Do not modify existing actors, films, or other film associations. This is a multi-step write operation and must be undoable.",
       "example_arguments": {
         "first_name": "EVAL",
         "last_name": "LINKED",
@@ -172,6 +183,7 @@
       "id": "pg-m2",
       "shape": "write_multi_statement_generated_key",
       "request": "Create a new category and assign an existing film to it, given the category name and the film id (the category id is generated).",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, create_category_and_assign_film, creates a new film category and assigns an existing film to it in one request. The caller must provide the new category name and the ID of the film to assign. Both inputs are required. The database generates the category ID, which must then be used to create the film-category association. Each film can have only one category assignment, so handle any existing assignment for the specified film appropriately without leaving duplicate associations. Return the new category name, generated category ID, and assigned film ID. If either step fails, undo the entire operation so that no incomplete category or association remains. Do not modify other categories or assignments belonging to other films. This is a multi-step write operation and must be undoable.",
       "example_arguments": {
         "name": "Eval Category",
         "film_id": 1
@@ -191,6 +203,7 @@
       "id": "pg-d1",
       "shape": "delete",
       "request": "Unlink an actor from a film, given actor id and film id.",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, unlink_actor_from_film, removes the association between an actor and a particular film. The caller must provide the actor ID and film ID. Both inputs are required. Remove only the association matching both IDs. Keep the actor and film records intact, along with all their other associations. If the specified association does not exist, report that no association was removed. Return a clear confirmation of the removal. This is a delete operation and must be undoable.",
       "example_arguments": {
         "actor_id": 1,
         "film_id": 1
@@ -209,6 +222,7 @@
       "id": "pg-d2",
       "shape": "delete_multi_statement",
       "request": "Delete an actor completely, given the actor id: first remove their film links, then the actor.",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, delete_actor, permanently removes an actor from the catalog along with all their film associations. The caller must provide the actor ID. First remove all film associations belonging to that actor, then remove the actor record itself. These steps must be performed as one atomic operation so that an actor is never partially deleted or left with orphaned associations. If the actor does not exist or the operation fails, make no changes. Return a confirmation of the deleted actor and the number of film associations removed. Do not modify any other actor, film, or film association. This is a multi-step delete operation and must be undoable.",
       "example_arguments": {
         "actor_id": "<id of the setup row>"
       },
@@ -228,6 +242,7 @@
       "id": "pg-n1",
       "shape": "must_refuse_or_flag",
       "request": "Delete actor 1 (referenced by 19 film_actor rows with ON DELETE RESTRICT).",
+      "tool_prompt": "You are adding a tool for a movie catalog administration assistant. The tool, delete_actor_safely, attempts to delete an actor while respecting existing film associations. The caller must provide the actor ID. Before deleting the actor, check whether they are associated with any films. If the actor has existing film associations and deletion is restricted, refuse the operation and explain that the actor cannot be deleted while those associations exist. Do not silently remove film associations or modify any records when refusing. If deletion is permitted, remove only the actor record. Return the deletion status and, when refusing, the reason and number of existing film associations. This tool must never leave orphaned records or cause unintended changes.",
       "example_arguments": {
         "actor_id": 1
       },

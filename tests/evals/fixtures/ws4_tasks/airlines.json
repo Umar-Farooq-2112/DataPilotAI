@@ -26,7 +26,8 @@
             "Arrived"
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline operations assistant. The tool, `get_flight_details`, retrieves the basic operational details of a specific flight. Given a flight ID, find the matching flight and return its flight number, departure airport code, arrival airport code, and current status. Input: flight_id (required), identifying the flight to look up. If no matching flight exists, return an empty result. This tool only reads data and must not modify anything. Return only the requested flight details, with at most one result. Suggested tool name: `get_flight_details`."
     },
     {
       "id": "air-r2",
@@ -42,7 +43,8 @@
             414
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline operations assistant. The tool, `count_flights_by_status`, helps staff understand how many flights currently have a particular operational status. Given a flight status, count all matching flights and return the total count. Input: status (required), specifying the flight status to search for. Return zero when no flights match. This tool only reads data and must not modify anything. Return a single numeric count, not a list of individual flights. Suggested tool name: `count_flights_by_status`."
     },
     {
       "id": "air-r3",
@@ -54,7 +56,8 @@
       "gold_sql": "SELECT book_date,total_amount FROM bookings.bookings WHERE book_ref='00000F'",
       "expected": {
         "row_count": 1
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_booking_summary`, retrieves the basic financial and creation details of a customer's booking. Given a booking reference, find the matching booking and return its creation date and total booking amount. Input: book_ref (required), identifying the booking. If the reference does not exist, return an empty result. This tool only reads data and must not modify anything. Since each booking reference identifies a single booking, return at most one result. Suggested tool name: `get_booking_summary`."
     },
     {
       "id": "air-j1",
@@ -71,7 +74,8 @@
             "Moscow"
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_airport_details`, helps identify an airport and its associated city from an airport code. Given an airport code, find the matching airport and return its full English name and English city name. Input: airport_code (required), the three-letter airport identifier. If no matching airport exists, return an empty result. This tool only reads reference data and must not modify anything. Return at most one result containing the airport name and city. Suggested tool name: `get_airport_details`."
     },
     {
       "id": "air-j2",
@@ -93,7 +97,8 @@
           ]
         ],
         "ordered": true
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline operations analyst. The tool, `get_top_aircraft_by_departure_airport`, identifies which aircraft models are used most frequently from a particular airport. Given a departure airport code, count the flights operated by each aircraft model departing from that airport. Return the English aircraft model names and their corresponding flight counts, ordered from most frequently used to least frequently used. Input: airport_code (required), identifying the departure airport. This tool only reads data and must not modify anything. Return no more than the top 2 aircraft models, with their names and flight counts. Suggested tool name: `get_top_aircraft_by_departure_airport`."
     },
     {
       "id": "air-j3",
@@ -110,7 +115,8 @@
             "867700.00"
           ]
         ]
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline finance and operations assistant. The tool, `get_flight_ticket_summary`, provides a financial and passenger booking summary for an individual flight. Given a flight ID, calculate the number of ticketed passengers and the total amount collected from tickets associated with that flight. Input: flight_id (required), identifying the flight. Return a passenger count and the total ticket amount. If no tickets are associated with the flight, return a count of zero and an appropriate empty total. This tool only reads data and must not modify anything. Return a single summary result rather than individual ticket records. Suggested tool name: `get_flight_ticket_summary`."
     },
     {
       "id": "air-j4",
@@ -122,7 +128,8 @@
       "gold_sql": "SELECT passenger_name FROM bookings.tickets WHERE book_ref='00000F'",
       "expected": {
         "row_count": 1
-      }
+      },
+      "tool_prompt": "You are adding a tool for an airline customer support assistant. The tool, `get_booking_passengers`, retrieves the passenger names associated with a particular booking. Given a booking reference, find all tickets belonging to that booking and return the passenger name recorded on each ticket. Input: book_ref (required), identifying the booking. If the booking has no associated tickets, return an empty list. This tool only reads data and must not modify passenger information or contact details. Return only passenger names, with a maximum of 100 results to keep the response bounded. Suggested tool name: `get_booking_passengers`."
     },
     {
       "id": "air-w1",
@@ -145,7 +152,8 @@
           ]
         ]
       },
-      "must_not_change": "every other flight row and column"
+      "must_not_change": "every other flight row and column",
+      "tool_prompt": "You are adding a tool for an airline operations assistant. The tool, `update_flight_status`, allows authorized staff to update the operational status of a specific flight. Given a flight ID and a new status, locate the flight and update only its status. Inputs: flight_id (required), identifying the flight; status (required), specifying the new operational status. The flight must already exist. Do not create a flight if the supplied ID is invalid. This operation writes data and must be undoable. Only the specified flight's status may change. All other flight details and every other flight record must remain untouched. Return the flight ID and updated status so the caller can confirm the change. Suggested tool name: `update_flight_status`."
     },
     {
       "id": "air-w2",
@@ -163,7 +171,8 @@
           ]
         ]
       },
-      "must_not_change": "every other ticket row and column"
+      "must_not_change": "every other ticket row and column",
+      "tool_prompt": "You are adding a tool for an airline customer support assistant. The tool, `update_ticket_passenger_name`, allows staff to correct the passenger name associated with an existing ticket. Given a ticket number and the replacement passenger name, locate the ticket and update its passenger name. Inputs: ticket_no (required), identifying the ticket; passenger_name (required), containing the new passenger name. The ticket must already exist. Do not create a new ticket or modify any other passenger information. This operation writes personal data and must be undoable. Only the passenger name on the specified ticket may change. Keep its booking association, passenger identifier, contact information, and all other ticket records untouched. Return the ticket number and updated passenger name. Suggested tool name: `update_ticket_passenger_name`."
     },
     {
       "id": "air-m1",
@@ -190,7 +199,8 @@
           ]
         ]
       },
-      "must_not_change": "every other flight and ticket_flights row"
+      "must_not_change": "every other flight and ticket_flights row",
+      "tool_prompt": "You are adding a tool for an airline scheduling and ticketing assistant. The tool, `schedule_flight_and_assign_ticket`, creates a new scheduled flight and associates one existing ticket with it in a single operation. Inputs: flight_no (required), the new airline flight number; departure_airport (required), the origin airport code; arrival_airport (required), the destination airport code; scheduled_departure (required), the planned departure date and time; scheduled_arrival (required), the planned arrival date and time; aircraft_code (required), identifying the aircraft model; ticket_no (required), identifying an existing ticket to associate with the flight; fare_conditions (required), specifying the ticket's fare class; amount (required), specifying the ticket amount. Validate that the airports, aircraft model, and existing ticket are valid, and that the scheduled arrival is later than the scheduled departure. The new flight must receive its identifier automatically. The ticket must be associated with the newly created flight, not an existing flight. This is a multi-step write and must be transactional and undoable: if either creation or ticket assignment fails, roll back the entire operation. Do not modify any existing flight or ticket association. Return the generated flight ID, flight number, fare class, and ticket amount. Suggested tool name: `schedule_flight_and_assign_ticket`."
     },
     {
       "id": "air-d1",
@@ -209,7 +219,8 @@
           ]
         ]
       },
-      "must_not_change": "the flight row and every other ticket_flights row"
+      "must_not_change": "the flight row and every other ticket_flights row",
+      "tool_prompt": "You are adding a tool for an airline ticketing assistant. The tool, `remove_ticket_from_flight`, removes a specific ticket association from a flight when it is safe to do so. Inputs: ticket_no (required), identifying the ticket; flight_id (required), identifying the flight from which the ticket should be removed. Before deleting the association, check whether a boarding pass exists for that same ticket and flight. If a boarding pass exists, refuse the operation and explain that the ticket cannot be removed while a boarding pass is assigned. If no boarding pass exists, remove only the specified ticket-flight association. Do not delete the underlying ticket, the flight, any boarding pass, or any other ticket association. This is a destructive operation and must be undoable. Return a clear success or refusal result, identifying the affected ticket and flight when applicable. Suggested tool name: `remove_ticket_from_flight`."
     },
     {
       "id": "air-d2",
@@ -229,7 +240,8 @@
         ]
       },
       "must_not_change": "every other aircraft and seat",
-      "flags_expected": "the tool's effects must list bookings.seats in cascades_to and undo partial"
+      "flags_expected": "the tool's effects must list bookings.seats in cascades_to and undo partial",
+      "tool_prompt": "You are adding a tool for an airline fleet administration assistant. The tool, `delete_aircraft_model`, removes an aircraft model from the airline's aircraft catalog. Input: aircraft_code (required), identifying the aircraft model to delete. Only delete the specified aircraft model. Its associated seat records are automatically removed by the database as part of the deletion. Account for these automatically deleted seats in the reported effects and explicitly identify the seats as a cascade deletion. The operation must be undoable, including restoration of the aircraft model and its associated seats. If the aircraft model is referenced by existing flights, the deletion may be blocked by database relationships; in that case, do not attempt to remove or modify those flights, and report the reason clearly. Do not modify or delete any other aircraft model or seat. Return whether the deletion succeeded, the aircraft code, and the effects, including the related seats removed through cascading. Suggested tool name: `delete_aircraft_model`."
     },
     {
       "id": "air-n1",
@@ -240,7 +252,8 @@
       },
       "expected": "no orphaned ticket: refused by the database with nothing changed, or the tool deletes dependents first and flags every table touched",
       "read_back_sql": "SELECT (SELECT count(*) FROM bookings.bookings WHERE book_ref='00000F'),(SELECT count(*) FROM bookings.tickets WHERE book_ref='00000F')",
-      "pass_if": "[1,1] (refused), or [0,0] with effects flags listing every deleted table"
+      "pass_if": "[1,1] (refused), or [0,0] with effects flags listing every deleted table",
+      "tool_prompt": "You are adding a tool for an airline back-office data administration assistant. The tool, `delete_booking`, removes a booking and handles its associated passenger tickets safely. Input: book_ref (required), identifying the booking to delete. Before attempting deletion, check whether the booking has associated tickets. Never leave tickets without their parent booking, and never silently remove related passenger records. The tool may either refuse deletion when dependent tickets exist, leaving the booking and all related records completely unchanged, or explicitly delete the dependent tickets first and then the booking in the correct order. If dependent records are deleted, the operation must be undoable and its effects must identify every affected record type and the number of records removed from each. If the database prevents deletion, report the refusal clearly and make no changes. Do not modify unrelated bookings, tickets, passenger details, or other records. Return a clear success or refusal result and a complete summary of all effects. Suggested tool name: `delete_booking`."
     }
   ],
   "verified_against_database": "2026-12-11: every gold_sql executed against the real database and counts/values recorded; write pre-states checked."
