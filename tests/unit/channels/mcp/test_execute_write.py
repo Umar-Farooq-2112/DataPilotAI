@@ -140,3 +140,10 @@ def test_stored_old_tool_is_listed_and_dispatched_as_before() -> None:
 
     t = _build_tool_types((_single(),))[0]
     assert t.description == "d"
+
+
+def test_summary_blocked_carries_the_runs_error_code() -> None:
+    rows = [_row(1, "failed")]
+    multi = summarize_write_run("failed", "nope", "policy_blocked", rows, 2, "run_1")
+    single = summarize_write_run("failed", "nope", "policy_blocked", rows, 1, "run_1")
+    assert multi.error_code == single.error_code == "policy_blocked"

@@ -90,6 +90,7 @@ class WriteToolResult:
     message: str | None = None
     reasons: tuple[str, ...] = ()
     steps: tuple[WriteStepResult, ...] = ()
+    error_code: str | None = None
 
 
 def _validate_arguments(tool: ToolSpec, arguments: dict[str, Any]) -> None:
@@ -230,8 +231,12 @@ def summarize_write_run(
     if run_status == "failed":
         if not multi:
             if run_error_code == "policy_blocked":
-                return WriteToolResult("blocked", run_id, reasons=(run_error or "blocked",))
-            return WriteToolResult("blocked", run_id, message=run_error or run_error_code)
+                return WriteToolResult(
+                    "blocked", run_id, reasons=(run_error or "blocked",), error_code=run_error_code
+                )
+            return WriteToolResult(
+                "blocked", run_id, message=run_error or run_error_code, error_code=run_error_code
+            )
         message = (
             f"statement {k} of {total_statements} was not applied "
             f"({run_error or run_error_code or 'failed'})"
@@ -242,7 +247,12 @@ def summarize_write_run(
                 f"undo them from run {run_id}"
             )
         return WriteToolResult(
-            "blocked", run_id, affected_rows=total, message=message, steps=results
+            "blocked",
+            run_id,
+            affected_rows=total,
+            message=message,
+            steps=results,
+            error_code=run_error_code,
         )
     if run_status == "waiting_approval":
         approval_id = next((r.suspend_ref for r in rows if r.suspend_kind == "approval"), None)
@@ -466,6 +476,7 @@ async def dispatch_tool_call(
             affected_rows=write_result.affected_rows,
             message=write_result.message or (", ".join(write_result.reasons) or None),
             steps=write_result.steps,
+            error_code=write_result.error_code,
         )
     except ToolCallError as exc:
         error_status: Literal["blocked", "error"] = (
