@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -214,6 +215,7 @@ class TestCallResponse(BaseModel):
     affected_rows: int | None = None
     message: str | None = None
     error_code: str | None = None
+    steps: list[dict[str, Any]] | None = None
     duration_ms: int = 0
 
 
@@ -747,6 +749,7 @@ async def test_call_mcp_endpoint_route(
         affected_rows=outcome.affected_rows,
         message=outcome.message,
         error_code=outcome.error_code,
+        steps=[dataclasses.asdict(s) for s in outcome.steps] or None,
         duration_ms=duration_ms,
     )
 

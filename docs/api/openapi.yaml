@@ -3734,6 +3734,21 @@
             "title": "Status",
             "type": "string"
           },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
           "truncated": {
             "anyOf": [
               {
