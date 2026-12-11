@@ -319,7 +319,7 @@ async def _call_llm(
     request = GenerateRequest(
         model="",
         messages=[Message(role="user", content=[TextPart(text=prompt)])],
-        max_output_tokens=4_000,
+        max_output_tokens=16_000,
         response_schema=RESPONSE_SCHEMA,
         context=CallContext(tenant_id=tenant_id, purpose=purpose),
     )

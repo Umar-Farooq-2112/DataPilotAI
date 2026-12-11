@@ -109,3 +109,19 @@ def test_write_status_tool_takes_a_run_id() -> None:
     tool = build_write_status_tool()
     assert tool.name == "get_write_status"
     assert "run_id" in tool.params_schema["properties"]
+
+
+def test_mixed_case_table_names_give_valid_snake_case_tool_names() -> None:
+    """Found live creating an endpoint over AdventureWorks (`Department`, `SalesOrderHeader`): the
+    raw table name made `get_Department`, which fails `ToolSpec`'s name pattern and 500'd the
+    whole endpoint creation."""
+    table = TableSnapshot(
+        schema_name="HumanResources",
+        name="EmployeeDepartmentHistory",
+        kind="table",
+        columns=(_column("BusinessEntityID", "integer"), _column("ShiftID", "integer")),
+        primary_key=PrimaryKeySnapshot(name="pk", columns=("BusinessEntityID",)),
+    )
+    names = {t.spec.name for t in generate_tools_for_table(table, knowledge_map=None)}
+    assert "get_employee_department_history" in names
+    assert all(n == n.lower() for n in names)

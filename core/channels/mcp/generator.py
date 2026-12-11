@@ -7,6 +7,7 @@ fetch the schema snapshot and knowledge map through `core/db_gateway`/`core/anal
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import cast
 
@@ -105,6 +106,15 @@ def _filter_columns(table: TableSnapshot) -> tuple[str, ...]:
     return tuple(dict.fromkeys(candidates))[:MAX_FILTER_COLUMNS]
 
 
+def _snake_case(name: str) -> str:
+    """`SalesOrderHeader` -> `sales_order_header`: tool names must match `^[a-z][a-z0-9_]{0,63}$`
+    and a mixed-case table (AdventureWorks) otherwise produced an invalid name that crashed endpoint
+    creation. Capped so `search_` + the name still fits the 64-character limit."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name)
+    cleaned = re.sub(r"[^a-z0-9]+", "_", spaced.lower()).strip("_")
+    return (cleaned or "table")[:56]
+
+
 def generate_tools_for_table(
     table: TableSnapshot, *, knowledge_map: KnowledgeMap | None
 ) -> list[GeneratedTool]:
@@ -114,7 +124,7 @@ def generate_tools_for_table(
         return tools
     table_name = table.qualified_name
     table_sql = quote_qualified_name(table_name)
-    short_name = table.name
+    short_name = _snake_case(table.name)
 
     pk_columns = table.primary_key.columns if table.primary_key else ()
     if pk_columns:
