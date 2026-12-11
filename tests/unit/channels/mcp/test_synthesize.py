@@ -51,6 +51,16 @@ def _orders_table() -> TableSnapshot:
     )
 
 
+def _lines_table() -> TableSnapshot:
+    return TableSnapshot(
+        schema_name="public",
+        name="order_lines",
+        kind="table",
+        columns=(_column("line_id", "integer"), _column("order_id", "integer"), _column("qty")),
+        primary_key=PrimaryKeySnapshot(name="pk_lines", columns=("line_id",)),
+    )
+
+
 def _secret_table() -> TableSnapshot:
     """A table that exists in the connection's real schema but outside whatever scope a test
     gives `synthesize_tools` - used to prove a candidate naming it is rejected, never granted."""
@@ -64,7 +74,8 @@ def _secret_table() -> TableSnapshot:
 
 
 def _snapshot() -> SchemaSnapshot:
-    return SchemaSnapshot(schemas=("public",), tables=(_orders_table(), _secret_table()))
+    tables = (_orders_table(), _lines_table(), _secret_table())
+    return SchemaSnapshot(schemas=("public",), tables=tables)
 
 
 class _FakeSnapshotRow:
@@ -155,6 +166,7 @@ GOOD_TOOL = {
     ),
     "write_policy": "always",
     "action": "add",
+    "steps": "",
 }
 
 
@@ -382,3 +394,78 @@ def test_candidate_tool_parses_params_schema_from_a_json_string() -> None:
 def test_candidate_tool_defaults_an_empty_or_malformed_params_schema_string_to_empty() -> None:
     assert _candidate_tool(params_schema="").params_schema == {}
     assert _candidate_tool(params_schema="not json").params_schema == {}
+
+
+def _multi_tool(child_ref_column: str = "order_id") -> dict[str, Any]:
+    steps = [
+        {"sql": "INSERT INTO public.orders (status) VALUES (:status)", "refs": {}},
+        {
+            "sql": "INSERT INTO public.order_lines (order_id, qty) VALUES (:oid, :qty)",
+            "refs": {"oid": {"step": 1, "column": child_ref_column}},
+        },
+    ]
+    return {
+        "name": "place_order",
+        "description": "Creates an order and its first line.",
+        "kind": "write",
+        "sql": "",
+        "tables": ["public.orders", "public.order_lines"],
+        "params_schema": json.dumps(
+            {
+                "type": "object",
+                "properties": {"status": {"type": "string"}, "qty": {"type": "string"}},
+                "required": ["status", "qty"],
+            }
+        ),
+        "write_policy": "always",
+        "action": "add",
+        "steps": json.dumps(steps),
+    }
+
+
+async def _run_multi(tool: dict[str, Any], *, queued: int = 1) -> Any:
+    handle = use_fake_gateway()
+    for _ in range(queued):
+        handle.fake.queue_generate(_generate_response({"tools": [tool]}))
+    result = await synthesize.synthesize_tools(
+        _session(),
+        handle.gateway,
+        connection=_connection(),
+        prompt="place an order with a line",
+        tenant_id="ten_1",
+        tables=None,
+        existing_endpoint=None,
+    )
+    return result, handle
+
+
+async def test_multi_statement_candidate_becomes_tool_with_steps_and_effects() -> None:
+    result, handle = await _run_multi(_multi_tool())
+
+    assert result.failed == []
+    spec = result.tools[0].spec
+    assert len(spec.steps) == 2
+    assert spec.steps[1].refs["oid"].column == "order_id"
+    assert spec.effects is not None
+    assert spec.effects.multi_statement and spec.effects.kinds == ("insert",)
+    assert spec.tables == ("public.order_lines", "public.orders")
+    assert len(handle.fake.call_log) == 1
+
+
+async def test_candidate_with_bad_ref_lands_in_failed_with_statement_number() -> None:
+    result, _ = await _run_multi(_multi_tool(child_ref_column="status"), queued=10)
+
+    assert result.tools == []
+    assert "invalid_step_reference" in result.failed[0].error
+    assert "statement 2" in result.failed[0].error
+
+
+def test_response_schema_requires_steps_and_candidate_parses_it() -> None:
+    item = synthesize.RESPONSE_SCHEMA["properties"]["tools"]["items"]
+    assert item["properties"]["steps"] == {"type": "string"}
+    assert "steps" in item["required"]
+    parse = synthesize.CandidateTool.model_validate
+    assert parse({"name": "t", "steps": "not json"}).steps == []
+    assert parse({"name": "t", "steps": ""}).steps == []
+    one = json.dumps([{"sql": "DELETE FROM a WHERE id = :id"}])
+    assert parse({"name": "t", "steps": one}).steps[0].sql.startswith("DELETE")
