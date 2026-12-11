@@ -69,7 +69,7 @@ A shared async session factory lives in `core/common/db.py` (the only place that
 
 **R9 Sample databases.** `make seed` downloads (into `.cache/`, git-ignored) and loads **Pagila** and
 **Chinook** into `sample-db` as separate databases, then creates roles `dp_reader` (SELECT only) and
-`dp_writer` (SELECT, INSERT, UPDATE; no DELETE, no DDL) on each, with passwords from `.env`.
+`dp_writer` (SELECT, INSERT, UPDATE, DELETE and sequence USAGE; no TRUNCATE, no DDL; see SPEC-022 R12) on each, with passwords from `.env`.
 `make seed-large` additionally loads the 3-month Postgres Pro airlines demo. Sources and licenses are
 listed in `docs/testing/test-databases.md`; scripts verify checksums where the source provides them.
 
@@ -80,7 +80,7 @@ listed in `docs/testing/test-databases.md`; scripts verify checksums where the s
 Unit tests: settings validation (missing required variable fails with the variable's name), JSON
 log format and context fields, request-id middleware, error envelope. Integration tests: `/readyz`
 with dependencies up and with each stopped; worker heartbeat and graceful shutdown; migration up/down;
-seed roles (`dp_reader` cannot INSERT; `dp_writer` can UPDATE; neither can DELETE or CREATE TABLE).
+seed roles (`dp_reader` cannot INSERT; `dp_writer` can UPDATE; `dp_writer` can DELETE; neither can CREATE TABLE).
 One Playwright smoke test for the web page.
 
 **R12 CI.** `.github/workflows/ci.yml`, on pull requests and pushes to `main`, runs jobs: lint
@@ -138,7 +138,7 @@ command list if any name changed.
 5. **Given** an empty platform database, **when** I run `make migrate` twice, **then** both succeed and
    `alembic downgrade base` followed by `upgrade head` also succeeds.
 6. **Given** `make seed` has run, **then** `dp_reader` can SELECT but not INSERT on Pagila and Chinook;
-   `dp_writer` can UPDATE but cannot DELETE or CREATE TABLE.
+   `dp_writer` can UPDATE and DELETE but cannot CREATE TABLE.
 7. **Given** the stack is up, **when** I open `http://localhost:3000`, **then** it shows "API: ready".
 8. **Given** a request with no `X-Request-Id`, **then** the response includes one, and the same id
    appears in the log line for that request.

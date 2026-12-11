@@ -47,7 +47,7 @@ def test_dp_reader_can_select_but_not_insert(sample_db: PostgresContainer) -> No
             conn.execute("INSERT INTO widgets (name) VALUES ('x')")
 
 
-def test_dp_writer_can_update_but_not_delete_or_create_table(sample_db: PostgresContainer) -> None:
+def test_dp_writer_can_update_but_not_create_table(sample_db: PostgresContainer) -> None:
     dsn = sample_db.get_connection_url().replace("postgresql+psycopg2", "postgresql")
     with psycopg.connect(dsn, autocommit=True) as admin:
         admin.execute("INSERT INTO widgets (name) VALUES ('seed')")
@@ -55,6 +55,12 @@ def test_dp_writer_can_update_but_not_delete_or_create_table(sample_db: Postgres
     with _connect_as(sample_db, "dp_writer", WRITER_PASSWORD) as conn:
         conn.execute("UPDATE widgets SET name = 'updated' WHERE name = 'seed'")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            conn.execute("DELETE FROM widgets")
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("CREATE TABLE should_fail (id serial)")
+
+
+def test_dp_writer_can_insert_into_a_serial_table_and_delete(sample_db: PostgresContainer) -> None:
+    with _connect_as(sample_db, "dp_writer", WRITER_PASSWORD) as conn:
+        conn.execute("INSERT INTO widgets (name) VALUES ('x')")
+        conn.execute("DELETE FROM widgets WHERE name = 'x'")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("TRUNCATE widgets")

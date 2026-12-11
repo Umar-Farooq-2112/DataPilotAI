@@ -441,6 +441,8 @@ async def test_write_login_checks_warn_on_delete(
         assert no_delete.ok is True
         assert no_delete.is_warning is True
         assert "orders" in no_delete.detail
+        assert "blocked anyway" not in no_delete.detail
+        assert "used by delete tools" in no_delete.detail
     finally:
         admin2 = await _admin_connection(db_env)
         async with admin2.cursor() as cur:
