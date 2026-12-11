@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.common.secrets import SecretsStore
 from core.common.tenancy import tenant_select
+from core.connectors.base import quote_ident, quote_qualified_name
 from core.connectors.models import Connection
 from core.db_gateway import gateway as db_gateway
 from core.db_gateway.models import UndoLogEntry
@@ -65,7 +66,7 @@ async def get_undo_plan(session: AsyncSession, step_id: str) -> UndoPlan:
 
 def _set_clause(columns: list[str], pk_columns: set[str]) -> str:
     assignable = [c for c in columns if c not in pk_columns]
-    return ", ".join(f"{col} = b.{col}" for col in assignable)
+    return ", ".join(f"{quote_ident(col)} = b.{quote_ident(col)}" for col in assignable)
 
 
 def _row_matches_clause(columns: list[str], alias: str = "a") -> str:
@@ -73,7 +74,9 @@ def _row_matches_clause(columns: list[str], alias: str = "a") -> str:
     `jsonb_populate_record`-decoded record): `IS NOT DISTINCT FROM`, not `=`, so two NULLs count
     as matching (plain `=` would make NULL vs. NULL non-matching and falsely report a
     conflict)."""
-    return " AND ".join(f"t.{col} IS NOT DISTINCT FROM {alias}.{col}" for col in columns)
+    return " AND ".join(
+        f"t.{quote_ident(col)} IS NOT DISTINCT FROM {alias}.{quote_ident(col)}" for col in columns
+    )
 
 
 async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
@@ -97,12 +100,13 @@ async def _undo_update(conn: Any, entry: UndoLogEntry) -> bool:
     set_clause = _set_clause(columns, pk_columns)
     if not set_clause:
         return False
-    where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    where_pk = " AND ".join(f"t.{quote_ident(col)} = %(pk_{col})s" for col in entry.primary_key)
     match_clause = _row_matches_clause(columns)
+    table = quote_qualified_name(entry.table_name)
     sql = (
-        f"UPDATE {entry.table_name} AS t SET {set_clause} "  # noqa: S608 - table/cols from our own schema snapshot, not user input
-        f"FROM jsonb_populate_record(NULL::{entry.table_name}, %(before)s::jsonb) AS b, "
-        f"jsonb_populate_record(NULL::{entry.table_name}, %(after)s::jsonb) AS a "
+        f"UPDATE {table} AS t SET {set_clause} "  # noqa: S608 - table/cols from our own schema snapshot, not user input
+        f"FROM jsonb_populate_record(NULL::{table}, %(before)s::jsonb) AS b, "
+        f"jsonb_populate_record(NULL::{table}, %(after)s::jsonb) AS a "
         f"WHERE {where_pk} AND {match_clause}"
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}
@@ -121,11 +125,12 @@ async def _undo_insert(conn: Any, entry: UndoLogEntry) -> tuple[bool, str | None
     same reason - a raw `to_jsonb(t) = %(after)s::jsonb` compare never matches a row with a
     numeric/date/UUID column (see `_undo_update`'s docstring)."""
     assert entry.after is not None
-    where_pk = " AND ".join(f"t.{col} = %(pk_{col})s" for col in entry.primary_key)
+    where_pk = " AND ".join(f"t.{quote_ident(col)} = %(pk_{col})s" for col in entry.primary_key)
     match_clause = _row_matches_clause(list(entry.after.keys()))
+    table = quote_qualified_name(entry.table_name)
     sql = (
-        f"DELETE FROM {entry.table_name} AS t "  # noqa: S608
-        f"USING jsonb_populate_record(NULL::{entry.table_name}, %(after)s::jsonb) AS a "
+        f"DELETE FROM {table} AS t "  # noqa: S608
+        f"USING jsonb_populate_record(NULL::{table}, %(after)s::jsonb) AS a "
         f"WHERE {where_pk} AND {match_clause}"
     )
     params: dict[str, Any] = {f"pk_{k}": v for k, v in entry.primary_key.items()}

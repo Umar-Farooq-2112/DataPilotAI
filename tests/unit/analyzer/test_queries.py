@@ -12,7 +12,7 @@ def test_small_table_is_not_sampled() -> None:
     plan = plan_table_sampling("public.orders", estimated_rows=5_000, settings=settings)
     assert not plan.needs_sampling
     assert not plan.approximate
-    assert plan.source_sql == "public.orders"
+    assert plan.source_sql == '"public"."orders"'
 
 
 def test_large_table_is_sampled_with_bounded_percent() -> None:
@@ -45,7 +45,7 @@ def test_select_from_builds_expected_clauses() -> None:
         params={"since": "2020-01-01"},
     )
     assert built.sql == (
-        "SELECT status, count(*) AS n FROM public.orders WHERE created_at > :since "
+        'SELECT status, count(*) AS n FROM "public"."orders" WHERE created_at > :since '
         "GROUP BY status ORDER BY n DESC LIMIT 10"
     )
     assert built.params == {"since": "2020-01-01"}

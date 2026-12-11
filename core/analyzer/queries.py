@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from core.common.settings import Settings
-from core.connectors.base import ResultSet
+from core.connectors.base import ResultSet, quote_qualified_name
 
 
 @runtime_checkable
@@ -64,20 +64,22 @@ class TableSamplingPlan:
     def source_sql(self) -> str:
         """The FROM-clause fragment: the bare table, or the table with `TABLESAMPLE BERNOULLI(p)`
         appended, when it needs sampling."""
+        quoted = quote_qualified_name(self.table)
         if not self.needs_sampling:
-            return self.table
+            return quoted
         # `%.6g` avoids an overlong float literal while keeping enough precision that p stays
         # within [0, 100] and proportional to sample_rows/estimated_rows.
-        return f"{self.table} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
+        return f"{quoted} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
 
     def aliased_source_sql(self, alias: str) -> str:
         """Like `source_sql`, but with a table alias - needed by any FROM clause that joins this
         plan's table against another (R6's overlap check). Postgres requires the alias *before*
         `TABLESAMPLE`, not after (`table AS alias TABLESAMPLE method(args)`), so this cannot be
         built by appending the alias to `source_sql`'s own string."""
+        quoted = quote_qualified_name(self.table)
         if not self.needs_sampling:
-            return f"{self.table} AS {alias}"
-        return f"{self.table} AS {alias} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
+            return f"{quoted} AS {alias}"
+        return f"{quoted} AS {alias} TABLESAMPLE BERNOULLI({self.sample_percent:.6g})"
 
 
 def plan_table_sampling(

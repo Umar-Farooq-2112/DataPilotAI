@@ -127,6 +127,101 @@ async def create_connection(
     return connection
 
 
+@dataclass(frozen=True)
+class UpdateConnectionInput:
+    """Every field is optional: only the ones given are changed (PATCH semantics), so renewing an
+    expired password doesn't require resending the host, port or every other field too."""
+
+    name: str | None = None
+    host: str | None = None
+    port: int | None = None
+    database: str | None = None
+    ssl_mode: str | None = None
+    read_user: str | None = None
+    read_password: str | None = None
+    write_user: str | None = None
+    write_password: str | None = None
+    ssl_root_cert: str | None = None
+    remove_write_login: bool = False
+
+
+async def update_connection(
+    session: AsyncSession,
+    secrets: SecretsStore,
+    connection_id: str,
+    data: UpdateConnectionInput,
+    *,
+    actor: str,
+) -> Connection:
+    connection = await get_connection(session, connection_id)
+    changed_fields: list[str] = []
+
+    for field, value in (
+        ("name", data.name),
+        ("host", data.host),
+        ("port", data.port),
+        ("database", data.database),
+        ("ssl_mode", data.ssl_mode),
+    ):
+        if value is not None:
+            setattr(connection, field, value)
+            changed_fields.append(field)
+
+    if data.read_user is not None or data.read_password is not None:
+        current_user, current_password = _decode_login(
+            (await _get_login_secret(secrets, connection.read_secret_ref, kind="read")).reveal()
+        )
+        username = data.read_user if data.read_user is not None else current_user
+        password = data.read_password if data.read_password is not None else current_password
+        await secrets.put(connection.read_secret_ref, _encode_login(username, password))
+        changed_fields.append("read_login")
+
+    if data.remove_write_login:
+        if connection.write_secret_ref is not None:
+            await secrets.delete(connection.write_secret_ref)
+            connection.write_secret_ref = None
+            changed_fields.append("write_login")
+    elif data.write_user is not None or data.write_password is not None:
+        current_user, current_password = "", ""
+        if connection.write_secret_ref is not None:
+            current_user, current_password = _decode_login(
+                (
+                    await _get_login_secret(secrets, connection.write_secret_ref, kind="write")
+                ).reveal()
+            )
+        else:
+            connection.write_secret_ref = _secret_ref(connection.id, "write")
+        username = data.write_user if data.write_user is not None else current_user
+        password = data.write_password if data.write_password is not None else current_password
+        await secrets.put(connection.write_secret_ref, _encode_login(username, password))
+        changed_fields.append("write_login")
+
+    if data.ssl_root_cert is not None:
+        cert_ref = _secret_ref(connection.id, "ssl_root_cert")
+        if data.ssl_root_cert == "":
+            if await secrets.exists(cert_ref):
+                await secrets.delete(cert_ref)
+        else:
+            await secrets.put(cert_ref, data.ssl_root_cert)
+        changed_fields.append("ssl_root_cert")
+
+    if changed_fields:
+        # Any edit invalidates the last test result (R4/R9): a changed host, credential or port
+        # must be re-tested before the connection can be trusted again.
+        connection.status = "untested"
+        connection.last_error = None
+        await session.flush()
+        await record_audit(
+            session,
+            actor=actor,
+            action="connection.update",
+            subject_type="connection",
+            subject_id=connection_id,
+            details={"fields": changed_fields},  # never the values themselves (R10)
+        )
+    return connection
+
+
 async def list_connections(session: AsyncSession) -> list[Connection]:
     result = await session.execute(tenant_select(Connection).order_by(Connection.name))
     return list(result.scalars().all())

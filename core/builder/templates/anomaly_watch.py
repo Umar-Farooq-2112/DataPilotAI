@@ -21,6 +21,7 @@ from core.builder.spec_helpers import (
     transform_node,
     workflow_def,
 )
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "anomaly_watch"
 DEFAULT_THRESHOLD_PCT = 30.0
@@ -45,7 +46,7 @@ class AnomalyWatchTemplate:
             f"AND {ts} < date_trunc('day', now())) AS yesterday, "
             f"count(*) FILTER (WHERE {ts} >= date_trunc('day', now()) - interval '8 days' "
             f"AND {ts} < date_trunc('day', now()) - interval '1 day') / 7.0 AS trailing_avg "
-            f"FROM {match.table}"
+            f"FROM {quote_qualified_name(match.table)}"
         )
         result = await executor.run_select(sql, {}, max_rows=1, timeout_s=15)
         row = result.rows[0] if result.rows else [0, 0]
@@ -69,7 +70,7 @@ class AnomalyWatchTemplate:
             f"AND {ts_q} < date_trunc('day', now())) AS yesterday, "
             f"count(*) FILTER (WHERE {ts_q} >= date_trunc('day', now()) - interval '8 days' "
             f"AND {ts_q} < date_trunc('day', now()) - interval '1 day') / 7.0 AS trailing_avg "
-            f"FROM {table}",
+            f"FROM {quote_qualified_name(table)}",
             max_rows=1,
         )
         transform = transform_node(

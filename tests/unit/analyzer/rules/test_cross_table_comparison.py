@@ -47,10 +47,49 @@ def _table(name: str, column_names: tuple[str, ...] = ()) -> TableSnapshot:
 
 def test_same_table_pair_proposes_both_directions() -> None:
     profile = _profile("public.payments", [_col("amount"), _col("fee")], money=["amount", "fee"])
-    candidates = miners.candidates_same_table_comparison(profile)
+    table = _table("payments", ("amount", "fee"))
+    candidates = miners.candidates_same_table_comparison(table, profile)
     pairs = {(c.left_column, c.op, c.right_column) for c in candidates}
     assert ("amount", "<=", "fee") in pairs
     assert ("fee", "<=", "amount") in pairs
+
+
+def test_same_table_pair_excludes_bare_time_column() -> None:
+    """A real bug found end to end against AdventureWorks: `classify_column` lumps `time`,
+    `date` and `timestamp` all under the "date" kind, but a bare `time` (time-of-day, no date
+    part) has no `<=` operator against a `timestamp` column in Postgres. Pairing them crashed
+    the whole rules step with `operator does not exist: time without time zone <= timestamp
+    without time zone` instead of just skipping this one incomparable pair."""
+    from core.connectors.base import ColumnSnapshot
+
+    profile = _profile(
+        "public.shifts",
+        [_col("start_time", kind="date"), _col("modified_at", kind="date")],
+        money=[],
+    )
+    columns = (
+        ColumnSnapshot(
+            name="start_time",
+            data_type="time without time zone",
+            nullable=True,
+            has_default=False,
+            is_identity=False,
+            is_generated=False,
+        ),
+        ColumnSnapshot(
+            name="modified_at",
+            data_type="timestamp without time zone",
+            nullable=True,
+            has_default=False,
+            is_identity=False,
+            is_generated=False,
+        ),
+    )
+    table = TableSnapshot(schema_name="public", name="shifts", kind="table", columns=columns)
+
+    candidates = miners.candidates_same_table_comparison(table, profile)
+
+    assert candidates == []
 
 
 def test_direct_relationship_proposes_one_hop_join() -> None:
@@ -107,7 +146,8 @@ def test_sibling_tables_share_parent_join_directly() -> None:
     )
     joins = [c.join_sql or "" for c in candidates]
     assert any(
-        "public.shipments" in j and "public.payments" in j and "orders" not in j for j in joins
+        '"public"."shipments"' in j and '"public"."payments"' in j and "orders" not in j
+        for j in joins
     )
 
 

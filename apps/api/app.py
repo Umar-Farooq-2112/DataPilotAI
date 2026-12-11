@@ -25,6 +25,7 @@ from apps.api.routes import (
     notification_channels,
     notifications,
     practice,
+    projects,
     runs,
     suggestions,
     system,
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router)
     app.include_router(auth.router)
     app.include_router(connections.router)
+    app.include_router(projects.router)
     app.include_router(llm.router)
     app.include_router(workflows.router)
     app.include_router(agents.router)

@@ -27,6 +27,7 @@ from core.builder.spec_helpers import (
     schedule_trigger,
     workflow_def,
 )
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "rule_violation_watch"
 
@@ -36,7 +37,7 @@ _OP_SQL = {"<=": "<=", "<": "<", ">=": ">=", ">": ">", "==": "="}
 def _violation_query(rule: RuleInfo) -> tuple[str, dict[str, Any]] | None:
     """Builds the count-of-violations `SELECT`, always with bound parameters (CLAUDE.md: "use
     bound parameters only")."""
-    table = rule.table
+    table = quote_qualified_name(rule.table)
     if rule.type == "not_null":
         column = quote_ident(rule.columns[0])
         where = f"{column} IS NULL"
@@ -122,7 +123,11 @@ class RuleViolationWatchTemplate:
         count_read = db_read_node("count", sql, params=params, max_rows=1)
         check = condition_node("check", "count.rows[0].n > 0")
         select_list = ", ".join(quote_ident(c) for c in match.extra["non_pii_columns"][:10])
-        samples = db_read_node("samples", f"SELECT {select_list} FROM {table} LIMIT 5", max_rows=5)
+        samples = db_read_node(
+            "samples",
+            f"SELECT {select_list} FROM {quote_qualified_name(table)} LIMIT 5",
+            max_rows=5,
+        )
         explain = ai_step_node(
             "explain",
             f"Summarize this data-quality rule violation on {table} ({rule.type} on "

@@ -25,6 +25,7 @@ import {
   Input,
   PageHeader,
   Select,
+  StatusRow,
   Textarea,
 } from "@/src/components/ui";
 import {
@@ -46,6 +47,50 @@ interface TableOption {
 type Step = "connection" | "tables" | "prompt" | "draftReview" | "options" | "review";
 
 const STEPS: Step[] = ["connection", "tables", "prompt", "options", "review"];
+
+// Drafting (especially across several tables) can take anywhere from several seconds to a few
+// minutes - there's no real progress feed from the backend (it's one request, not a run with
+// steps), so this is a simulated checklist: it advances on a timer and holds on the last stage
+// until the request actually resolves, rather than claiming false precision.
+const DRAFT_STAGES = [
+  "Reading the connection's schema",
+  "Drafting CRUD tools for each table",
+  "Validating generated SQL against your schema",
+  "Finishing up",
+];
+
+function DraftingStatus() {
+  const [stageIndex, setStageIndex] = useState(0);
+  const [elapsedS, setElapsedS] = useState(0);
+
+  useEffect(() => {
+    const stageTimer = setInterval(() => {
+      setStageIndex((i) => Math.min(i + 1, DRAFT_STAGES.length - 1));
+    }, 4000);
+    const clock = setInterval(() => setElapsedS((s) => s + 1), 1000);
+    return () => {
+      clearInterval(stageTimer);
+      clearInterval(clock);
+    };
+  }, []);
+
+  return (
+    <Card className="space-y-1 bg-surface-muted">
+      {DRAFT_STAGES.map((label, i) => (
+        <StatusRow
+          key={label}
+          label={label}
+          tone={i < stageIndex ? "done" : i === stageIndex ? "live" : "pending"}
+          trailing={i < stageIndex ? "Done" : i === stageIndex ? `${elapsedS}s` : ""}
+        />
+      ))}
+      <p className="pt-1 text-xs text-muted-foreground">
+        This can take a few minutes for several tables - the page will move on automatically when
+        it's done. Nothing is created yet; you'll review every drafted tool first.
+      </p>
+    </Card>
+  );
+}
 
 function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -404,7 +449,9 @@ export function McpEndpointCreateWizard() {
               placeholder="e.g. a tool that finds overdue orders and one that marks an order shipped"
             />
           </FormField>
-          {analysisGate ? (
+          {drafting ? (
+            <DraftingStatus />
+          ) : analysisGate ? (
             <AnalysisGateNotice code={analysisGate} connectionId={connectionId} />
           ) : draftError ? (
             <p role="alert" className="text-sm text-danger">
@@ -412,14 +459,14 @@ export function McpEndpointCreateWizard() {
             </p>
           ) : null}
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setStep("tables")}>
+            <Button variant="secondary" disabled={drafting} onClick={() => setStep("tables")}>
               Back
             </Button>
-            <Button variant="secondary" onClick={() => setStep("options")}>
+            <Button variant="secondary" disabled={drafting} onClick={() => setStep("options")}>
               Skip - use selected tables only
             </Button>
-            <Button disabled={!prompt.trim() || drafting} onClick={handleDraft}>
-              {drafting ? "Drafting tools..." : "Draft tools with AI"}
+            <Button disabled={!prompt.trim() || drafting} loading={drafting} onClick={handleDraft}>
+              Draft tools with AI
             </Button>
           </div>
         </Card>

@@ -51,6 +51,23 @@ class ConnectionCreateRequest(BaseModel):
     ssl_root_cert: str | None = None
 
 
+class ConnectionUpdateRequest(BaseModel):
+    """PATCH semantics: every field is optional, and only the ones given are changed - so a
+    renewed password can be sent on its own without resending the host, port or anything else."""
+
+    name: str | None = None
+    host: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    database: str | None = None
+    ssl_mode: SslMode | None = None
+    read_user: str | None = None
+    read_password: str | None = None
+    write_user: str | None = None
+    write_password: str | None = None
+    ssl_root_cert: str | None = None
+    remove_write_login: bool = False
+
+
 class ConnectionOut(BaseModel):
     id: str
     project_id: str
@@ -192,6 +209,31 @@ async def list_connections_route(session: SessionDep) -> list[ConnectionOut]:
 @router.get("/{connection_id}", response_model=ConnectionOut)
 async def get_connection_route(connection_id: str, session: SessionDep) -> ConnectionOut:
     connection = await _get_connection_or_404(session, connection_id)
+    return ConnectionOut.from_model(connection)
+
+
+@router.patch("/{connection_id}", response_model=ConnectionOut)
+async def update_connection_route(
+    connection_id: str, body: ConnectionUpdateRequest, session: SessionDep
+) -> ConnectionOut:
+    secrets = get_secrets_store()
+    await _get_connection_or_404(session, connection_id)
+    data = gateway.UpdateConnectionInput(
+        name=body.name,
+        host=body.host,
+        port=body.port,
+        database=body.database,
+        ssl_mode=body.ssl_mode,
+        read_user=body.read_user,
+        read_password=body.read_password,
+        write_user=body.write_user,
+        write_password=body.write_password,
+        ssl_root_cert=body.ssl_root_cert,
+        remove_write_login=body.remove_write_login,
+    )
+    connection = await gateway.update_connection(
+        session, secrets, connection_id, data, actor=DEFAULT_ACTOR
+    )
     return ConnectionOut.from_model(connection)
 
 

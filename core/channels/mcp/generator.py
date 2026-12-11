@@ -16,7 +16,7 @@ from core.channels.mcp.tool_spec import (
     ToolSpec,
     is_secret_column_name,
 )
-from core.connectors.base import ColumnSnapshot, TableSnapshot
+from core.connectors.base import ColumnSnapshot, TableSnapshot, quote_qualified_name
 
 TEXT_TYPES = frozenset({"text", "character varying", "varchar", "character", "char", "bpchar"})
 MAX_FILTER_COLUMNS = 5
@@ -113,6 +113,7 @@ def generate_tools_for_table(
     if not columns:
         return tools
     table_name = table.qualified_name
+    table_sql = quote_qualified_name(table_name)
     short_name = table.name
 
     pk_columns = table.primary_key.columns if table.primary_key else ()
@@ -129,7 +130,7 @@ def generate_tools_for_table(
                     description=f"Gets one {_table_description(table_name, knowledge_map)} row "
                     f"by primary key.",
                     kind="read",
-                    sql=f"SELECT {select_cols} FROM {table_name} WHERE {where}",
+                    sql=f"SELECT {select_cols} FROM {table_sql} WHERE {where}",
                     params_schema=params_schema,
                     tables=(table_name,),
                     max_rows=1,
@@ -156,7 +157,7 @@ def generate_tools_for_table(
         f'OR "{c}" = CAST(:{c} AS {columns_by_name[c].data_type}))'
         for c in filter_columns
     )
-    list_sql = f"SELECT {select_cols} FROM {table_name}"
+    list_sql = f"SELECT {select_cols} FROM {table_sql}"
     if list_where:
         list_sql += f" WHERE {list_where}"
     list_sql += f" ORDER BY {order_by} LIMIT :limit"
@@ -186,7 +187,7 @@ def generate_tools_for_table(
     if text_columns:
         search_where = " OR ".join(f'"{c}" ILIKE :pattern' for c in text_columns)
         search_sql = (
-            f"SELECT {select_cols} FROM {table_name} WHERE {search_where} "
+            f"SELECT {select_cols} FROM {table_sql} WHERE {search_where} "
             f"ORDER BY {order_by} LIMIT :limit"
         )
         tools.append(

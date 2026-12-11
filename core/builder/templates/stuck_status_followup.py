@@ -23,6 +23,7 @@ from core.builder.spec_helpers import (
     workflow_def,
 )
 from core.builder.status_heuristics import explicit_followup_value, non_terminal_values
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "stuck_status_followup"
 DEFAULT_DAYS = 7
@@ -75,11 +76,12 @@ class StuckStatusFollowupTemplate:
         params = {f"v{i}": v for i, v in enumerate(non_terminal)}
         in_list = ", ".join(f":{k}" for k in params)
         params["days"] = DEFAULT_DAYS
+        table_sql = quote_qualified_name(match.table)
         count_sql = (
-            f"SELECT count(*) AS n FROM {match.table} WHERE {status_col} IN ({in_list}) "
+            f"SELECT count(*) AS n FROM {table_sql} WHERE {status_col} IN ({in_list}) "
             f"AND {ts} < now() - (:days || ' days')::interval"
         )
-        total_sql = f"SELECT count(*) AS n FROM {match.table}"
+        total_sql = f"SELECT count(*) AS n FROM {table_sql}"
         count_result = await executor.run_select(count_sql, params, max_rows=1, timeout_s=15)
         total_result = await executor.run_select(total_sql, {}, max_rows=1, timeout_s=15)
         stuck = int(count_result.rows[0][0]) if count_result.rows else 0
@@ -88,6 +90,7 @@ class StuckStatusFollowupTemplate:
 
     def generate(self, match: Match, evidence: dict[str, Any]) -> dict[str, Any]:
         table = match.table
+        table_sql = quote_qualified_name(table)
         ts = match.extra["timestamp_column"]
         status_column = match.extra["status_column"]
         non_terminal = match.extra["non_terminal"]
@@ -106,7 +109,7 @@ class StuckStatusFollowupTemplate:
         select_list = ", ".join(quote_ident(c) for c in select_columns)
         find = db_read_node(
             "find",
-            f"SELECT {select_list} FROM {table} WHERE {status_q} IN ({in_list}) "
+            f"SELECT {select_list} FROM {table_sql} WHERE {status_q} IN ({in_list}) "
             f"AND {ts_q} < now() - (:days || ' days')::interval",
             params=params,
         )
@@ -127,7 +130,7 @@ class StuckStatusFollowupTemplate:
         if followup is not None:
             update = db_write_node(
                 "update_status",
-                f"UPDATE {table} SET {status_q} = :new_status WHERE {quote_ident(pk)} = :pk",
+                f"UPDATE {table_sql} SET {status_q} = :new_status WHERE {quote_ident(pk)} = :pk",
                 params={"new_status": followup, "pk": {"path": f"loop.item.{pk}"}},
                 approval="always",
             )

@@ -4,6 +4,7 @@ computation are pure (unit-tested without a database)."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -138,14 +139,26 @@ def parse_series(result: ResultSet) -> list[SeriesPoint]:
     return points
 
 
+def _finite_or_zero(value: Any) -> float:
+    """`SUM`/`AVG` over a `double precision` column that itself stores `Infinity`/`NaN` returns
+    that same non-finite value - psycopg's `Jsonb` writer then emits the non-standard JSON
+    literal `Infinity`, which `steps.output`'s strict `jsonb` column rejects
+    (`InvalidTextRepresentation`), crashing the worker outside this step's own error handling
+    (the same class of bug `core/analyzer/profiling.py`'s `_finite_or_none` fixed for `mean`/
+    `stddev`, found live on Lahman's `Fielding.ZR`; `kb_trends` builds the same kind of
+    aggregate and had no equivalent guard)."""
+    f = float(value or 0)
+    return f if math.isfinite(f) else 0.0
+
+
 def parse_money_series(result: ResultSet) -> tuple[list[SeriesPoint], list[SeriesPoint]]:
     names = [c.name for c in result.columns]
     sums, avgs = [], []
     for row in result.rows:
         row_dict = dict(zip(names, row, strict=True))
         period = str(row_dict["period"])
-        sums.append(SeriesPoint(period=period, value=float(row_dict["total"] or 0)))
-        avgs.append(SeriesPoint(period=period, value=float(row_dict["mean"] or 0)))
+        sums.append(SeriesPoint(period=period, value=_finite_or_zero(row_dict["total"])))
+        avgs.append(SeriesPoint(period=period, value=_finite_or_zero(row_dict["mean"])))
     return sums, avgs
 
 

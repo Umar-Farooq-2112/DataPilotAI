@@ -13,10 +13,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from core.analyzer import masking
-from core.analyzer.profiling import TableProfile
+from core.analyzer.profiling import TableProfile, supports_equality
 from core.analyzer.queries import BoundedQueryBuilder, TableSamplingPlan, raw_query, select_from
 from core.analyzer.rules.models import MinedRule, RuleEvidence, confidence_from_evidence
-from core.connectors.base import ResultSet, TableSnapshot
+from core.connectors.base import ResultSet, TableSnapshot, quote_qualified_name
 
 if TYPE_CHECKING:
     from core.analyzer.relationships import Relationship
@@ -308,6 +308,11 @@ def candidates_unique(table: TableSnapshot, profile: TableProfile) -> list[Uniqu
             continue
         col_profile = profiles_by_name.get(column.name)
         if col_profile is None or col_profile.kind == "boolean":
+            continue
+        # `xml` has no equality operator at all (can't be `DISTINCT`'d) - found live against
+        # AdventureWorks's `JobCandidate.Resume`, which crashed the whole rules step instead of
+        # just skipping this one uncheckable column.
+        if not supports_equality(column.data_type):
             continue
         candidates.append(UniqueCandidate(table=profile.table, columns=[column.name]))
     return candidates
@@ -746,12 +751,30 @@ async def fetch_column_comparison_violations(
     return [_mask_row(row) for row in _row_dicts(result)]
 
 
-def candidates_same_table_comparison(profile: TableProfile) -> list[ColumnComparisonCandidate]:
+def _is_bare_time_type(data_type: str) -> bool:
+    """A plain time-of-day (`time`/`time with(out) time zone`) has no date part, so it has no
+    sensible `<=` comparison against a `date`/`timestamp` column even though `classify_column`
+    lumps all three under the "date" kind - found live against AdventureWorks's `Employee`
+    table ("StartTime" is `time`, compared against the `timestamp` "ModifiedDate"): `operator
+    does not exist: time without time zone <= timestamp without time zone`, since Postgres has no
+    implicit cast between the two domains."""
+    lowered = data_type.lower()
+    return "time" in lowered and "timestamp" not in lowered
+
+
+def candidates_same_table_comparison(
+    table: TableSnapshot, profile: TableProfile
+) -> list[ColumnComparisonCandidate]:
     """Same-table date/numeric pairs with compatible semantic types (R7): both directions of
     `<=` are proposed for every pair so the data decides which (if either) actually holds, rather
     than guessing from column names which side is "larger"."""
     money_cols = profile.candidate_money_columns
-    date_cols = [c.name for c in profile.columns if c.kind == "date"]
+    data_type_by_name = {c.name: c.data_type for c in table.columns}
+    date_cols = [
+        c.name
+        for c in profile.columns
+        if c.kind == "date" and not _is_bare_time_type(data_type_by_name.get(c.name, ""))
+    ]
     candidates: list[ColumnComparisonCandidate] = []
     for group in (money_cols, date_cols):
         for i, left_col in enumerate(group):
@@ -841,10 +864,16 @@ def candidates_cross_table_comparison(
                 if profile_a is None or profile_b is None:
                     continue
                 date_a = [
-                    c.name for c in table_a.columns if _column_kind(profile_a, c.name) == "date"
+                    c.name
+                    for c in table_a.columns
+                    if _column_kind(profile_a, c.name) == "date"
+                    and not _is_bare_time_type(c.data_type)
                 ]
                 date_b = [
-                    c.name for c in table_b.columns if _column_kind(profile_b, c.name) == "date"
+                    c.name
+                    for c in table_b.columns
+                    if _column_kind(profile_b, c.name) == "date"
+                    and not _is_bare_time_type(c.data_type)
                 ]
                 # Paired separately per category (never money against date): a combined list
                 # here let `_both_directions`'s plain cross product pair a money column against a
@@ -879,11 +908,13 @@ def _both_directions(
     right_join_column: str,
     right_columns: list[str],
 ) -> list[ColumnComparisonCandidate]:
+    left_quoted = quote_qualified_name(left_table)
+    right_quoted = quote_qualified_name(right_table)
     forward_join = (
-        f'{left_table} l JOIN {right_table} r ON l."{left_join_column}" = r."{right_join_column}"'
+        f'{left_quoted} l JOIN {right_quoted} r ON l."{left_join_column}" = r."{right_join_column}"'
     )
     backward_join = (
-        f'{right_table} l JOIN {left_table} r ON l."{right_join_column}" = r."{left_join_column}"'
+        f'{right_quoted} l JOIN {left_quoted} r ON l."{right_join_column}" = r."{left_join_column}"'
     )
     candidates = []
     for lcol in left_columns:

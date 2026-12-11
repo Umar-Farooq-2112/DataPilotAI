@@ -364,7 +364,7 @@ async def _mine_single_column_rules(
         if rule is not None:
             found.append(rule)
 
-    for comparison_candidate in miners.candidates_same_table_comparison(profile):
+    for comparison_candidate in miners.candidates_same_table_comparison(table, profile):
         result = await builder.run(miners.build_column_comparison_query(plan, comparison_candidate))
         rule = miners.evaluate_column_comparison(comparison_candidate, result)
         if rule is not None and rule.evidence.violations > 0:

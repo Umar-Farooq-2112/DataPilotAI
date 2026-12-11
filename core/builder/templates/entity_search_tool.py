@@ -10,6 +10,7 @@ from core.builder import ranking
 from core.builder.base import Match, ScoreParts
 from core.builder.knowledge_map import KnowledgeMap
 from core.builder.spec_helpers import mcp_tool_spec, quote_ident
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "entity_search_tool"
 MAX_SEARCH_COLUMNS = 3
@@ -42,7 +43,10 @@ class EntitySearchToolTemplate:
 
     async def evidence(self, match: Match, executor: QueryExecutor) -> dict[str, Any]:
         result = await executor.run_select(
-            f"SELECT count(*) AS n FROM {match.table}", {}, max_rows=1, timeout_s=15
+            f"SELECT count(*) AS n FROM {quote_qualified_name(match.table)}",
+            {},
+            max_rows=1,
+            timeout_s=15,
         )
         count = int(result.rows[0][0]) if result.rows else 0
         return {"row_count": count, "approximate": False}
@@ -54,7 +58,7 @@ class EntitySearchToolTemplate:
         text_columns = match.extra["text_columns"]
         select_list = ", ".join(quote_ident(c) for c in non_pii)
         where = " OR ".join(f"{quote_ident(c)} ILIKE :query" for c in text_columns)
-        sql = f"SELECT {select_list} FROM {table} WHERE {where} LIMIT :limit"
+        sql = f"SELECT {select_list} FROM {quote_qualified_name(table)} WHERE {where} LIMIT :limit"
         params_schema = {
             "type": "object",
             "properties": {

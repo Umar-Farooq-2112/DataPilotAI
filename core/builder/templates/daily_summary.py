@@ -18,6 +18,7 @@ from core.builder.spec_helpers import (
     schedule_trigger,
     workflow_def,
 )
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "daily_summary"
 
@@ -42,7 +43,7 @@ class DailySummaryTemplate:
         money = quote_ident(match.extra["money_column"])
         sql = (
             f"SELECT count(*) AS n, coalesce(sum({money}), 0) AS total "
-            f"FROM {match.table} WHERE {ts} >= now() - interval '24 hours'"
+            f"FROM {quote_qualified_name(match.table)} WHERE {ts} >= now() - interval '24 hours'"
         )
         result = await executor.run_select(sql, {}, max_rows=1, timeout_s=15)
         row = result.rows[0] if result.rows else [0, 0]
@@ -55,8 +56,8 @@ class DailySummaryTemplate:
         ts_q, money_q = quote_ident(ts), quote_ident(money)
         read = db_read_node(
             "read",
-            f"SELECT count(*) AS n, coalesce(sum({money_q}), 0) AS total FROM {table} "
-            f"WHERE {ts_q} >= now() - interval '24 hours'",
+            f"SELECT count(*) AS n, coalesce(sum({money_q}), 0) AS total "
+            f"FROM {quote_qualified_name(table)} WHERE {ts_q} >= now() - interval '24 hours'",
         )
         summary = ai_step_node(
             "summarize",

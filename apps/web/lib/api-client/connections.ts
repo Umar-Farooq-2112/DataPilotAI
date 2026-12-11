@@ -4,6 +4,8 @@ import type { components } from "@/src/api/schema";
 export type ConnectionOut = components["schemas"]["ConnectionOut"];
 export type ConnectionCreateRequest =
   components["schemas"]["ConnectionCreateRequest"];
+export type ConnectionUpdateRequest =
+  components["schemas"]["ConnectionUpdateRequest"];
 export type ConnectionTestResponse =
   components["schemas"]["ConnectionTestResponse"];
 export type CheckResultOut = components["schemas"]["CheckResultOut"];
@@ -29,6 +31,18 @@ export async function createConnection(
   body: ConnectionCreateRequest,
 ): Promise<ConnectionOut> {
   return unwrap(await apiClient.POST("/v1/connections", { body }));
+}
+
+export async function updateConnection(
+  id: string,
+  body: ConnectionUpdateRequest,
+): Promise<ConnectionOut> {
+  return unwrap(
+    await apiClient.PATCH("/v1/connections/{connection_id}", {
+      params: { path: { connection_id: id } },
+      body,
+    }),
+  );
 }
 
 export async function deleteConnection(id: string): Promise<void> {

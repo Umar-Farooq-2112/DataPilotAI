@@ -47,6 +47,21 @@ def test_classify_column_treats_any_array_type_as_other() -> None:
     `character varying[]`), misclassifying it as that scalar kind - `string`'s LENGTH() calls then
     500'd with "function length(text[]) does not exist"."""
     assert profiling.classify_column("text[]") == "other"
+
+
+def test_classify_column_treats_point_as_other_not_numeric() -> None:
+    """Reproduces a real bug (found profiling airlines's `coordinates` column): `"int" in
+    "point"` is true (`po-int`), so plain substring matching against `_NUMERIC_HINTS`
+    misclassified `point` as `numeric` - `build_stats_query` then asked for `min(point)`/
+    `avg(point)`, neither of which Postgres defines for a geometric type."""
+    assert profiling.classify_column("point") == "other"
+
+
+def test_classify_column_treats_interval_as_other_not_numeric() -> None:
+    """Reproduces a real bug (found profiling airlines's `scheduled_duration` column): `"int" in
+    "interval"` is also true - `AVG(CAST("scheduled_duration" AS numeric))` 500'd with "cannot
+    cast type interval to numeric"."""
+    assert profiling.classify_column("interval") == "other"
     assert profiling.classify_column("integer[]") == "other"
     assert profiling.classify_column("character varying[]") == "other"
     assert profiling.classify_column("boolean[]") == "other"

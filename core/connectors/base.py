@@ -109,6 +109,25 @@ class CheckConstraintSnapshot(BaseModel):
     expression: str
 
 
+def quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def quote_qualified_name(qualified: str) -> str:
+    """Double-quotes each part of a `qualified_name`-shaped "schema.table" string, so it survives
+    SQL parsing with its original case intact instead of being folded to lowercase the way an
+    unquoted identifier is - e.g. AdventureWorks's `HumanResources.Department` must reach Postgres
+    as `"HumanResources"."Department"`, or the server resolves it as `humanresources.department`
+    and fails with "schema does not exist" (found live running analysis against it). Every place
+    that embeds a table (or `entry.table_name`/`rule.table`/`match.table`, which are all this same
+    plain unquoted form) into literal SQL text must quote it with this first; plain `qualified_name`
+    stays the canonical unquoted form everywhere else (identity, dict keys, display)."""
+    schema, sep, name = qualified.partition(".")
+    if not sep:
+        return quote_ident(schema)
+    return f"{quote_ident(schema)}.{quote_ident(name)}"
+
+
 TableKind = Literal["table", "partitioned_table", "view", "materialized_view"]
 
 

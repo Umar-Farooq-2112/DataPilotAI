@@ -52,7 +52,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={disabled || loading}
         aria-busy={loading || undefined}
         className={cn(
-          "relative inline-flex items-center justify-center gap-2 rounded-full font-medium transition-all duration-150 active:scale-[0.97]",
+          "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-all duration-150 active:scale-[0.97]",
           "disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none disabled:active:scale-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "motion-reduce:transition-none motion-reduce:active:scale-100",

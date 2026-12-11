@@ -379,7 +379,8 @@ export interface paths {
         delete: operations["delete_connection_route_v1_connections__connection_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Connection Route */
+        patch: operations["update_connection_route_v1_connections__connection_id__patch"];
         trace?: never;
     };
     "/v1/connections/{connection_id}/analyze": {
@@ -982,6 +983,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects Route */
+        get: operations["list_projects_route_v1_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs": {
         parameters: {
             query?: never;
@@ -1545,6 +1563,38 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * ConnectionUpdateRequest
+         * @description PATCH semantics: every field is optional, and only the ones given are changed - so a
+         *     renewed password can be sent on its own without resending the host, port or anything else.
+         */
+        ConnectionUpdateRequest: {
+            /** Database */
+            database?: string | null;
+            /** Host */
+            host?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Port */
+            port?: number | null;
+            /** Read Password */
+            read_password?: string | null;
+            /** Read User */
+            read_user?: string | null;
+            /**
+             * Remove Write Login
+             * @default false
+             */
+            remove_write_login: boolean;
+            /** Ssl Mode */
+            ssl_mode?: ("disable" | "require" | "verify-full") | null;
+            /** Ssl Root Cert */
+            ssl_root_cert?: string | null;
+            /** Write Password */
+            write_password?: string | null;
+            /** Write User */
+            write_user?: string | null;
+        };
         /** CostGroup */
         CostGroup: {
             /** Avg Latency Ms */
@@ -2088,6 +2138,13 @@ export interface components {
             output_per_mtok: number;
             /** Provider Kind */
             provider_kind: string;
+        };
+        /** ProjectOut */
+        ProjectOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** ProviderIn */
         ProviderIn: {
@@ -3464,6 +3521,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_connection_route_v1_connections__connection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -4869,6 +4961,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_projects_route_v1_projects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"][];
                 };
             };
         };

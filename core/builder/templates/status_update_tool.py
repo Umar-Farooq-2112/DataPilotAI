@@ -11,6 +11,7 @@ from core.builder import ranking
 from core.builder.base import Match, ScoreParts
 from core.builder.knowledge_map import KnowledgeMap
 from core.builder.spec_helpers import mcp_tool_spec, quote_ident
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "status_update_tool"
 
@@ -50,7 +51,10 @@ class StatusUpdateToolTemplate:
 
     async def evidence(self, match: Match, executor: QueryExecutor) -> dict[str, Any]:
         result = await executor.run_select(
-            f"SELECT count(*) AS n FROM {match.table}", {}, max_rows=1, timeout_s=15
+            f"SELECT count(*) AS n FROM {quote_qualified_name(match.table)}",
+            {},
+            max_rows=1,
+            timeout_s=15,
         )
         count = int(result.rows[0][0]) if result.rows else 0
         return {"row_count": count, "approximate": False}
@@ -61,7 +65,10 @@ class StatusUpdateToolTemplate:
         pk = match.extra["pk"]
         status_column = match.extra["status_column"]
         where = " AND ".join(f"{quote_ident(c)} = :{c}" for c in pk)
-        sql = f"UPDATE {table} SET {quote_ident(status_column)} = :new_status WHERE {where}"
+        sql = (
+            f"UPDATE {quote_qualified_name(table)} SET {quote_ident(status_column)} "
+            f"= :new_status WHERE {where}"
+        )
         params_schema = {
             "type": "object",
             "properties": {

@@ -1,0 +1,12 @@
+{
+  "relationship": [
+    "public.customer(c_nationkey)->public.nation(n_nationkey)",
+    "public.lineitem(l_orderkey)->public.orders(o_orderkey)",
+    "public.lineitem(l_partkey,l_suppkey)->public.partsupp(ps_partkey,ps_suppkey)",
+    "public.nation(n_regionkey)->public.region(r_regionkey)",
+    "public.orders(o_custkey)->public.customer(c_custkey)",
+    "public.partsupp(ps_partkey)->public.part(p_partkey)",
+    "public.partsupp(ps_suppkey)->public.supplier(s_suppkey)",
+    "public.supplier(s_nationkey)->public.nation(n_nationkey)"
+  ]
+}

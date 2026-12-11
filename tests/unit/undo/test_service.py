@@ -9,7 +9,7 @@ from core.undo.service import UndoPlan, _set_clause
 
 def test_set_clause_excludes_primary_key_columns() -> None:
     clause = _set_clause(["order_id", "status", "amount"], {"order_id"})
-    assert clause == "status = b.status, amount = b.amount"
+    assert clause == '"status" = b."status", "amount" = b."amount"'
 
 
 def test_set_clause_empty_when_only_pk_columns() -> None:

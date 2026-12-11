@@ -9,10 +9,10 @@ from core.connectors.base import (
     ColumnSnapshot,
     ForeignKeySnapshot,
     PrimaryKeySnapshot,
-    QueryTooExpensive,
     ResultSet,
     TableSnapshot,
 )
+from core.engine.errors import PolicyBlocked
 
 
 def _result(columns: list[str], rows: list[list[object]]) -> ResultSet:
@@ -331,7 +331,7 @@ def test_build_overlap_query_aliases_child_table() -> None:
     )
     built = rel.build_overlap_query(plan, candidate)
     assert "EXISTS" in built.sql
-    assert "public.orders AS c" in built.sql
+    assert '"public"."orders" AS c' in built.sql
 
 
 def test_build_overlap_query_uses_as_with_tablesample() -> None:
@@ -364,9 +364,10 @@ def test_build_overlap_query_uses_as_with_tablesample() -> None:
 
 
 class _TooExpensiveExecutor:
-    """A `QueryExecutor` (SPEC-008 R2) whose first call raises `QueryTooExpensive`, as a real
-    database's query planner would for a large, unestimated candidate pair; later calls return a
-    fixed, passing result."""
+    """A `QueryExecutor` (SPEC-008 R2) whose first call raises `PolicyBlocked(code=
+    "query_too_expensive")`, exactly as the real `EngineDbContext.run_select` wraps a connector's
+    `QueryTooExpensive` (see `core/engine/dbcontext.py`) - not the unwrapped connector exception,
+    which never reaches analyzer code in production. Later calls return a fixed, passing result."""
 
     def __init__(self, result: ResultSet) -> None:
         self._result = result
@@ -377,7 +378,7 @@ class _TooExpensiveExecutor:
     ) -> ResultSet:
         self.call_count += 1
         if self.call_count == 1:
-            raise QueryTooExpensive("plan cost exceeds the limit")
+            raise PolicyBlocked("plan cost exceeds the limit", code="query_too_expensive")
         return self._result
 
 
@@ -412,3 +413,43 @@ async def test_mine_inferred_relationships_skips_a_too_expensive_candidate() -> 
 
     assert relationships == []
     assert executor.call_count == 1  # overlap check failed; parent-uniqueness check never ran
+
+
+class _OtherPolicyBlockedExecutor:
+    """Raises `PolicyBlocked` for a reason unrelated to plan cost, to prove `mine_inferred_
+    relationships` only swallows `code="query_too_expensive"` and still surfaces any other
+    guardrail failure (e.g. a rejected SQL string) rather than silently hiding it."""
+
+    async def run_select(
+        self, sql: str, params: dict[str, object], *, max_rows: int, timeout_s: int
+    ) -> ResultSet:
+        raise PolicyBlocked("sql rejected", code="sql_rejected")
+
+
+async def test_mine_inferred_relationships_reraises_unrelated_policy_blocked() -> None:
+    from core.analyzer.queries import BoundedQueryBuilder
+    from tests.unit.analyzer.conftest import make_settings
+
+    orders = TableSnapshot(
+        schema_name="public",
+        name="orders",
+        kind="table",
+        columns=(_col("id"), _col("customer_id")),
+        primary_key=PrimaryKeySnapshot(name="orders_pkey", columns=("id",)),
+    )
+    customers = TableSnapshot(
+        schema_name="public",
+        name="customers",
+        kind="table",
+        columns=(_col("id"),),
+        primary_key=PrimaryKeySnapshot(name="customers_pkey", columns=("id",)),
+    )
+    import pytest
+
+    builder = BoundedQueryBuilder(executor=_OtherPolicyBlockedExecutor(), settings=make_settings())
+
+    with pytest.raises(PolicyBlocked) as exc_info:
+        await rel.mine_inferred_relationships(
+            builder, [orders, customers], declared=[], row_estimates={}
+        )
+    assert exc_info.value.code == "sql_rejected"

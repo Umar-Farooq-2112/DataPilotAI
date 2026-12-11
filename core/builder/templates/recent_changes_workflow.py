@@ -18,6 +18,7 @@ from core.builder.spec_helpers import (
     quote_ident,
     workflow_def,
 )
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "recent_changes_workflow"
 INPUT_SCHEMA = {
@@ -45,7 +46,10 @@ class RecentChangesWorkflowTemplate:
 
     async def evidence(self, match: Match, executor: QueryExecutor) -> dict[str, Any]:
         ts = quote_ident(match.extra["timestamp_column"])
-        sql = f"SELECT count(*) AS n FROM {match.table} WHERE {ts} >= now() - interval '7 days'"
+        sql = (
+            f"SELECT count(*) AS n FROM {quote_qualified_name(match.table)} "
+            f"WHERE {ts} >= now() - interval '7 days'"
+        )
         result = await executor.run_select(sql, {}, max_rows=1, timeout_s=15)
         count = int(result.rows[0][0]) if result.rows else 0
         return {"recent_count": count, "approximate": False}
@@ -56,7 +60,7 @@ class RecentChangesWorkflowTemplate:
         select_list = ", ".join(quote_ident(c) for c in match.extra["non_pii_columns"])
         read = db_read_node(
             "read",
-            f"SELECT {select_list} FROM {table} WHERE {ts_q} >= now() - "
+            f"SELECT {select_list} FROM {quote_qualified_name(table)} WHERE {ts_q} >= now() - "
             f"(:days || ' days')::interval ORDER BY {ts_q} DESC",
             params={"days": {"path": "trigger.input.days"}},
             max_rows=500,

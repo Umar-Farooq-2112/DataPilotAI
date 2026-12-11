@@ -8,6 +8,8 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
+from core.practice.ddl import quote_ident
+
 CHECK_STATEMENT_TIMEOUT_MS = 5_000
 MAX_OFFENDING_OBJECTS = 10
 
@@ -103,8 +105,15 @@ async def _tables_with_privilege(
         rows = await cur.fetchall()
         for nspname, relname in rows:
             qualified = f"{nspname}.{relname}"
+            # `has_table_privilege`'s text-argument overload parses its input the same way a
+            # `::regclass` cast does: unquoted parts get the normal SQL identifier-folding
+            # (lowercased), which silently breaks for any schema/table that isn't already
+            # lowercase (e.g. AdventureWorks's `"HumanResources"` schema) - found live via a real
+            # connection test against it ("schema \"humanresources\" does not exist"). Quoting
+            # each part explicitly makes the lookup case-exact regardless of naming convention.
+            quoted = f"{quote_ident(nspname)}.{quote_ident(relname)}"
             for priv in privileges:
-                await cur.execute("SELECT has_table_privilege(%s, %s, %s)", (role, qualified, priv))
+                await cur.execute("SELECT has_table_privilege(%s, %s, %s)", (role, quoted, priv))
                 row = await cur.fetchone()
                 if row and row[0]:
                     offenders.append(f"{qualified} ({priv})")
@@ -130,7 +139,8 @@ async def _sequences_with_update(conn: AsyncConnection, role: str, limit: int) -
         offenders: list[str] = []
         for nspname, relname in rows:
             qualified = f"{nspname}.{relname}"
-            await cur.execute("SELECT has_sequence_privilege(%s, %s, 'UPDATE')", (role, qualified))
+            quoted = f"{quote_ident(nspname)}.{quote_ident(relname)}"
+            await cur.execute("SELECT has_sequence_privilege(%s, %s, 'UPDATE')", (role, quoted))
             row = await cur.fetchone()
             if row and row[0]:
                 offenders.append(qualified)

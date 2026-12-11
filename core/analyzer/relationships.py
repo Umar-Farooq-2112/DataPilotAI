@@ -17,7 +17,13 @@ from core.analyzer.queries import (
     raw_query,
     select_from,
 )
-from core.connectors.base import QueryTooExpensive, ResultSet, TableSnapshot
+from core.connectors.base import (
+    QueryTooExpensive,
+    ResultSet,
+    TableSnapshot,
+    quote_qualified_name,
+)
+from core.engine.errors import PolicyBlocked
 
 MIN_CHILD_SUPPORT = 100
 MIN_OVERLAP = 0.99
@@ -160,7 +166,7 @@ def build_overlap_query(
     child_plan: TableSamplingPlan, candidate: InferredCandidate
 ) -> BuiltQuery:
     child_quoted = f'"{candidate.child_column}"'
-    parent_table = candidate.parent_table
+    parent_table = quote_qualified_name(candidate.parent_table)
     parent_quoted = f'"{candidate.parent_column}"'
     # `aliased_source_sql` puts the alias *before* TABLESAMPLE, the only order Postgres (and the
     # validator's parser) accepts - a real bug found end to end: the previous version appended the
@@ -258,13 +264,19 @@ async def mine_inferred_relationships(
         try:
             overlap_result = await builder.run(overlap_query, max_rows=1)
             parent_result = await builder.run(parent_query, max_rows=1)
-        except QueryTooExpensive:
+        except (QueryTooExpensive, PolicyBlocked) as exc:
             # A real bug found end to end against a large database (airlines): without a row
             # estimate on both sides, a candidate pair's overlap check can cost more than the
             # gateway's plan-cost cap allows. Fail closed on *this candidate only* (don't suggest
             # an unverified relationship) rather than crashing the whole relationships step - an
             # unrelated candidate pair that's cheap to verify shouldn't be lost because one pair
-            # wasn't.
+            # wasn't. In production `ctx.db.run_select` always wraps `QueryTooExpensive` as
+            # `PolicyBlocked(code="query_too_expensive")` before it ever reaches here (found live
+            # against AdventureWorks: this except clause never fired because it only matched the
+            # unwrapped connector exception) - re-raise any other `PolicyBlocked` reason (e.g. a
+            # rejected SQL string) instead of silently swallowing a real validator bug.
+            if isinstance(exc, PolicyBlocked) and exc.code != "query_too_expensive":
+                raise
             continue
         query_hash = hashlib.sha256(overlap_query.sql.encode("utf-8")).hexdigest()
         relationship = evaluate_inferred(

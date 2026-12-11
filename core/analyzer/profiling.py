@@ -11,6 +11,7 @@ there).
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -40,6 +41,29 @@ _NUMERIC_HINTS = ("int", "numeric", "decimal", "float", "double", "real", "seria
 _DATE_HINTS = ("timestamp", "date", "time")
 _STRING_HINTS = ("char", "text", "uuid", "json", "enum")
 _BOOLEAN_HINTS = ("bool",)
+# `uuid` and `json`/`jsonb` are classified "string" above (valid for masking/sampling/top-values),
+# but Postgres has no built-in MIN/MAX or length() aggregate for either - the same class of bug
+# `build_stats_query`'s kind-allowlist below already exists for (bytea, boolean), just two more
+# types nobody had hit yet: "function min(uuid) does not exist" found live profiling AdventureWorks
+# (a `rowguid` UUID column).
+_STRING_AGGREGATE_UNSUPPORTED_HINTS = ("uuid", "json")
+# `xml` has no equality operator in Postgres at all - DISTINCT, GROUP BY and `=` all fail on it.
+# Same for every geometric type ("could not identify an equality operator for type point" found
+# live profiling airlines's `coordinates` column) - none of `point`/`line`/`lseg`/`box`/`path`/
+# `polygon`/`circle` has a built-in `=`.
+_NO_EQUALITY_HINTS = ("xml", "point", "line", "lseg", "box", "path", "polygon", "circle")
+# Types that DO support equality/comparison (so they're not in `_NO_EQUALITY_HINTS`) but still
+# aren't `numeric`/`date`/`string`/`boolean` for aggregate purposes, and whose name happens to
+# contain a `_NUMERIC_HINTS` substring by coincidence - `"int" in "interval"` is true
+# (`interval`), so `classify_column` misclassified it as `numeric` and `AVG(CAST(... AS
+# numeric))` 500'd with "cannot cast type interval to numeric" (found live profiling airlines's
+# `scheduled_duration` column, right after `point`'s own substring-collision bug with the same
+# `"int"` hint). Forced to "other" the same early way as `_NO_EQUALITY_HINTS`, in `classify_column`.
+_FALSE_NUMERIC_MATCH_HINTS = ("interval",)
+
+
+def supports_equality(data_type: str) -> bool:
+    return not any(hint in data_type.lower() for hint in _NO_EQUALITY_HINTS)
 
 _TIMESTAMP_NAME_PREFERENCE = ("created_at", "order_date", "timestamp", "date")
 _STATUS_NAME_HINTS = ("status", "state")
@@ -52,6 +76,18 @@ SAMPLE_VALUE_TRUNCATE_CHARS = 40
 
 def classify_column(data_type: str) -> ColumnKind:
     lowered = data_type.lower()
+    if any(hint in lowered for hint in _NO_EQUALITY_HINTS):
+        # Checked before every hint below, not just folded into "other" by falling through: plain
+        # substring matching means `"int" in "point"` is true (`po-int`), so without this early
+        # return `point` was classified "numeric" and `build_stats_query` asked for `min(point)`/
+        # `avg(point)` - "function min(point) does not exist" found live profiling airlines's
+        # `coordinates` column, right after fixing `point`'s separate equality-operator bug the
+        # same way. `xml` has no such accidental substring collision today, but keeping every
+        # no-equality type on this one early-return path means a future one can't grow the same
+        # bug twice.
+        return "other"
+    if any(hint in lowered for hint in _FALSE_NUMERIC_MATCH_HINTS):
+        return "other"
     if lowered.endswith("[]"):
         # An array type's name always substring-matches one of the hints below (Postgres reports
         # `text[]`, `character varying[]`, `integer[]`, ...), misclassifying it as that scalar
@@ -128,15 +164,27 @@ def build_stats_query(
     parts = [
         f"count(*) FILTER (WHERE {quoted} IS NULL) AS null_count",
         "count(*) AS total_count",
-        f"count(DISTINCT {quoted}) AS distinct_count",
     ]
-    if kind in ("numeric", "date", "string"):
-        # Postgres has no built-in MIN/MAX aggregate for boolean, nor for most types
-        # `classify_column` can't place ("other": bytea, json/jsonb, geometric/network types, ...)
-        # - two real bugs found profiling real databases end to end ("function min(bytea) does
-        # not exist" on a Northwind `bytea` "picture" column, then "function min(boolean) does
-        # not exist" on a Pagila `boolean` "activebool" column) - so only ask for it when the kind
-        # is one of the three known to always support it.
+    # `xml` has no equality operator at all in Postgres (a documented limitation, not a version
+    # quirk: it can't be compared, DISTINCT'd or GROUP BY'd) - "could not identify an equality
+    # operator for type xml" found live profiling AdventureWorks's `Resume` column. Unlike the
+    # min/max/length gates below, this one applies to every column regardless of `kind`, since
+    # `count(DISTINCT ...)` is otherwise unconditional. `build_top_values_query` (GROUP BY) and
+    # `build_sample_values_query` (DISTINCT) hit the same limitation and are guarded the same way
+    # where they're called, in `profile_table` below.
+    if supports_equality(column.data_type):
+        parts.append(f"count(DISTINCT {quoted}) AS distinct_count")
+    string_supports_aggregates = kind == "string" and not any(
+        hint in column.data_type.lower() for hint in _STRING_AGGREGATE_UNSUPPORTED_HINTS
+    )
+    if kind in ("numeric", "date") or string_supports_aggregates:
+        # Postgres has no built-in MIN/MAX aggregate for boolean, uuid or json/jsonb, nor for most
+        # types `classify_column` can't place ("other": bytea, geometric/network types, ...) - real
+        # bugs found profiling real databases end to end ("function min(bytea) does not exist" on
+        # a Northwind `bytea` "picture" column, "function min(boolean) does not exist" on a Pagila
+        # `boolean` "activebool" column, "function min(uuid) does not exist" on an AdventureWorks
+        # `uuid` "rowguid" column) - so only ask for it when the type is actually known to support
+        # it, not just whatever `classify_column` groups it under for other purposes.
         parts += [f"min({quoted}) AS min_value", f"max({quoted}) AS max_value"]
     if kind == "numeric":
         parts += [
@@ -145,7 +193,7 @@ def build_stats_query(
             f"percentile_cont(0.5) WITHIN GROUP (ORDER BY {quoted}::numeric) AS p50",
             f"percentile_cont(0.95) WITHIN GROUP (ORDER BY {quoted}::numeric) AS p95",
         ]
-    if kind == "string":
+    if string_supports_aggregates:
         parts += [
             f"min(length({quoted})) AS min_length",
             f"max(length({quoted})) AS max_length",
@@ -225,9 +273,14 @@ def build_top_values_query(plan: TableSamplingPlan, column: ColumnSnapshot) -> B
 
 def build_sample_values_query(plan: TableSamplingPlan, column: ColumnSnapshot) -> BuiltQuery:
     quoted = f'"{column.name}"'
+    # `DISTINCT` needs an equality operator, which `xml` doesn't have (see `supports_equality`);
+    # a plain (possibly duplicate-containing) sample is still useful there and needs no equality.
+    select_list = f"{quoted} AS value" if not supports_equality(column.data_type) else (
+        f"DISTINCT {quoted} AS value"
+    )
     return select_from(
         plan,
-        f"DISTINCT {quoted} AS value",
+        select_list,
         where=f"{quoted} IS NOT NULL",
         limit=MAX_SAMPLE_VALUES,
     )
@@ -241,6 +294,21 @@ def _row_as_dict(result: ResultSet) -> dict[str, Any]:
     if not result.rows:
         return {}
     return dict(zip(names, result.rows[0], strict=True))
+
+
+def _finite_or_none(value: Any) -> float | None:
+    """`float('inf')`/`-inf`/`nan` are real values Postgres can return from `avg`/`stddev`/
+    `min`/`max` on a `double precision` column that itself stores one (not a computation bug -
+    found live profiling Lahman's `Fielding.ZR` column) - but none of them are valid JSON (RFC
+    8259 has no token for them; Python's own `json.dumps` writes the non-standard literal
+    `Infinity`, which Postgres's strict `jsonb` parser then rejects: "invalid input syntax for
+    type json, Token \"Infinity\" is invalid"). That crash happened outside the step's own error
+    handling (in the engine's post-success persistence, not step execution), so it took the
+    worker process down instead of just failing the one step - converting to `None` here, right
+    where the DB value first enters Python, is cheaper and more correct than trying to catch it
+    downstream."""
+    f = float(value)
+    return f if math.isfinite(f) else None
 
 
 def parse_column_profile(
@@ -293,19 +361,25 @@ def parse_column_profile(
         distinct_count=distinct_count,
         distinct_count_approximate=approximate,
         distinct_count_source=distinct_count_source,
-        min_value=stats_row.get("min_value"),
-        max_value=stats_row.get("max_value"),
+        min_value=_finite_or_none(stats_row["min_value"])
+        if isinstance(stats_row.get("min_value"), float)
+        else stats_row.get("min_value"),
+        max_value=_finite_or_none(stats_row["max_value"])
+        if isinstance(stats_row.get("max_value"), float)
+        else stats_row.get("max_value"),
         top_values=top,
         sample_values=sample_values,
         min_length=stats_row.get("min_length"),
         max_length=stats_row.get("max_length"),
-        avg_length=float(stats_row["avg_length"])
+        avg_length=_finite_or_none(stats_row["avg_length"])
         if stats_row.get("avg_length") is not None
         else None,
-        mean=float(stats_row["mean"]) if stats_row.get("mean") is not None else None,
-        stddev=float(stats_row["stddev"]) if stats_row.get("stddev") is not None else None,
-        p50=float(stats_row["p50"]) if stats_row.get("p50") is not None else None,
-        p95=float(stats_row["p95"]) if stats_row.get("p95") is not None else None,
+        mean=_finite_or_none(stats_row["mean"]) if stats_row.get("mean") is not None else None,
+        stddev=_finite_or_none(stats_row["stddev"])
+        if stats_row.get("stddev") is not None
+        else None,
+        p50=_finite_or_none(stats_row["p50"]) if stats_row.get("p50") is not None else None,
+        p95=_finite_or_none(stats_row["p95"]) if stats_row.get("p95") is not None else None,
     )
 
 
@@ -391,8 +465,13 @@ async def profile_table(
     for column in table.columns:
         kind = classify_column(column.data_type)
         stats = await builder.run(build_stats_query(plan, column, kind), max_rows=1)
-        top_values = await builder.run(
-            build_top_values_query(plan, column), max_rows=MAX_TOP_VALUES
+        # `GROUP BY` (top values) needs the same equality operator `xml` doesn't have; there is no
+        # meaningful frequency count to run instead, so this one is skipped outright rather than
+        # degraded like the sample-values query above.
+        top_values = (
+            await builder.run(build_top_values_query(plan, column), max_rows=MAX_TOP_VALUES)
+            if supports_equality(column.data_type)
+            else ResultSet(columns=(), rows=[], row_count=0, truncated=False, duration_ms=0)
         )
         samples = await builder.run(
             build_sample_values_query(plan, column), max_rows=MAX_SAMPLE_VALUES
@@ -433,6 +512,7 @@ __all__ = [
     "ColumnKind",
     "DistinctCountSource",
     "classify_column",
+    "supports_equality",
     "TopValue",
     "ColumnProfile",
     "TableProfile",

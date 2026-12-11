@@ -15,7 +15,13 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from core.analyzer.rules.models import RuleType, validate_rule_params
-from core.connectors.base import RowDiff, RuleCheckResult, WritePreview
+from core.connectors.base import (
+    RowDiff,
+    RuleCheckResult,
+    WritePreview,
+    quote_ident,
+    quote_qualified_name,
+)
 
 MAX_SAMPLE = 5
 
@@ -184,7 +190,7 @@ async def _check_unique(conn: Any, rule: ConfirmedRule, rows: Sequence[RowDiff])
     async with conn.cursor() as cur:
         for value in set(candidates):
             await cur.execute(
-                f"SELECT count(*) FROM {rule.table} WHERE {where_cols}",
+                f"SELECT count(*) FROM {quote_qualified_name(rule.table)} WHERE {where_cols}",
                 value,  # noqa: S608
             )
             row = await cur.fetchone()
@@ -258,9 +264,10 @@ async def _check_column_comparison(
     violations = []
     async with conn.cursor() as cur:
         for row in rows:
-            pk_clause = " AND ".join(f"{col} = %s" for col in row.pk)
+            pk_clause = " AND ".join(f"{quote_ident(col)} = %s" for col in row.pk)
             await cur.execute(
-                f"SELECT {other.table}.{other.column} FROM {local.table} {join_sql} "
+                f"SELECT {quote_qualified_name(other.table)}.{quote_ident(other.column)} "
+                f"FROM {quote_qualified_name(local.table)} {join_sql} "
                 f"WHERE {pk_clause}",  # noqa: S608
                 (*join_params, *row.pk.values()),
             )
@@ -281,12 +288,14 @@ async def _check_column_comparison(
 
 def _build_hop_join(via: Sequence[Any], start_table: str) -> tuple[str, tuple[Any, ...]]:
     clauses = []
-    table = start_table
+    table = quote_qualified_name(start_table)
     for hop in via:
+        hop_table = quote_qualified_name(hop.to.table)
         clauses.append(
-            f"JOIN {hop.to.table} ON {table}.{hop.from_.column} = {hop.to.table}.{hop.to.column}"
+            f"JOIN {hop_table} ON {table}.{quote_ident(hop.from_.column)} = "
+            f"{hop_table}.{quote_ident(hop.to.column)}"
         )
-        table = hop.to.table
+        table = hop_table
     return " ".join(clauses), ()
 
 

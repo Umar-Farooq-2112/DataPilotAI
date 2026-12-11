@@ -18,6 +18,7 @@ from core.builder.spec_helpers import (
     schedule_trigger,
     workflow_def,
 )
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "new_records_digest"
 
@@ -40,7 +41,10 @@ class NewRecordsDigestTemplate:
 
     async def evidence(self, match: Match, executor: QueryExecutor) -> dict[str, Any]:
         ts = quote_ident(match.extra["timestamp_column"])
-        sql = f"SELECT count(*) AS n FROM {match.table} WHERE {ts} >= now() - interval '1 day'"
+        sql = (
+            f"SELECT count(*) AS n FROM {quote_qualified_name(match.table)} "
+            f"WHERE {ts} >= now() - interval '1 day'"
+        )
         result = await executor.run_select(sql, {}, max_rows=1, timeout_s=15)
         count = int(result.rows[0][0]) if result.rows else 0
         return {"new_count": count, "approximate": False}
@@ -51,8 +55,8 @@ class NewRecordsDigestTemplate:
         select_list = ", ".join(quote_ident(c) for c in match.extra["non_pii_columns"])
         read = db_read_node(
             "read",
-            f"SELECT {select_list} FROM {table} WHERE {ts_q} >= now() - interval '1 day' "
-            f"ORDER BY {ts_q} DESC",
+            f"SELECT {select_list} FROM {quote_qualified_name(table)} "
+            f"WHERE {ts_q} >= now() - interval '1 day' ORDER BY {ts_q} DESC",
             max_rows=50,
         )
         summary = ai_step_node(

@@ -10,6 +10,7 @@ from core.builder import ranking
 from core.builder.base import Match, ScoreParts
 from core.builder.knowledge_map import KnowledgeMap
 from core.builder.spec_helpers import mcp_tool_spec, quote_ident
+from core.connectors.base import quote_qualified_name
 
 TEMPLATE_ID = "entity_lookup_tool"
 
@@ -34,7 +35,10 @@ class EntityLookupToolTemplate:
 
     async def evidence(self, match: Match, executor: QueryExecutor) -> dict[str, Any]:
         result = await executor.run_select(
-            f"SELECT count(*) AS n FROM {match.table}", {}, max_rows=1, timeout_s=15
+            f"SELECT count(*) AS n FROM {quote_qualified_name(match.table)}",
+            {},
+            max_rows=1,
+            timeout_s=15,
         )
         count = int(result.rows[0][0]) if result.rows else 0
         return {"row_count": count, "approximate": False}
@@ -46,7 +50,7 @@ class EntityLookupToolTemplate:
         non_pii = match.extra["non_pii"]
         select_list = ", ".join(quote_ident(c) for c in non_pii)
         where = " AND ".join(f"{quote_ident(c)} = :{c}" for c in pk)
-        sql = f"SELECT {select_list} FROM {table} WHERE {where}"
+        sql = f"SELECT {select_list} FROM {quote_qualified_name(table)} WHERE {where}"
         params_schema = {
             "type": "object",
             "properties": {c: {} for c in pk},
